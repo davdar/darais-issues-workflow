@@ -12,7 +12,7 @@ description:
 
 # The Darais Issues Workflow
 
-Version 2.0.0. `CHANGELOG.md`, beside this file, lists what changed
+Version 2.1.0. `CHANGELOG.md`, beside this file, lists what changed
 between versions.
 
 A way for people and their AI agents to work through a project's tasks
@@ -660,7 +660,10 @@ person's Agents apart, and are local to one machine.)
   `make watch` does). In a terminal (or with `COLUMNS` set), each line is
   cut to its width, with `…` where it was cut (gray with `--color`), so
   that no line wraps; piped, the lines are whole, so an Agent reading the
-  list sees all of each.
+  list sees all of each. `issues.py list --fit` also cuts the list to the
+  terminal's height (or `LINES`), so that its top stays on the screen,
+  and says in its last line how many more there are; `make watch` prints
+  that.
 - **`issues.py migrate`** turns the files of an issues directory of a
   version before 2.0.0 into this layout (`CHANGELOG.md`, 2.0.0, says how
   it is used, and how the directory moves to its branch). An issue goes

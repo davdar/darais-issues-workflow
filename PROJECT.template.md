@@ -11,16 +11,16 @@ checkout one is goes in `ME.md`, beside this file, which git ignores.
   named in issues, `Folder` their folder in `open/` (lower case, no
   spaces), and `Agent` the name their agent signs its sections with.
 
-  | Name    | Folder   | Agent    |
-  |---------|----------|----------|
-  | `<Ada>` | `<ada>`  | `Claude` |
+  | Name     | Folder     | Agent    |
+  |----------|------------|----------|
+  | `<Name>` | `<folder>` | `Claude` |
 
 - **The issues directory:** `issues/`, a clone of the project's branch
   `issues`, which each person makes with the skill's `issues-setup.sh`.
   The main branch ignores the folder.
 - **The skill's checkout:** `~/.claude/skills/darais-issues-workflow` for
-  everyone: `<a symbolic link to a clone of its own, such as
-  ~/p/darais-issues-workflow | a clone | a link to a git submodule of the
+  everyone: `<a clone of the skill's repository | a symbolic link to a
+  clone that the person keeps elsewhere | a link to a git submodule of the
   project, such as submodules/darais-issues-workflow>`, kept current
   `<by a SessionStart hook running its update.sh | by the Agent, once per
   session>`, as `SKILL.md` says. Its `issues.py` is run as `python3

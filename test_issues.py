@@ -121,11 +121,14 @@ class Case(unittest.TestCase):
     def i_am(self, folder):
         self.write("ME.md", folder + "\n")
 
-    def run_issues(self, *args, columns=None, directory=None):
-        # The caller's environment, but for the two variables issues.py reads.
-        env = {k: v for k, v in os.environ.items() if k not in ("COLUMNS", "ISSUES_DIR")}
+    def run_issues(self, *args, columns=None, lines=None, directory=None):
+        # The caller's environment, but for the three variables issues.py reads.
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("COLUMNS", "LINES", "ISSUES_DIR")}
         if columns is not None:
             env["COLUMNS"] = str(columns)
+        if lines is not None:
+            env["LINES"] = str(lines)
         return subprocess.run([sys.executable, SCRIPT, "--dir", directory or self.dir, *args],
                               capture_output=True, text=True, env=env)
 
@@ -937,6 +940,43 @@ class List(Case):
         self.assertIn("review  Will   \033[1;31mOwner Blocked \033[0m\033[1;37m…\033[0m", colored)
         narrow = self.ok("list", "--color", columns=20).stdout.split("\n")
         self.assertIn("alpha   David  \033[1;35mRead\033[0m\033[1;37m…\033[0m", narrow)
+
+    def test_fit_cuts_the_list_to_the_height(self):
+        self.several()
+        whole = self.ok("list").stdout.split("\n")[:-1]
+        files = [line for line in whole if line]
+        self.assertGreater(len(whole), len(files))  # there is a blank line between groups
+        # Without --fit the height changes nothing, nor does a height with room to spare:
+        # one more line than the list has, since printing fills the terminal's last line.
+        self.assertEqual(self.ok("list", lines=3).stdout.split("\n")[:-1], whole)
+        self.assertEqual(self.ok("list", "--fit").stdout.split("\n")[:-1], whole)
+        self.assertEqual(self.ok("list", "--fit", lines=len(whole) + 1).stdout.split("\n")[:-1],
+                         whole)
+        # Otherwise at most height - 1 lines, the top of the list first, the last one the
+        # count of the files left out; no blank line just before it.
+        for height in range(1, len(whole) + 1):
+            cut = self.ok("list", "--fit", lines=height).stdout.split("\n")[:-1]
+            self.assertLessEqual(len(cut), max(height - 1, 1), height)
+            self.assertEqual(cut[:-1], whole[:len(cut) - 1], height)
+            self.assertNotEqual(cut[-2:-1], [""], height)
+            shown = sum(1 for line in cut[:-1] if line)
+            self.assertEqual(cut[-1], f"… {len(files) - shown} more", height)
+        # With color the count is gray, and the lines above are the colored list's.
+        colored = self.ok("list", "--color").stdout.split("\n")[:-1]
+        self.assertEqual(colored[1], "")  # the first group has one file
+        cut = self.ok("list", "--color", "--fit", lines=4).stdout.split("\n")[:-1]
+        self.assertEqual(cut, colored[:1] + [f"\033[1;37m… {len(files) - 1} more\033[0m"])
+        cut = self.ok("list", "--color", "--fit", lines=5).stdout.split("\n")[:-1]
+        self.assertEqual(cut, colored[:3] + [f"\033[1;37m… {len(files) - 2} more\033[0m"])
+
+    def test_fit_leaves_a_line_for_the_note_about_me(self):
+        self.several()
+        os.remove(self.path("ME.md"))
+        whole = self.ok("list").stdout.split("\n")[:-1]
+        result = self.ok("list", "--fit", lines=len(whole) + 1)
+        self.assertEqual(len(result.stdout.split("\n")[:-1]) + len(result.stderr.split("\n")[:-1]),
+                         len(whole))
+        self.assertTrue(result.stdout.split("\n")[-2].startswith("… "))
 
 
 # A 1.6.0 directory: the old labels, `Priority:` lines, flat open/.

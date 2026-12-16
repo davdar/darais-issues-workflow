@@ -1,4 +1,4 @@
-<!-- Darais Issues Workflow 2.0.0: part one is copied from its COLLABORATION.template.md -->
+<!-- Darais Issues Workflow 2.1.0: part one is copied from its COLLABORATION.template.md -->
 
 # Working together on this project
 
@@ -47,11 +47,10 @@ status` shows the issues. In `issues/`:
 
 ### Setting up, once
 
-1. **Get the skill,** as a clone that Claude Code finds:
+1. **Get the skill,** as a clone where Claude Code finds skills:
 
-       git clone https://github.com/davdar/darais-issues-workflow ~/p/darais-issues-workflow
-       mkdir -p ~/.claude/skills
-       ln -s ~/p/darais-issues-workflow ~/.claude/skills/darais-issues-workflow
+       git clone https://github.com/davdar/darais-issues-workflow \
+           ~/.claude/skills/darais-issues-workflow
 
    Its `README.md` has the settings Claude Code needs for it ("Updating",
    and "Sandboxes and permissions").
@@ -75,10 +74,10 @@ status` shows the issues. In `issues/`:
   the code, works on every issue of yours that is "Ready for Agent", and
   pushes what it hands back.
 - **Answer in the block** your agent leaves at the end of an issue, which
-  names you:
+  has your name where this one has `<PERSON>`:
 
       ---------------------------------------------
-      RESPONSE FROM ADA
+      RESPONSE FROM <PERSON>
 
       ---------------------------------------------
 

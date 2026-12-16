@@ -28,30 +28,33 @@ people setting it up.
 
 ## Using it in a project
 
-1. **Check it out,** either way:
-   - **As a submodule** (pins the version per project, in the project's
-     history):
+1. **Check it out where Claude Code finds skills:** a skill is a folder
+   in `~/.claude/skills/` (all of your projects) or in a project's
+   `.claude/skills/`. The simplest, and what a project's
+   `COLLABORATION.md` tells its people:
+
+       git clone <url> ~/.claude/skills/darais-issues-workflow
+
+   Whichever way you choose, the skill is at
+   `~/.claude/skills/darais-issues-workflow` for everyone who works in a
+   project, so that the project's shared files can name one path.
+2. **Or check it out elsewhere, with a symbolic link there,** which
+   Claude Code follows. Two reasons to:
+   - **You improve the skill with Claude:** Claude can't write under
+     `.claude/skills/` (see "Sandboxes and permissions"), so the clone is
+     kept in a folder of your own:
+
+         git clone <url> <your folder>/darais-issues-workflow
+         ln -s <your folder>/darais-issues-workflow ~/.claude/skills/darais-issues-workflow
+
+   - **The project pins the skill's version, as a submodule:**
 
          git submodule add -b main <url> submodules/darais-issues-workflow
+         ln -s ../../submodules/darais-issues-workflow .claude/skills/darais-issues-workflow
 
-     `-b main` makes `git submodule update --remote` follow `main`. A fresh
-     clone of the project then needs `git submodule update --init`.
-   - **As a clone of its own,** outside the project or in a folder git
-     ignores:
-
-         git clone <url> ~/skills/darais-issues-workflow
-
-2. **Let Claude Code find it:** a skill is a folder in `.claude/skills/`
-   (the project's) or `~/.claude/skills/` (all of yours). It can be a
-   symbolic link to the checkout, which Claude Code follows:
-
-       ln -s ../../submodules/darais-issues-workflow .claude/skills/darais-issues-workflow
-
-   Use a relative link for a submodule, so that it works in every clone.
-   You can also check the skill out directly into `.claude/skills/`, but
-   see "Sandboxes" below. When several people work in the project, each
-   has the skill at `~/.claude/skills/darais-issues-workflow`, so that the
-   project's shared files can name one path for everyone.
+     `-b main` makes `git submodule update --remote` follow `main`, and a
+     fresh clone of the project then needs `git submodule update --init`.
+     The link is relative, so that it works in every clone.
 3. **Create the issues directory.** The issues live in a branch of
    their own, `issues`, and `issues/` is a clone of it inside the
    project's checkout (`SKILL.md`, "Where the issues live"). In the main
@@ -78,7 +81,7 @@ people setting it up.
      whatever the project adds to the workflow, such as its own
      conventions for issues.
 4. **Say who you are,** each person in their own checkout: `issues/ME.md`,
-   one line, your folder name from the people table (`ada`). `issues.py`
+   one line, your folder name from the people table. `issues.py`
    makes your `issues/TODO.md` when it is missing.
 5. **Point the project's `CLAUDE.md` at it,** in a line such as "Work is
    tracked in `issues/` with the Darais Issues Workflow skill; read its
@@ -114,10 +117,18 @@ change `issues.py`'s path in it if the skill isn't in `~/.claude/skills`:
   for Agent" purple, "Agent Working" yellow, "Owner Blocked" and "Agent
   Blocked" red, "Paused" gray.
 - **`make watch`** prints it again whenever an issue's file changes, using
-  [`entr`](https://eradman.com/entrproject/) (`brew install entr`, or your
-  package manager's `entr`), until Ctrl-C. Issues added, assigned and
-  closed are picked up as they come and go, and the list is printed
-  again, at the new width, when the terminal changes size.
+  [`entr`](https://eradman.com/entrproject/) (your package manager's
+  `entr`), until Ctrl-C. Issues added, assigned and closed are picked up
+  as they come and go, and the list is printed again, at the new size,
+  when the terminal changes size.
+  - **The top of the list stays on the screen:** a list longer than the
+    terminal is cut to its height, and its last line says how many more
+    there are (`issues.py list --fit`). `make status` prints all of it.
+  - **It prints the list once a minute anyway.** `entr` sees nothing
+    while it is printing the list, so of two changes a few hundredths of
+    a second apart, the second can go unseen. The list is then right
+    again within the minute (`make watch WATCH_REFRESH=10` for ten
+    seconds).
 
 ## Working with other people
 
@@ -170,7 +181,7 @@ session, either way:
             "hooks": [
               {
                 "type": "command",
-                "command": "~/p/darais-issues-workflow/update.sh",
+                "command": "~/.claude/skills/darais-issues-workflow/update.sh",
                 "timeout": 20
               }
             ]
@@ -194,8 +205,10 @@ Claude Code's sandbox and permissions may stop the Agent from updating
 the skill (network access), from running its `issues.py`, or from writing
 under `.claude/skills/` (protected by default).
 
-- **Keep the checkout outside `.claude/skills/`,** with a symbolic link
-  there (step 2 above).
+- **Claude can't write under `.claude/skills/`.** That is no trouble for
+  using the skill: the hook of "Updating" pulls a clone there, outside
+  the sandbox. To improve the skill with Claude, keep the clone in a
+  folder of your own, with a symbolic link there (step 2 above).
 - **Some of the workflow's git commands can't run in the sandbox:** it
   can't reach SSH remotes or the SSH agent (`git pull`, `git push`,
   `git fetch`), and `git worktree` and `git branch -d` write under `.git/`
@@ -249,12 +262,13 @@ under `.claude/skills/` (protected by default).
   `test_issues.py` that need a repository skip themselves where none can
   be made. An Agent commits, pulls and pushes in an `issues/` that
   exists like in any repository.
-- **A clone outside the project** (such as `~/p/darais-issues-workflow`,
-  shared by every project) is outside what Claude Code lets a session
-  reach, so in `~/.claude/settings.json`, for every project:
+- **A clone in a folder of your own** (step 2 above, shared by every
+  project) is outside what Claude Code lets a session reach, so in
+  `~/.claude/settings.json`, for every project, with the folder the clone
+  is really in:
 
       "permissions": {
-        "additionalDirectories": ["~/p/darais-issues-workflow"]
+        "additionalDirectories": ["<your folder>/darais-issues-workflow"]
       }
 
   That makes it a working directory in every session: readable and
