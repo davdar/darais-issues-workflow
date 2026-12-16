@@ -15,7 +15,9 @@ checkout one is goes in `ME.md`, beside this file, which git ignores.
   |---------|----------|----------|
   | `<Ada>` | `<ada>`  | `Claude` |
 
-- **The issues directory:** `issues/`.
+- **The issues directory:** `issues/`, a clone of the project's branch
+  `issues`, which each person makes with the skill's `issues-setup.sh`.
+  The main branch ignores the folder.
 - **The skill's checkout:** `~/.claude/skills/darais-issues-workflow` for
   everyone: `<a symbolic link to a clone of its own, such as
   ~/p/darais-issues-workflow | a clone | a link to a git submodule of the
@@ -25,9 +27,10 @@ checkout one is goes in `ME.md`, beside this file, which git ignores.
   ~/.claude/skills/darais-issues-workflow/issues.py`.
 - **Workflow version:** `2.0.0`, the version of the skill whose changes
   this project has applied (an Agent updates it, as `SKILL.md` says).
-- **The main branch:** `<main>`, pushed with `<git push origin main>`.
-  <Push after every commit to it, or not.> <Who merges it into the release
-  branch.>
+- **The main branch:** `<main>`, pushed with `<git push origin main>`. An
+  Agent merges an issue's branch into it only when a person has written
+  "merge" in the issue, as `SKILL.md` says. <Who else must review a
+  merge, if anyone.> <Who merges it into the release branch.>
 - **Worktrees:** <as `SKILL.md` says: an issue has a branch but no worktree
   of its own; subagents work on it in temporary worktrees that Claude Code
   makes under `.claude/worktrees/`, and the full checks run in

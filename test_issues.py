@@ -5,7 +5,8 @@ Each test builds a small issues directory under a temporary folder and runs
 issues.py on it as a command, with --dir, as an agent or a person would.
 
 The tests that need a git repository (`assign` on tracked files, `assign
---sync` against a bare "remote" with two clones, `migrate` with `git mv`)
+--sync` against a bare "remote" with two clones, `migrate` with `git mv`,
+and issues-setup.sh, which makes the issues directory's clone)
 skip themselves where no repository can be made: where `git init` fails in
 a temporary folder, as in a sandbox that may not write a repository's hooks
 and config, or where there is no git. Elsewhere they all run.
@@ -21,6 +22,8 @@ import tempfile
 import unittest
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "issues.py")
+SETUP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "issues-setup.sh")
+TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "PROJECT.template.md")
 
 LABELS = ["Ready for Owner", "Ready for Agent", "Agent Working", "Owner Blocked",
           "Agent Blocked", "Paused"]
@@ -312,6 +315,36 @@ class Locks(Case):
             self.assertIn("\"Ready for Owner\"", result.stderr)
             self.assertEqual(self.read("open/david/a.md"),
                              issue_text("a", status="Ready for Owner", body=response(name)))
+
+    def test_unblock_leaves_an_empty_block_for_someone_else_owner_blocked(self):
+        # Will was asked, and hasn't answered: the issue waits for him, not
+        # for its owner.
+        self.issue("a", status="Agent Blocked", header=["Agent Blocked On: b"],
+                   body=response("WILL"))
+        result = self.ok("unblock", "a")
+        self.assertIn("\"Owner Blocked\"", result.stderr)
+        self.assertIn("waiting for WILL", result.stderr)
+        self.assertEqual(self.read("open/david/a.md"), issue_text(
+            "a", status="Owner Blocked", header=["Owner Blocked On: an answer from Will"],
+            body=response("WILL")))
+        self.assertIn("waiting for Will", self.ok("list").stdout)
+
+    def test_unblock_keeps_what_the_owner_is_blocked_on(self):
+        self.issue("a", status="Agent Blocked",
+                   header=["Owner Blocked On: review from Will", "Agent Blocked On: b"],
+                   body=response("WILL"))
+        self.ok("unblock", "a")
+        self.assertEqual(self.read("open/david/a.md"), issue_text(
+            "a", status="Owner Blocked", header=["Owner Blocked On: review from Will"],
+            body=response("WILL")))
+
+    def test_unblock_with_a_block_for_someone_outside_the_table(self):
+        self.issue("a", status="Agent Blocked", header=["Agent Blocked On: b"],
+                   body=response("ZED"))
+        self.ok("unblock", "a")
+        self.assertEqual(self.read("open/david/a.md"), issue_text(
+            "a", status="Owner Blocked", header=["Owner Blocked On: an answer from ZED"],
+            body=response("ZED")))
 
     def test_drop_and_status(self):
         path = self.issue("a")
@@ -1079,7 +1112,8 @@ class Migrate(Case):
         self.write("open/david/a.md", MIGRATED["open/david/a.md"])
         self.write("open/f.md", MIGRATED["open/david/f.md"])
         result = self.ok("migrate", *ASSIGNS)
-        self.assertIn("open/f.md: moves to open/david/f.md; Assigned: David\n", result.stdout)
+        self.assertIn("open/f.md: moves to open/david/f.md; Assigned: David (as its own line "
+                      "says)\n", result.stdout)
         self.assertEqual(self.texts(), MIGRATED)
 
     def test_refusals_change_nothing(self):
@@ -1104,14 +1138,39 @@ class Migrate(Case):
         self.fails("migrate", *ASSIGNS, saying="no status block at the top")
         self.assertEqual(self.tree(), before)
 
-    def test_a_line_already_there_gives_way_and_the_plan_says_so(self):
+    def test_a_file_that_says_whose_it_is_goes_to_them(self):
+        # Its own line wins over the plain --assign, by name or by folder.
+        self.write("open/h.md", block("Ready for Reviewer", OLD_LABELS)
+                   + "\nAssigned: Will\nPriority: Auto\n\nNo title, and text at once.\n")
+        self.write("open/i.md", block("Ready for Worker", OLD_LABELS) + "\nAssigned: ann\n\n# i\n")
+        for dry in [["--dry-run"], []]:
+            result = self.ok("migrate", "--assign", "david", *dry)
+            self.assertIn("open/h.md: moves to open/will/h.md; Assigned: Will (as its own line "
+                          "says); ", result.stdout)
+            self.assertIn("open/i.md: moves to open/ann/i.md; Assigned: Ann (as its own line "
+                          "says); ", result.stdout)
+        self.assertEqual(self.read("open/will/h.md"), block("Ready for Owner")
+                         + "\nAssigned: Will\n\nNo title, and text at once.\n")
+        self.assertEqual(self.read("open/ann/i.md"), block("Ready for Agent")
+                         + "\nAssigned: Ann\n\n# i\n")
+        self.assertEqual(self.ok("list").stderr, "")
+
+    def test_a_line_gives_way_to_the_command_line_and_the_plan_says_so(self):
+        # Named on the command line; no name; a name that is nobody's.
         self.write("open/h.md", block("Ready for Reviewer", OLD_LABELS)
                    + "\nAssigned: Will\nPriority: Auto\n\nNo title, and text at once.\n")
         self.write("open/i.md", block("Ready for Worker", OLD_LABELS) + "\nAssigned:\n\n# i: x\n")
-        result = self.ok("migrate", "--assign", "david", "--assign", "will=i")
+        self.write("open/j.md", block("Ready for Worker", OLD_LABELS) + "\nAssigned: Zed\n\n# j\n")
+        self.write("open/k.md", block("Ready for Worker", OLD_LABELS) + "\nAssigned: Will\n\n# k\n")
+        result = self.ok("migrate", "--assign", "david", "--assign", "david=h", "--assign",
+                         "will=i", "--assign", "unassigned=k")
         self.assertIn("open/h.md: moves to open/david/h.md; Assigned: David (was Will); ",
                       result.stdout)
         self.assertIn("open/i.md: moves to open/will/i.md; Assigned: Will (was no one); ",
+                      result.stdout)
+        self.assertIn("open/j.md: moves to open/david/j.md; Assigned: David (was Zed); ",
+                      result.stdout)
+        self.assertIn("open/k.md: moves to open/unassigned/k.md; unassigned (was Will); ",
                       result.stdout)
         self.assertEqual(self.read("open/david/h.md"), block("Ready for Owner")
                          + "\nAssigned: David\n\nNo title, and text at once.\n")
@@ -1358,12 +1417,285 @@ class MigrateTracked(GitCase):
         for relative in OLD:
             if relative.startswith("open/"):
                 self.assertNotIn("issues/" + relative, tracked)
-        # The moves are staged as renames; the untracked issue is only moved.
+        # The moves are staged as renames, with the files' new form; the
+        # untracked issue is only moved.
         status = self.dirty(self.a).split("\n")
-        self.assertIn("RM issues/open/a.md -> issues/open/david/a.md", status)
+        self.assertIn("R  issues/open/a.md -> issues/open/david/a.md", status)
+        self.assertIn("M  issues/TODO.md", status)
         self.assertIn("?? issues/open/david/g.md", status)
         self.assertEqual(self.read("open/david/g.md"),
                          block("Ready for Agent") + "\nAssigned: David\n\n# g: untracked\n")
+        # So a plain commit takes all of it, and leaves the untracked one.
+        self.git(self.a, "commit", "-q", "-m", "migrated")
+        for relative, text in MIGRATED.items():
+            self.assertEqual(self.git(self.a, "show", "HEAD:issues/" + relative), text)
+        self.assertEqual(self.dirty(self.a), "?? issues/open/david/g.md\n")
+
+
+@needs_git
+class Setup(unittest.TestCase):
+    """issues-setup.sh: a bare "remote" of a project whose main branch ignores
+    issues/ and whose `issues` branch holds the issues directory, and
+    checkouts of its main branch, where the script is run."""
+
+    ISSUES = {
+        ".gitignore": "/ME.md\n/TODO.md\n/locks/\n",
+        "PROJECT.md": PROJECT,
+        "open/unassigned/x.md": issue_text("x", assigned="", status="Ready for Owner"),
+        "open/david/y.md": issue_text("y"),
+        "closed/z.md": "# z: closed\n",
+    }
+
+    def setUp(self):
+        self.root = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        # No settings of the user's: no signing, no hooks, a name to commit as.
+        empty = os.path.join(self.root, "gitconfig")
+        with open(empty, "w") as f:
+            f.write("[user]\n\tname = A Test\n\temail = test@example.com\n")
+        self.env = dict({k: v for k, v in os.environ.items() if k != "ISSUES_DIR"},
+                        GIT_CONFIG_GLOBAL=empty, GIT_CONFIG_NOSYSTEM="1")
+        self.remote = os.path.join(self.root, "remote.git")
+        self.git(self.root, "init", "-q", "--bare", self.remote)
+        self.seed("main", {".gitignore": "/issues/\n", "code.txt": "code\n"})
+        self.git(self.remote, "symbolic-ref", "HEAD", "refs/heads/main")
+
+    def git(self, repository, *args):
+        result = subprocess.run(["git", "-C", repository, *args], capture_output=True, text=True,
+                                env=self.env)
+        self.assertEqual(result.returncode, 0, f"git {' '.join(args)}:\n{result.stderr}")
+        return result.stdout
+
+    def seed(self, branch, files):
+        """A branch of the remote, with these files as its one commit."""
+        seed = os.path.join(self.root, "seed-" + branch)
+        self.git(self.root, "init", "-q", "-b", branch, seed)
+        for relative, text in files.items():
+            self.put(seed, relative, text)
+        self.git(seed, "add", "-A")
+        self.git(seed, "commit", "-q", "-m", "start of " + branch)
+        self.git(seed, "push", "-q", self.remote, branch)
+
+    def put(self, directory, relative, text):
+        path = os.path.join(directory, relative)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write(text)
+
+    def get(self, directory, relative):
+        with open(os.path.join(directory, relative)) as f:
+            return f.read()
+
+    def checkout(self, name):
+        path = os.path.join(self.root, name)
+        self.git(self.root, "clone", "-q", self.remote, path)
+        return path
+
+    def setup(self, checkout, *args, fails=False, cwd=None):
+        result = subprocess.run(["sh", SETUP, *args], cwd=cwd or checkout, env=self.env,
+                                capture_output=True, text=True)
+        (self.assertNotEqual if fails else self.assertEqual)(
+            result.returncode, 0, result.stdout + result.stderr)
+        return result
+
+    def issues_py(self, checkout, *args):
+        result = subprocess.run(
+            [sys.executable, SCRIPT, "--dir", os.path.join(checkout, "issues"), *args],
+            capture_output=True, text=True, env=self.env)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result
+
+    def test_no_folder_yet_it_is_cloned(self):
+        self.seed("issues", self.ISSUES)
+        a = self.checkout("a")
+        result = self.setup(a)
+        issues = os.path.join(a, "issues")
+        self.assertIn("is a clone of `issues`", result.stdout)
+        self.assertEqual(self.git(issues, "symbolic-ref", "--short", "HEAD").strip(), "issues")
+        self.assertEqual(self.git(issues, "rev-parse", "--show-toplevel").strip(), issues)
+        for relative, text in self.ISSUES.items():
+            self.assertEqual(self.get(issues, relative), text)
+        # The one branch, and nothing of the code's.
+        self.assertEqual(self.git(issues, "branch", "-a", "--format=%(refname)").split(),
+                         ["refs/heads/issues", "refs/remotes/origin/issues"])
+        self.assertFalse(os.path.exists(os.path.join(issues, "code.txt")))
+        # The project's checkout sees nothing of it.
+        self.assertEqual(self.git(a, "status", "--porcelain"), "")
+        # It says who is to be named in ME.md.
+        self.assertIn("ME.md is missing", result.stdout)
+        self.assertIn("david", result.stdout)
+
+    def test_from_a_folder_below_the_root(self):
+        self.seed("issues", self.ISSUES)
+        a = self.checkout("a")
+        os.makedirs(os.path.join(a, "sub", "folder"))
+        self.setup(a, cwd=os.path.join(a, "sub", "folder"))
+        self.assertTrue(os.path.isdir(os.path.join(a, "issues", ".git")))
+        self.assertFalse(os.path.exists(os.path.join(a, "sub", "folder", "issues")))
+
+    def test_a_folder_that_is_there_becomes_the_clone_and_keeps_everything(self):
+        self.seed("issues", self.ISSUES)
+        a = self.checkout("a")
+        issues = os.path.join(a, "issues")
+        # As it was before the move, with a half-written answer, a file of
+        # one's own, and what git ignores; one file is gone.
+        for relative, text in self.ISSUES.items():
+            self.put(issues, relative, text)
+        os.remove(os.path.join(issues, "closed/z.md"))
+        self.put(issues, "open/david/y.md", self.ISSUES["open/david/y.md"] + "Half an answer.\n")
+        self.put(issues, "open/david/mine.md", issue_text("mine"))
+        self.put(issues, "ME.md", "david\n")
+        self.put(issues, "TODO.md", "my list\n")
+        self.put(issues, "locks/y.lock", "pid 1\n")
+        os.chmod(os.path.join(issues, "open/david/y.md"), 0o444)
+        result = self.setup(a)
+        self.assertIn("what was in it is kept", result.stdout)
+        self.assertEqual(self.git(issues, "status", "--porcelain").split("\n"),
+                         [" M open/david/y.md", "?? open/david/mine.md", ""])
+        self.assertIn(" M open/david/y.md", result.stdout)
+        self.assertTrue(self.get(issues, "open/david/y.md").endswith("Half an answer.\n"))
+        self.assertFalse(os.stat(os.path.join(issues, "open/david/y.md")).st_mode & stat.S_IWUSR)
+        self.assertEqual(self.get(issues, "closed/z.md"), self.ISSUES["closed/z.md"])
+        self.assertEqual(self.get(issues, "ME.md"), "david\n")
+        self.assertEqual(self.get(issues, "TODO.md"), "my list\n")
+        self.assertEqual(self.get(issues, "locks/y.lock"), "pid 1\n")
+        self.assertEqual(self.git(issues, "symbolic-ref", "--short", "HEAD").strip(), "issues")
+        self.assertEqual(self.git(a, "status", "--porcelain"), "")
+        self.assertEqual(sorted(os.listdir(a)), [".git", ".gitignore", "code.txt", "issues"])
+        # ME.md is there: nothing is said of it.
+        self.assertNotIn("ME.md", result.stdout)
+
+    def test_what_a_pull_of_the_move_left_is_filled_in(self):
+        # Someone else's checkout: pulling the main branch's commit that drops
+        # the folder removed its tracked files, and left what git ignored.
+        self.seed("issues", self.ISSUES)
+        a = self.checkout("a")
+        issues = os.path.join(a, "issues")
+        self.put(issues, "locks/.keep", "")
+        self.put(issues, "open/will/unpushed.md", issue_text("unpushed", assigned="Will"))
+        self.setup(a)
+        for relative, text in self.ISSUES.items():
+            self.assertEqual(self.get(issues, relative), text)
+        self.assertEqual(self.git(issues, "status", "--porcelain", "-uall"),
+                         "?? open/will/unpushed.md\n")
+
+    def test_a_clone_already_is_left_alone(self):
+        self.seed("issues", self.ISSUES)
+        a = self.checkout("a")
+        self.setup(a)
+        issues = os.path.join(a, "issues")
+        self.put(issues, "open/david/y.md", "changed\n")
+        head = self.git(issues, "rev-parse", "HEAD")
+        result = self.setup(a)
+        self.assertIn("is a clone already, on issues", result.stdout)
+        self.assertEqual(self.get(issues, "open/david/y.md"), "changed\n")
+        self.assertEqual(self.git(issues, "rev-parse", "HEAD"), head)
+
+    def test_commits_and_pushes_from_the_clone_and_assigning(self):
+        self.seed("issues", self.ISSUES)
+        a, b = self.checkout("a"), self.checkout("b")
+        self.setup(a)
+        self.setup(b)
+        self.put(a, "issues/ME.md", "david\n")
+        self.put(b, "issues/ME.md", "will\n")
+        self.issues_py(a, "assign", "x", "--sync")
+        self.assertEqual(self.git(self.remote, "log", "-1", "--format=%s", "issues").strip(),
+                         "x: assigned to David")
+        self.assertEqual(self.git(self.remote, "rev-parse", "issues"),
+                         self.git(os.path.join(a, "issues"), "rev-parse", "HEAD"))
+        self.git(os.path.join(b, "issues"), "pull", "-q", "--rebase", "--autostash", "origin",
+                 "issues")
+        self.assertRegex(self.issues_py(b, "list").stdout, r"x +David +Ready for Owner")
+        # Neither checkout's main branch has seen anything.
+        for checkout in (a, b):
+            self.assertEqual(self.git(checkout, "status", "--porcelain"), "")
+            self.assertEqual(self.git(checkout, "rev-parse", "HEAD"),
+                             self.git(self.remote, "rev-parse", "main"))
+
+    def test_refused_while_the_main_branch_tracks_the_folder(self):
+        self.seed("issues", self.ISSUES)
+        a = self.checkout("a")
+        self.put(a, ".gitignore", "")
+        self.put(a, "issues/PROJECT.md", PROJECT)
+        self.git(a, "add", "-A")
+        self.git(a, "commit", "-q", "-m", "the issues, in main")
+        result = self.setup(a, fails=True)
+        self.assertIn("issues is tracked by this branch (main)", result.stderr)
+        self.assertFalse(os.path.exists(os.path.join(a, "issues", ".git")))
+
+    def test_refused_outside_a_repository(self):
+        result = self.setup(self.root, fails=True)
+        self.assertIn("not in a git repository", result.stderr)
+
+    def test_no_branch_and_no_new(self):
+        a = self.checkout("a")
+        result = self.setup(a, fails=True)
+        self.assertIn("no branch `issues` at", result.stderr)
+        self.assertIn("--new starts one", result.stderr)
+        self.assertEqual(sorted(os.listdir(a)), [".git", ".gitignore", "code.txt"])
+
+    def test_new_starts_the_branch_and_pushes_it(self):
+        a = self.checkout("a")
+        result = self.setup(a, "--new")
+        issues = os.path.join(a, "issues")
+        self.assertIn("pushed to", result.stdout)
+        self.assertEqual(sorted(self.git(issues, "ls-files").split()),
+                         [".gitignore", "PROJECT.md", "checks.sh", "closed/.gitkeep",
+                          "open/unassigned/.gitkeep"])
+        self.assertEqual(self.get(issues, ".gitignore"), "/ME.md\n/TODO.md\n/locks/\n")
+        with open(TEMPLATE) as f:
+            self.assertEqual(self.get(issues, "PROJECT.md"), f.read())
+        self.assertEqual(self.git(self.remote, "rev-parse", "issues"),
+                         self.git(issues, "rev-parse", "HEAD"))
+        self.assertEqual(self.git(issues, "rev-parse", "--abbrev-ref", "issues@{upstream}")
+                         .strip(), "origin/issues")
+        self.assertEqual(self.git(a, "status", "--porcelain"), "")
+        # The next person clones it.
+        b = self.checkout("b")
+        self.setup(b)
+        self.assertEqual(self.get(os.path.join(b, "issues"), "checks.sh"),
+                         self.get(issues, "checks.sh"))
+        # And --new is refused from then on.
+        c = self.checkout("c")
+        self.assertIn("has a branch `issues` already", self.setup(c, "--new", fails=True).stderr)
+        self.assertFalse(os.path.exists(os.path.join(c, "issues")))
+
+    def test_new_says_when_the_main_branch_does_not_ignore_the_folder(self):
+        a = self.checkout("a")
+        self.put(a, ".gitignore", "")
+        self.git(a, "commit", "-q", "-am", "nothing ignored")
+        result = self.setup(a, "--new")
+        self.assertIn("add the line /issues/", result.stderr)
+
+    def test_a_project_with_no_remote(self):
+        # The clone's origin is the project's own repository, whose branch
+        # `issues` nobody checks out.
+        project = os.path.join(self.root, "alone")
+        self.git(self.root, "init", "-q", "-b", "main", project)
+        self.put(project, ".gitignore", "/issues/\n")
+        self.git(project, "add", "-A")
+        self.git(project, "commit", "-q", "-m", "start")
+        self.setup(project, "--new")
+        issues = os.path.join(project, "issues")
+        self.assertEqual(self.git(issues, "remote", "get-url", "origin").strip(), project)
+        self.assertEqual(self.git(project, "rev-parse", "refs/heads/issues"),
+                         self.git(issues, "rev-parse", "HEAD"))
+        self.put(issues, "open/unassigned/x.md", issue_text("x", assigned=""))
+        self.git(issues, "add", "-A")
+        self.git(issues, "commit", "-q", "-m", "x")
+        self.git(issues, "push", "-q", "origin", "issues")
+        self.assertEqual(self.git(project, "rev-parse", "refs/heads/issues"),
+                         self.git(issues, "rev-parse", "HEAD"))
+        self.assertEqual(self.git(project, "symbolic-ref", "--short", "HEAD").strip(), "main")
+        self.assertEqual(self.git(project, "status", "--porcelain"), "")
+        # A second checkout of the folder, made the plain way.
+        shutil.rmtree(issues)
+        self.setup(project)
+        self.assertTrue(os.path.exists(os.path.join(issues, "open/unassigned/x.md")))
+
+    def test_another_argument_is_refused(self):
+        a = self.checkout("a")
+        self.assertIn("usage", self.setup(a, "--old", fails=True).stderr)
 
 
 if __name__ == "__main__":

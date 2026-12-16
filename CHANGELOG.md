@@ -5,18 +5,22 @@ Each version, newest first: what changed in `SKILL.md` and `issues.py`
 what to do differently after updating, and how to migrate its issues
 directory when it must.
 
-## 2.0.0 (2026-12-15)
+## 2.0.0 (2026-12-16)
 
 Several people can work in one repository, each with their own issues
-and their own agent, and pass an issue to each other for an answer. Until
-now the workflow had one Reviewer and one Worker, and David's
-collaborator had to push a plan that needed David's review into
-`TODO.md`, where it was nobody's (in David's simulator project, issue
-`collaboration`, which has the design and David's decisions). A major
-version: every open issue's status block changes, and every open issue
-moves to a folder.
+and their own agent, and pass an issue to each other for an answer. The
+issues move out of the main branch into a branch of their own, and work
+reaches the main branch only when a person asks for the merge. Until now
+the workflow had one Reviewer and one Worker, and David's collaborator
+had to push a plan that needed David's review into `TODO.md`, where it
+was nobody's (in David's simulator project, issue `collaboration`, which
+has the design and David's decisions, and its issues `workflow-2`,
+`issues-branch` and `collaboration-guide`). A major version: every
+project that uses the skill is upgraded, once, by the steps under
+"Upgrading from 1.x" below, and until then nothing else can be done in
+it, since `issues.py` refuses a directory of the old form.
 
-What changed:
+What changed, in who does what:
 
 - **The roles are renamed.** The Reviewer is the **Owner**: the person an
   issue is assigned to. The Worker is the **Agent**: an AI agent working
@@ -42,7 +46,8 @@ What changed:
 - **A response block names a person:** `RESPONSE FROM DAVID`, in place
   of `REVIEWER RESPONSE`. An issue whose last block is empty waits for
   the person it names. Old blocks stay as they are, and name the issue's
-  Owner.
+  Owner. The line that names the person starts at the first column: an
+  indented one, as in an example, is no block (1.x counted it).
 - **An issue can be passed to another person for an answer,** and stays
   its Owner's: "Owner Blocked", with a block for the person asked
   (`issues.py ask`), who writes in it and hands it back (`issues.py
@@ -50,55 +55,212 @@ What changed:
 - **`TODO.md` is each person's own,** ignored by git, and made by the
   script when it is missing. What needs doing is shared only as issues.
   An Agent quotes a `TODO.md` item in the issue it makes from it.
+- **A section's heading says whose agent wrote it** when the project has
+  more than one person: `## Claude (David), 2026-12-15 19:05: the plan`.
+
+What changed, in git:
+
+- **The issues are in a branch of their own, `issues`,** which has the
+  issues directory's files and nothing else. The issues directory is a
+  clone of that branch, in the folder `issues/` of the project's
+  checkout, and the main branch ignores the folder. So an issue commit
+  no longer moves the main branch. `issues-setup.sh`, new, makes the
+  clone: a person runs it once per checkout (a sandbox may not create a
+  repository). Every project has this layout: there is no setting for
+  it. `SKILL.md`, "Where the issues live".
+- **A round starts with two pulls,** of the issues (`git pull --rebase
+  --autostash origin issues`, in the folder) and of the main branch
+  (`--ff-only`), and every hand-off, `assign`, `ask` and `answer` is
+  pushed. Nothing else pulls or pushes.
+- **An Agent merges into the main branch only when a person has written
+  "merge" in the issue.** There are no checkpoint merges without asking.
+  A hand-off whose branch is ready ends with a merge request: what the
+  branch changes, the results of the full checks, how to read it.
+  "Close" also asks for the merge. `SKILL.md`, "Merging into the main
+  branch".
+- **Branches are never rebased.** An issue's branch is pushed at each
+  hand-off, so the main branch is merged into it, and the main branch
+  then moves to it by a fast-forward. A closed issue's branch is deleted
+  on the remote too.
+- **A permission that a person's own instructions may need to match:**
+  the workflow now has an Agent push three things: the `issues` branch,
+  an issue's branch, and (after a person's "merge") the main branch. If
+  its person's instructions, such as a global `CLAUDE.md`, permit only
+  the main branch, the Agent says so and proposes their new text, and
+  pushes nothing they don't permit.
+
+What changed, in the files of the skill:
+
 - **`lock.py` is `issues.py`.** Its commands keep their names, with the
   new status words (`release <issue> owner|agent|blocked|working`);
   `take` also refuses an issue that isn't its person's. New: `new`,
   `assign`, `ask`, `answer`, `who`, `migrate`. `list` shows who each
   issue is assigned to, in four groups (unassigned; mine; other people's
   that need me; other people's that don't), marks `needs you` and
-  `waiting for <Name>`, and has `--mine` for an Agent's triage. It has
-  tests, `test_issues.py`.
-- **A round starts with a pull** of the branch the issues are in, and its
-  triage is `issues.py list --mine`.
-- **A section's heading says whose agent wrote it** when the project has
-  more than one person: `## Claude (David), 2026-12-15 19:05: the plan`.
-- **`Makefile`:** `make watch` follows the folders of `open/`.
+  `waiting for <Name>`, and has `--mine` for an Agent's triage. `unblock`
+  leaves an issue whose empty block names someone other than its Owner
+  "Owner Blocked". It has tests, `test_issues.py`.
+- **`issues-setup.sh`,** new: see above. `--new` starts the branch for a
+  project that is new to the workflow.
+- **`COLLABORATION.template.md`,** new: the guide for the people of a
+  project, copied to the root of its main branch as `COLLABORATION.md`.
+  Part one is the skill's, and an Agent replaces it whenever the skill's
+  version changes; part two is the project's. `SKILL.md`, "The
+  collaboration guide".
+- **`Makefile`:** `make watch` follows the folders of `open/`; `make
+  issues-pull` and `make issues-push` are the pull and the push of the
+  issues, for a person.
+- **`update.sh`,** the `SessionStart` hook, also says when a checkout
+  has no clone of the project's `issues` branch yet.
 
-Migrating, once per project, by one person's Agent. It shows its person
-the plan first (the dry run of step 4), and they make sure that everyone
-else has pushed their changes to issues, and has emptied or saved their
-`TODO.md`, which stops being a tracked file.
+### Upgrading from 1.x
 
-1. Pull. No Agent may be working: release every lock first (`lock.py
-   status`, in the old checkout, or look in `locks/`).
-2. In `PROJECT.md`: put the table of the people in place of the two
-   names (`PROJECT.template.md` has its form); write `issues.py` for
-   `lock.py`; name the skill's checkout by a path that everyone has, such
-   as `~/.claude/skills/darais-issues-workflow`.
-3. Write `ME.md`, asking its person who they are in the table.
-4. Run `python3 <checkout>/issues.py migrate --assign <person>
-   --dry-run`, with `--assign <person>=<issue>,<issue>` for the issues
-   that are someone else's, and `unassigned` as a person for those that
-   are nobody's. It prints what it would do to `TODO.md` and to each open
-   issue: the new status block, the `Priority:` line dropped, the
-   "Blocked On" lines renamed, the `Assigned:` line, and the folder the
-   file moves to. Show that to its person; then run it without
-   `--dry-run`. It changes nothing below an issue's header: old sections
-   keep their words, and old `REVIEWER RESPONSE` blocks are still read.
-5. Stop tracking `TODO.md`, keeping the file: `git rm --cached
-   <issues>/TODO.md`. In `.gitignore`, add `/<issues>/TODO.md` and
-   `/<issues>/ME.md`.
-6. Bring the rest in step: the project's copy of `Makefile`'s targets
-   (the script's name, and the files `make watch` follows); the issues
-   directory's `README.md` (its list of files); and any place in the
-   project's `CLAUDE.md` or documents that says `lock.py`, "Reviewer" or
-   "Worker" of this workflow.
-7. Set `Workflow version: 2.0.0`, commit all of it as one commit, and
-   push.
-8. Everyone else then pulls, writes their own `ME.md`, and updates the
-   skill. Someone who still has an issue of the old form in `open/`
-   itself (a file that was never committed) runs `issues.py migrate
-   --assign <person>` for it; until then every other command says so.
+Once per project, by one person's Agent, in the first round after the
+skill's checkout has become 2.0.0. The round does this and nothing else:
+`issues.py` refuses the old directory (all but `migrate`), `lock.py` is
+gone, and no issue can be worked on. Each step says who does it. Here
+`<issues>` is the issues directory (`issues`), `<main>` the main branch,
+and `<checkout>` the skill's checkout.
+
+1. **The person: make sure nothing is in flight.** Everyone who works in
+   the project has pushed their changes to issues, and has saved what is
+   in their `TODO.md`, which stops being a shared file. No Agent is
+   working: `<issues>/locks/` is empty. Issue branches may stay as they
+   are. The Agent asks its person to confirm this, and asks who the
+   people are: for each, a name, a folder name (lower case, no spaces)
+   and their agent's name. Often it is one person.
+2. **The Agent: show the plan, in its reply, and wait for a yes.** No
+   issue is written for it, since the old directory can't be worked in.
+   - At the root: `git pull --ff-only origin <main>`. `git status
+     --short -- <issues>` shows what isn't committed there. Its person's
+     finished writing is committed and pushed now. A file that was never
+     committed may stay as it is: steps 5 and 6 keep it so. A
+     half-written answer in a committed issue can't be kept apart from
+     that issue's new header, and is committed with it in step 6: its
+     person finishes it, or sets it aside, first.
+   - In `<issues>/PROJECT.md`, put the table of the people in place of
+     the two names (`PROJECT.template.md` has its form). Don't commit
+     it: it is committed in step 6.
+   - Run `python3 <checkout>/issues.py migrate --assign <person>
+     --dry-run`, where `<person>` gets the open issues. Add `--assign
+     <other>=<issue>,<issue>` for issues that are someone else's, with
+     `unassigned` as a person for those that are nobody's. An issue that
+     already has an `Assigned:` line naming someone in the table goes to
+     them. It prints, for `TODO.md` and each open issue, the new status,
+     the lines dropped and renamed, the `Assigned:` line, and the folder
+     the file moves to; it changes nothing.
+   - The plan is that output, the people, and steps 3 to 8 as they will
+     be run here. Its person's yes covers the two commits on the main
+     branch (steps 4 and 7) and their pushes.
+3. **The Agent: split the issues' history off.** At the root:
+
+       git subtree split --prefix=<issues>
+
+   It prints a commit: the tip of a history that has every commit which
+   touched the folder, with the folder's files at its root. Push it as
+   the new branch, naming it in full:
+
+       git push origin <commit>:refs/heads/issues
+
+   Don't make a local branch `issues` in the project's repository: at
+   the root, git couldn't tell it from the folder. (A project with no
+   remote is the exception: `git update-ref refs/heads/issues <commit>`
+   instead of the push, and the branch is named in full, as
+   `refs/heads/issues`, wherever it is named at the root.)
+4. **The Agent: drop the folder from the main branch.**
+
+       git rm -r -q --cached <issues>
+
+   takes the files out of the main branch's index and leaves them on
+   the disk. In the root's `.gitignore`, add the line `/<issues>/` and
+   remove the lines for `/<issues>/locks/`, `/<issues>/ME.md` and
+   `/<issues>/TODO.md`, if it has them; then `git add .gitignore`. `git
+   diff --cached --name-status` must now list `.gitignore` and the
+   folder's files as deleted, and nothing else (`git restore --staged
+   <file>` takes anything else out). Commit with no paths named:
+
+       git commit -m "The issues move to the branch issues"
+
+   (With paths named, as in `git commit -- <issues>`, git would take the
+   files from the disk and put them straight back.) Push the main
+   branch. From here to step 6 the folder is no repository: run no
+   `issues.py` command in between.
+5. **The person: make the clone,** from the project's root, in their own
+   terminal:
+
+       sh ~/.claude/skills/darais-issues-workflow/issues-setup.sh
+
+   The folder becomes a clone of the branch `issues` where it stands.
+   What isn't committed in it is kept: the table of step 2 shows as a
+   change, and files that were never committed as untracked. An Agent in
+   a sandbox can't do this step, so after step 4 it asks its person for
+   it, and goes on when `<issues>/.git` is there.
+6. **The Agent: migrate the files,** in the folder:
+   - Write `<issues>/ME.md`: its person's folder name, one line.
+   - Write `<issues>/.gitignore`, with the three lines `/ME.md`,
+     `/TODO.md` and `/locks/`.
+   - `git -C <issues> rm -q --cached TODO.md` stops tracking `TODO.md`
+     and keeps the file.
+   - Run the `migrate` of step 2 without `--dry-run`. It moves each
+     open issue to its folder and stages that, with the file's new
+     header, and commits nothing. An issue file that was never committed
+     is moved too, and stays untracked: its person says when it is
+     committed.
+   - In `PROJECT.md`: `issues.py` for `lock.py`; the skill's checkout
+     named by the path everyone has,
+     `~/.claude/skills/darais-issues-workflow`; the issues directory as
+     a clone of the branch `issues`; merges only when a person asks; and
+     `Workflow version: 2.0.0`. In the folder's `README.md`, if it has
+     one: its list of files, and the roles' names.
+   - `python3 <checkout>/issues.py list` must now print every issue,
+     with no problem marked.
+   - Commit, in the folder. `migrate` and the `git rm` have staged
+     their part; add the rest by name: `git -C <issues> add .gitignore
+     PROJECT.md README.md`. `git -C <issues> diff --cached
+     --name-status` must list those three, `TODO.md` as deleted, and
+     each open issue as renamed, and nothing else. Then `git -C <issues>
+     commit -m "Workflow version 2.0.0"`, again with no paths named.
+     Then push: `cd <issues>`, `git push origin issues` and `cd ..`,
+     each a command of its own.
+7. **The Agent: bring the main branch in step.**
+   - The project's copy of `Makefile`'s targets: the skill's `Makefile`
+     has the new ones.
+   - `COLLABORATION.md`, at the root, from `COLLABORATION.template.md`:
+     part one as it is, part two filled in from `PROJECT.md` and
+     `checks.sh` (`SKILL.md`, "The collaboration guide").
+   - Whatever the project's `CLAUDE.md` and documents say of this
+     workflow: `lock.py`, "Reviewer" and "Worker", where the issues are,
+     and merging or pushing without being asked.
+   - Anything in the main branch that reads a file of the issues
+     directory by its path (a script, a test, a link in a document):
+     the folder is still at the same path on the disk, but is no longer
+     part of the main branch, so a fresh clone lacks it until
+     `issues-setup.sh` has run.
+
+   One commit, pushed. Then the Agent tells its person what changed,
+   and what their own instructions permit against what the workflow now
+   pushes (see "A permission", above).
+8. **Everyone else,** each in their own checkout: update the skill; `git
+   pull` the main branch, which removes the old issue files from their
+   folder (it refuses if one of them has changes that aren't committed:
+   step 1 was skipped, and the change is saved elsewhere first); run
+   `issues-setup.sh`, which brings the files back from the branch, and
+   keeps what the pull left; and write their `ME.md`. `COLLABORATION.md`
+   says the same.
+
+If something stops half way:
+
+- **After step 3,** nothing has changed for anyone: the remote has one
+  more branch. The step can be run again; the split prints the same
+  commit.
+- **After step 4 and before step 5,** the Agent has nothing it can do
+  until its person has run the one command. Its reply says so, and the
+  next round starts at step 5.
+- **In step 6,** `migrate` can be run again on a directory that is half
+  migrated: it finishes what is left.
+- **An issue of the old form that turns up later** (a file that was never
+  committed, in `open/` itself): `issues.py migrate --assign <person>`
+  moves it; until then every other command says so.
 
 ## 1.6.0 (2026-11-24)
 

@@ -40,3 +40,13 @@ watch:
 	  if [ $$r = 1 ]; then wait $$p; continue; fi; \
 	  case $$s in 1|2) sleep 0.2 ;; *) break ;; esac; \
 	done
+
+# The pull and the push of the issues, for a person: the issues directory is
+# a clone of the project's `issues` branch (SKILL.md, "Where the issues
+# live"). The pull sets aside what isn't committed and puts it back. (An
+# agent in a sandbox runs these as plain commands of its own instead.)
+.PHONY: issues-pull issues-push
+issues-pull:
+	@git -C issues pull --rebase --autostash origin issues
+issues-push:
+	@git -C issues push origin issues

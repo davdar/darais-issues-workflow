@@ -7,20 +7,24 @@ through markdown files in the repository: one per issue, each the whole
 conversation about it. Each issue is assigned to a person, its Owner, and
 worked on by that person's Agent (usually Claude), in its own branch.
 Several people can share a repository this way, and pass an issue to each
-other for an answer. `SKILL.md` is the workflow itself, which Claude
-reads; this file is for people setting it up.
+other for an answer. The issues are in a branch of their own, `issues`,
+and work reaches the main branch only when a person asks for the merge.
+`SKILL.md` is the workflow itself, which Claude reads; this file is for
+people setting it up.
 
-| File                  | What it is                                                          |
-|-----------------------|---------------------------------------------------------------------|
-| `SKILL.md`            | the workflow, with the skill's front matter (`name`, `description`) |
-| `issues.py`           | takes, releases, makes, assigns and lists issues                    |
-| `test_issues.py`      | its tests: `python3 test_issues.py`                                 |
-| `PROJECT.template.md` | the settings each project fills in, as its `issues/PROJECT.md`      |
-| `CHANGELOG.md`        | what changed between versions, and how to migrate                   |
-| `checkout.sh`         | brings an issue's checks checkout to its branch                     |
-| `full-checks.sh`      | runs a project's full checks there, from its `issues/checks.sh`     |
-| `update.sh`           | a `SessionStart` hook that keeps a clone current (see "Updating")   |
-| `Makefile`            | `make status` and `make watch` (see "Watching the issues")          |
+| File                        | What it is                                                    |
+|-----------------------------|---------------------------------------------------------------|
+| `SKILL.md`                  | the workflow, with the skill's front matter                   |
+| `issues.py`                 | takes, releases, makes, assigns and lists issues              |
+| `issues-setup.sh`           | makes a checkout's `issues/`: a clone of the `issues` branch  |
+| `test_issues.py`            | the tests of both: `python3 test_issues.py`                   |
+| `PROJECT.template.md`       | the settings each project fills in, as its `issues/PROJECT.md`|
+| `COLLABORATION.template.md` | the guide for a project's people, as its `COLLABORATION.md`   |
+| `CHANGELOG.md`              | what changed between versions, and how to upgrade             |
+| `checkout.sh`               | brings an issue's checks checkout to its branch               |
+| `full-checks.sh`            | runs a project's full checks there, from `issues/checks.sh`   |
+| `update.sh`                 | a `SessionStart` hook that keeps a clone current ("Updating") |
+| `Makefile`                  | `make status`, `make watch`, `make issues-pull` and `-push`   |
 
 ## Using it in a project
 
@@ -48,26 +52,31 @@ reads; this file is for people setting it up.
    see "Sandboxes" below. When several people work in the project, each
    has the skill at `~/.claude/skills/darais-issues-workflow`, so that the
    project's shared files can name one path for everyone.
-3. **Create the issues directory:**
-   - `issues/PROJECT.md`, from `PROJECT.template.md`: the skill's settings
-     for the project, and only those, with the table of the people who
-     work in it;
-   - optionally `issues/README.md`, for readers of the repository: what
-     the directory is, pointing to this skill and to `PROJECT.md`, and
-     whatever the project adds to the workflow, such as its own
-     conventions for issues;
-   - `issues/open/unassigned/`, `issues/open/<folder>/` for each person,
-     and `issues/closed/`, with a `.gitkeep` each;
-   - `issues/checks.sh` with the steps of the project's full checks, one
-     per line, such as
+3. **Create the issues directory.** The issues live in a branch of
+   their own, `issues`, and `issues/` is a clone of it inside the
+   project's checkout (`SKILL.md`, "Where the issues live"). In the main
+   branch's `.gitignore`, ignore `/issues/`, `/.worktrees/` (the checks
+   checkouts) and `/.claude/worktrees/` (subagents' worktrees), and
+   commit that. Then, from the project's root, in your own terminal:
+
+       sh ~/.claude/skills/darais-issues-workflow/issues-setup.sh --new
+
+   It starts the branch in `issues/`, with a `.gitignore` (`/ME.md`,
+   `/TODO.md` and `/locks/`, each person's own), `PROJECT.md` from the
+   template, `checks.sh`, `open/unassigned/` and `closed/`, and pushes
+   it. Then fill in, commit and push, in `issues/`:
+   - `PROJECT.md`: the skill's settings for the project, and only those,
+     with the table of the people who work in it;
+   - `checks.sh`: the steps of the project's full checks, one per line,
+     such as
 
          step tests . cargo test --workspace
 
-     (a name, a directory of the checkout, and the command to run there).
-
-   In `.gitignore`, ignore `/issues/locks/`, `/issues/ME.md` and
-   `/issues/TODO.md` (each person's own), `/.worktrees/` (the checks
-   checkouts) and `/.claude/worktrees/` (subagents' worktrees).
+     (a name, a directory of the checkout, and the command to run there);
+   - optionally `README.md`, for readers of the branch: what the
+     directory is, pointing to this skill and to `PROJECT.md`, and
+     whatever the project adds to the workflow, such as its own
+     conventions for issues.
 4. **Say who you are,** each person in their own checkout: `issues/ME.md`,
    one line, your folder name from the people table (`ada`). `issues.py`
    makes your `issues/TODO.md` when it is missing.
@@ -75,6 +84,16 @@ reads; this file is for people setting it up.
    tracked in `issues/` with the Darais Issues Workflow skill; read its
    `SKILL.md`, and `issues/PROJECT.md` and `issues/README.md`, before
    working on an issue."
+6. **Give the project its `COLLABORATION.md`,** at the root of the main
+   branch, from `COLLABORATION.template.md`: an Agent fills in its
+   second part (`SKILL.md`, "The collaboration guide"). It is what each
+   further person reads to join: they get the skill, clone the project,
+   and run `issues-setup.sh` (without `--new`) to get their own
+   `issues/`.
+
+A project that used a version before 2.0.0 has its issues in its main
+branch: `CHANGELOG.md`, 2.0.0, has the steps that move them, which an
+Agent does in its first round, with one command for you to run.
 
 ## Watching the issues
 
@@ -103,8 +122,9 @@ change `issues.py`'s path in it if the skill isn't in `~/.claude/skills`:
 ## Working with other people
 
 `SKILL.md` has the rules ("The people", "Assignment", "Passing an issue
-between people"). In short, with `issues.py` standing for `python3
-~/.claude/skills/darais-issues-workflow/issues.py`:
+between people", "Merging into the main branch"), and a project's
+`COLLABORATION.md` has them for its people. In short, with `issues.py`
+standing for `python3 ~/.claude/skills/darais-issues-workflow/issues.py`:
 
 - **What needs doing is shared as issues,** never in `TODO.md`, which is
   your own and which git ignores. `issues.py new <issue> --unassigned`
@@ -117,8 +137,11 @@ between people"). In short, with `issues.py` standing for `python3
 - **Write only in your own issues,** and in someone else's only when they
   asked you: `issues.py ask <issue> <person> <what for>` leaves a block
   for the person, who writes in it and runs `issues.py answer <issue>`.
-- **Pull before you start and push when you hand over.** An Agent does
-  both in its rounds; nothing does them behind your back.
+- **Pull before you start and push when you hand over:** `make
+  issues-pull` and `make issues-push`, which run git in `issues/`. An
+  Agent does both in its rounds; nothing does them behind your back.
+- **Work reaches the main branch when you write "merge"** in the issue,
+  in answer to your Agent's merge request. It never merges unasked.
 
 ## Updating
 
@@ -178,7 +201,10 @@ under `.claude/skills/` (protected by default).
   `git fetch`), and `git worktree` and `git branch -d` write under `.git/`
   where it doesn't allow them. Exclude them from the sandbox, and allow
   them, since an excluded command runs outside the sandbox, where
-  `autoAllowBashIfSandboxed` doesn't approve it. In `~/.claude/settings.json`:
+  `autoAllowBashIfSandboxed` doesn't approve it. (The workflow has an
+  Agent push three things, and nothing else: the `issues` branch, an
+  issue's own branch, and, once a person has written "merge", the main
+  branch.) In `~/.claude/settings.json`:
 
       "permissions": {
         "allow": [
@@ -217,10 +243,12 @@ under `.claude/skills/` (protected by default).
   of its own, then runs the git command as another. That is also why
   `issues.py` never pulls or pushes for an Agent: `issues.py assign
   --sync`, which does, is for a person's terminal.
-- **The sandbox can't create a git repository** (it may not write a new
-  repository's `.git/hooks` or `.git/config`), so the tests of
-  `test_issues.py` that need one skip themselves there. Run them all in
-  your own terminal.
+- **The sandbox can't create a git repository** inside a project (it may
+  not write a new repository's `.git/hooks` or `.git/config`). So
+  `issues-setup.sh` is yours to run, once per checkout, and the tests of
+  `test_issues.py` that need a repository skip themselves where none can
+  be made. An Agent commits, pulls and pushes in an `issues/` that
+  exists like in any repository.
 - **A clone outside the project** (such as `~/p/darais-issues-workflow`,
   shared by every project) is outside what Claude Code lets a session
   reach, so in `~/.claude/settings.json`, for every project:

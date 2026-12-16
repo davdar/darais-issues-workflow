@@ -21,8 +21,10 @@ Locks, for an agent:
         lock. `agent` is refused when the last response block is empty.
     unblock <issue>
         For an "Agent Blocked" issue whose blockers have all closed:
-        "Ready for Agent", and its `Agent Blocked On:` line removed;
-        "Ready for Owner" instead if its last response block is empty.
+        "Ready for Agent", and its `Agent Blocked On:` line removed. If
+        its last response block is empty, it still waits for the person
+        the block names: "Ready for Owner", or "Owner Blocked" when that
+        is someone else.
     drop <issue>
         Remove the lock, if any, and make the file writable, leaving the
         status (after closing an issue).
@@ -77,10 +79,13 @@ Issues and people:
         Turn a 1.x issues directory into this layout: the new status
         labels, no `Priority:` lines, the renamed Blocked On lines, an
         `Assigned:` line, and each open issue moved to its owner's
-        folder (with git when it is tracked; nothing is committed). The
-        first --assign names who gets the issues, the others who gets
-        the issues they list. It prints a line per file; --dry-run
-        prints them and changes nothing.
+        folder (with git when it is tracked, and staged; nothing is
+        committed). An
+        issue goes to whoever an `--assign <person>=<issue>,...` names
+        for it; else to the person its own `Assigned:` line names, if it
+        has one that names someone in the table; else to the plain
+        `--assign <person>`. It prints a line per file; --dry-run prints
+        them and changes nothing.
 
 The issues directory is --dir DIR, or the ISSUES_DIR environment variable,
 or else issues/ in the working directory. <issue> is an open issue's file
@@ -594,12 +599,19 @@ def unblock(issue):
     lines, n, checked = read_status(path)
     if checked != STATUSES["blocked"]:
         sys.exit(f"{issue} isn't blocked for the agent: {checked or 'nothing checked'}")
-    # An issue that was also waiting for someone (its last block empty) goes
-    # to its owner, so that its box agrees with its block.
+    # An issue that was also waiting for someone (its last block empty) is
+    # still waiting, and its box says for whom: "Ready for Owner" when the
+    # block is its owner's, "Owner Blocked" when it names someone else.
     response = last_response(lines)
     label = STATUSES["owner" if is_empty(response) else "agent"]
     fields, h = read_header(lines, n)
     fields.pop("Agent Blocked On", None)
+    if is_empty(response) and response[0] is not None:
+        table = people()
+        asked = named(response[0], folder_person(folder_of(path), table) or NOBODY, table)
+        if asked.folder != folder_of(path):
+            label = "Owner Blocked"
+            fields.setdefault("Owner Blocked On", f"an answer from {asked.name}")
     set_writable(path, True)
     write_lines(path, compose(label, fields, lines[h:]))
     if is_empty(response):
@@ -951,10 +963,27 @@ def show_list(color, only_mine):
 
 # ---------------------------------------------------------------- migrate
 
-def migrated(path, owner):
+def old_header(lines):
+    """A file's header lines, whether its status block is 1.x's or the new
+    one, and the line the rest starts at."""
+    n = boxes(lines, OLD_LABELS)[0] or boxes(lines, LABELS)[0]
+    return read_header(lines, n, HEADER_KEYS + list(OLD_KEYS))
+
+
+def assigned_already(path, table):
+    """The person a 1.x file's own `Assigned:` line names, by name or by
+    folder, in any case; None when it has no such line, or one that names
+    nobody in the table. Whoever wrote the line knew whose the issue is, so
+    it is kept, unless the command line names the issue."""
+    word = old_header(read_lines(path))[0].get("Assigned", "").lower()
+    return next((p for p in table if word in (p.name.lower(), p.folder.lower())), None)
+
+
+def migrated(path, owner, kept=False):
     """A 1.x file's lines in the new form, and what changes, in words. `owner`
     is who the issue goes to, or None for TODO.md, which has the status block
-    and no header. Below the header, the lines are the file's own."""
+    and no header; `kept` says that the file's own `Assigned:` line chose
+    them. Below the header, the lines are the file's own."""
     lines = read_lines(path)
     n, checked, seen = boxes(lines, OLD_LABELS)
     if seen >= set(OLD_LABELS) - OLD_OPTIONAL:
@@ -971,10 +1000,12 @@ def migrated(path, owner):
         return block(label) + lines[n:], notes
     fields, h = read_header(lines, n, HEADER_KEYS + list(OLD_KEYS))
     new_fields = {"Assigned": owner.name}
-    # A line someone wrote already gives way to --assign, and the plan says so.
+    # The plan says where the owner came from, when not from --assign alone:
+    # the file's own line, or a line that gave way.
     was = fields.get("Assigned", owner.name)
     notes.insert(0, (f"Assigned: {owner.name}" if owner.name else "unassigned")
-                 + (f" (was {was or 'no one'})" if was != owner.name else ""))
+                 + (" (as its own line says)" if kept else
+                    f" (was {was or 'no one'})" if was != owner.name else ""))
     for key, value in fields.items():
         if key not in OLD_KEYS:
             new_fields.setdefault(key, value)
@@ -1023,21 +1054,30 @@ def migrate(assigns, dry_run):
         plan.append((in_issues("TODO.md"), in_issues("TODO.md")) + migrated(
             in_issues("TODO.md"), None))
     for name in names:
-        owner = owners.get(name, default)
-        old, new = in_issues("open", name + ".md"), in_issues("open", owner.folder, name + ".md")
+        old = in_issues("open", name + ".md")
+        # Whose it is: who the command line names for it; else who its own
+        # `Assigned:` line names; else who gets the rest.
+        own = None if name in owners else assigned_already(old, table)
+        owner = owners.get(name, own or default)
+        new = in_issues("open", owner.folder, name + ".md")
         if os.path.exists(new):
             sys.exit(f"{old} can't move to {new}, which exists (nothing was changed)")
-        lines, notes = migrated(old, owner)
+        lines, notes = migrated(old, owner, own is not None)
         plan.append((old, new, lines, [f"moves to {relative(new)}"] + notes))
     for old, new, lines, notes in plan:
         print(f"{relative(old)}: {'; '.join(notes)}")
         if not dry_run:
+            # A tracked file's new form is staged with its move, so that a
+            # plain `git commit` takes both.
+            tracked = is_tracked(old)
             if old != new:
                 move(old, new)
             rewrite(new, lines)
+            if tracked:
+                git_or_exit(f"{new} is migrated, but not staged", "add", "--", relative(new))
     print("a dry run: nothing was changed" if dry_run else
-          "migrated; nothing was committed: check it with `issues.py list`, then commit it",
-          file=sys.stderr)
+          "migrated, and staged where git tracks the files; nothing was committed: check it "
+          "with `issues.py list`, then commit it", file=sys.stderr)
 
 
 # ---------------------------------------------------------------- the command line

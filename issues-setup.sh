@@ -1,0 +1,119 @@
+#!/bin/sh
+# Makes a checkout's issues directory: a clone of the project's `issues`
+# branch, in the folder issues/ of the project's checkout, which the main
+# branch ignores ("Where the issues live" in SKILL.md). Run by a person, once
+# per checkout, from anywhere in it, in their own terminal:
+#
+#   sh ~/.claude/skills/darais-issues-workflow/issues-setup.sh [--new]
+#
+# An agent in a sandbox can't run it: a sandbox may not create a repository,
+# and can't reach an SSH remote.
+#
+# - No folder yet: the branch is cloned into it.
+# - A folder that is no clone yet (a checkout from before the project's issues
+#   moved to the branch, or what a pull of that move left of it): it becomes
+#   the clone where it stands. Whatever is in it stays: a file that differs
+#   from the branch shows as a change, a file the branch lacks as untracked,
+#   and the files it lacks are checked out.
+# - Already a clone: nothing to do.
+# - --new, for a project that has no `issues` branch: the branch is started
+#   in the folder, with a .gitignore, PROJECT.md from the template, checks.sh,
+#   open/unassigned/ and closed/, as one commit, and pushed.
+#
+# The clone's origin is the project's own origin; in a project with no
+# remote, the project's repository itself. The folder is issues/, or the
+# ISSUES_DIR environment variable, as for issues.py.
+set -eu
+new=0
+case "${1:-}" in
+  "") ;;
+  --new) new=1 ;;
+  *) echo "usage: issues-setup.sh [--new]" >&2; exit 2 ;;
+esac
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(git rev-parse --show-toplevel 2>/dev/null) || {
+  echo "not in a git repository: run this from the project's checkout" >&2; exit 1; }
+cd "$root"
+dir=${ISSUES_DIR:-issues}
+branch=issues
+me() {
+  # Who this checkout's person is: asked for when ME.md doesn't say.
+  # (Silently, where issues.py can't say: a directory not yet migrated.)
+  if [ -f "$dir/PROJECT.md" ] && [ ! -f "$dir/ME.md" ]; then
+    if said=$(python3 "$here/issues.py" --dir "$dir" who 2>&1); then echo "$said"; fi
+  fi
+}
+
+if [ -e "$dir/.git" ]; then
+  echo "$dir is a clone already, on $(git -C "$dir" symbolic-ref --short HEAD 2>/dev/null \
+    || echo 'no branch'), from $(git -C "$dir" remote get-url origin 2>/dev/null \
+    || echo 'no origin'): nothing to do"
+  me
+  exit 0
+fi
+if [ -n "$(git ls-files -- "$dir" | head -1)" ]; then
+  echo "$dir is tracked by this branch ($(git symbolic-ref --short HEAD 2>/dev/null \
+    || echo 'no branch')): the project's issues haven't moved to a branch \`$branch\` yet" >&2
+  echo "(or this checkout hasn't pulled that move). CHANGELOG.md, 2.0.0, has the move." >&2
+  exit 1
+fi
+url=$(git remote get-url origin 2>/dev/null) || url=$root
+if git ls-remote --exit-code --heads "$url" "$branch" > /dev/null 2>&1; then exists=1
+else exists=0
+fi
+
+if [ $new = 1 ]; then
+  if [ $exists = 1 ]; then
+    echo "$url has a branch \`$branch\` already: run this without --new, to clone it" >&2
+    exit 1
+  fi
+  mkdir -p "$dir/open/unassigned" "$dir/closed"
+  git init -q -b "$branch" "$dir"
+  git -C "$dir" remote add origin "$url"
+  [ -e "$dir/.gitignore" ] || printf '/ME.md\n/TODO.md\n/locks/\n' > "$dir/.gitignore"
+  [ -e "$dir/PROJECT.md" ] || cp "$here/PROJECT.template.md" "$dir/PROJECT.md"
+  [ -e "$dir/checks.sh" ] || printf '%s\n' \
+    "# The project's full checks, one step per line (full-checks.sh runs them):" \
+    "#   step <name> <directory> <command ...>" > "$dir/checks.sh"
+  : >> "$dir/open/unassigned/.gitkeep"
+  : >> "$dir/closed/.gitkeep"
+  git -C "$dir" add .gitignore PROJECT.md checks.sh open/unassigned/.gitkeep closed/.gitkeep
+  git -C "$dir" commit -q -m "The issues directory, for the Darais Issues Workflow"
+  echo "$dir is a new repository, on a new branch \`$branch\`, with its first commit"
+  if git -C "$dir" push -q -u origin "$branch"; then
+    echo "pushed to $url"
+  else
+    echo "NOT pushed: run \`git -C $dir push -u origin $branch\` when $url can be reached" >&2
+  fi
+  echo "next: fill in $dir/PROJECT.md (the people, the main branch, the full checks) and"
+  echo "$dir/checks.sh, write your folder name in $dir/ME.md, and commit and push in $dir"
+elif [ $exists = 0 ]; then
+  echo "no branch \`$branch\` at $url" >&2
+  echo "For a project that is new to the workflow, --new starts one. For a project whose" >&2
+  echo "issues are still in its main branch, CHANGELOG.md, 2.0.0, has the move." >&2
+  exit 1
+elif [ ! -e "$dir" ]; then
+  git clone -q --single-branch --branch "$branch" "$url" "$dir"
+  echo "$dir is a clone of \`$branch\`, from $url"
+else
+  # In place: a clone with nothing checked out, made beside the folder, gives
+  # the folder its .git; `git reset` then reads the branch into the index and
+  # leaves every file as it is; and the files the folder lacks are checked
+  # out, one by one, so that none that is there is written over.
+  temporary="$dir.setup.$$"
+  git clone -q --no-checkout --single-branch --branch "$branch" "$url" "$temporary"
+  mv "$temporary/.git" "$dir/.git"
+  rmdir "$temporary"
+  git -C "$dir" reset -q
+  git -C "$dir" ls-files -z --deleted | git -C "$dir" checkout-index -z --stdin
+  echo "$dir is now a clone of \`$branch\`, from $url; what was in it is kept"
+  if [ -n "$(git -C "$dir" status --porcelain)" ]; then
+    echo "these differ from the branch (yours: nothing was changed):"
+    git -C "$dir" status --short
+  fi
+fi
+
+if ! git check-ignore -q "$dir/PROJECT.md"; then
+  echo "NOTE: this branch doesn't ignore $dir: add the line /$dir/ to $root/.gitignore" >&2
+fi
+me
