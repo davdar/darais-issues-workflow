@@ -3,40 +3,43 @@ name:
   darais-issues-workflow
 description:
   Work through a project's tasks asynchronously through issue files in the
-  repository, between a Reviewer (who directs and decides) and a Worker (who
-  does the work, on its own branch per issue). Use when asked to "make progress
-  on issues", to work on, file, split or close an issue, or to look at TODO.md
-  or the issues directory.
+  repository, between Owners (the people issues are assigned to, who direct
+  and decide) and their Agents (AI agents who do the work, on a branch per
+  issue). Use when asked to "make progress on issues", to work on, file,
+  assign, split or close an issue, or to look at TODO.md or the issues
+  directory.
 ---
 
 # The Darais Issues Workflow
 
-Version 1.6.0. `CHANGELOG.md`, beside this file, lists what changed
+Version 2.0.0. `CHANGELOG.md`, beside this file, lists what changed
 between versions.
 
-A way for two parties to work through a project's tasks asynchronously,
-through files in the repository. Each task is an *issue*, a markdown file
-that holds the whole conversation about it: the Reviewer answers in the
-files when it suits them, and the Worker works on whatever is ready for
-it, each issue on its own branch.
+A way for people and their AI agents to work through a project's tasks
+asynchronously, through files in the repository. Each task is an *issue*,
+a markdown file that holds the whole conversation about it. Each issue is
+assigned to one person, its Owner, who answers in the file when it suits
+them; that person's Agent works on whatever is ready for it, each issue on
+its own branch. Several people can work in one repository this way, each
+with their own issues, and pass an issue to each other for an answer.
 
 ## Roles
 
-- **The Reviewer** is who directs the work and decides: typically the human
-  doing project management for the project, directing an AI agent. They
-  write requests in `TODO.md`, answer questions in issues, and say when an
-  issue may be closed.
-- **The Worker** is who does the work: typically an AI agent, such as
-  Claude. It turns requests into issues, analyzes and implements them,
-  asks the Reviewer whatever needs their decision, and reports what it did
-  with evidence.
+- **An Owner** is the person an issue is assigned to: they direct its work
+  and decide. They write requests in their `TODO.md`, answer questions in
+  their issues, and say when an issue may be closed.
+- **An Agent** is an AI agent, such as Claude, that does the work for one
+  person: the person whose checkout it runs in, called *its person* here.
+  It turns its person's requests into issues, analyzes and implements
+  the issues assigned to them, asks them whatever needs their decision,
+  and reports what it did with evidence.
 
-Design decisions are the Reviewer's: the Worker raises them as questions,
+Design decisions are the Owner's: the Agent raises them as questions,
 with a recommendation, rather than deciding them itself.
 
-`PROJECT.md` gives each role's name in the project, such as "David" and
-"Claude". This file says "the Reviewer" and "the Worker" throughout; in an
-issue's text, the Worker uses the names.
+`PROJECT.md` lists the people, and each one's Agent's name, such as
+"David" and "Claude". This file says "the Owner" and "the Agent"
+throughout; in an issue's text, the Agent uses the names.
 
 ## The project's settings
 
@@ -44,13 +47,14 @@ Each project has a `PROJECT.md` in its issues directory, with its own
 settings, which this file refers to by name (`PROJECT.template.md`, beside
 this file, is a template):
 
-- the *Reviewer's name* and the *Worker's name*;
+- the *people*: a table with each person's name, folder and Agent's name
+  (see "The people");
 - the *issues directory* (usually `issues/`);
 - the *skill's checkout*: where this skill is, whether it's a git
   submodule of the project or a clone of its own, and whether a hook
   keeps a clone current;
 - the *workflow version*: the version of this skill whose changes the
-  project has applied, as `Workflow version: 1.0.0`;
+  project has applied, as `Workflow version: 2.0.0`;
 - the *main branch*, and how to push it;
 - how *worktrees* are used, when not as "Branches and worktrees" says;
 - the *full checks*, which must pass before an issue closes (their steps
@@ -58,12 +62,16 @@ this file, is a template):
 - anything else the workflow needs to know to run in the project, such as
   how to run commands in its sandbox.
 
+`PROJECT.md` is shared by everyone who works in the project, so it holds
+nothing that differs from person to person: who a checkout's person is
+goes in `ME.md` (see "The people").
+
 `PROJECT.md` is only that: the settings this file refers to, like a
 configuration file. What a project *adds* to the workflow (its own
 conventions for issues, such as how measurements are reported, or which
 rules of its `CLAUDE.md` apply to issues) goes in the issues directory's
 `README.md`, if it has any, which points to this skill and to
-`PROJECT.md`, then lists the additions. The Worker reads both, with this
+`PROJECT.md`, then lists the additions. The Agent reads both, with this
 file, before working on an issue.
 
 ## Keeping this skill current
@@ -72,7 +80,7 @@ This skill lives in its own git repository, and its checkout is kept
 current, so that improvements made in one project reach every project
 that uses it. Once per session, in its first round (the skill's text is
 loaded once per session, and a later round would see the same checkout),
-the Worker makes sure of it, as the project's *skill's checkout* setting
+the Agent makes sure of it, as the project's *skill's checkout* setting
 says:
 
 - **A clone kept current by a hook** (the usual way for a clone that
@@ -80,15 +88,15 @@ says:
   clone's `update.sh`, outside the sandbox, which pulls it and prints a
   line into the session's context (on one line), such as
 
-      darais-issues-workflow: checkout updated; skill version 1.2.0,
-      this project's 1.1.0
+      darais-issues-workflow: checkout updated; skill version 2.0.0,
+      this project's 1.6.0
 
-  When that line is in context, the Worker runs nothing: the checkout is
-  current (or the line says the pull failed, offline say, and the Worker
+  When that line is in context, the Agent runs nothing: the checkout is
+  current (or the line says the pull failed, offline say, and the Agent
   goes on with the checkout as it is), and the line has both versions to
   compare, below. If the line is missing, the hook isn't set up
-  (`README.md` says how): the Worker updates the clone itself, as next.
-- **A clone updated by the Worker** (outside the project, or in a folder
+  (`README.md` says how): the Agent updates the clone itself, as next.
+- **A clone updated by the Agent** (outside the project, or in a folder
   git ignores): `cd <checkout>` as a command of its own, then, as another,
 
       git pull --ff-only
@@ -105,21 +113,28 @@ says:
   which moves it to the latest commit of the branch it tracks (set when it
   was added, with `git submodule add -b <branch>`). A submodule is checked
   out at a commit, not on a branch, so `git pull` inside it doesn't work.
-  If the checkout moved, the Worker commits it on the main branch
+  If the checkout moved, the Agent commits it on the main branch
   (`git add <checkout>`), with any changes the update calls for (below).
 
-Then the Worker compares the version at the top of this file (the hook's
+Then the Agent compares the version at the top of this file (the hook's
 line has it) with the project's *workflow version*. It doesn't compare
 with what the checkout was before the update: a shared clone may have
 been updated in another project's round, whose changes this project
-hasn't applied yet. If this file's version is newer, the Worker re-reads
-this file, reads `CHANGELOG.md` from the project's version to this one,
-applies what it says to the project (a new status, a renamed file, a
-migration of the issues directory), sets the project's workflow version
-to this one, commits that on the main branch, and tells the Reviewer what
-changed. A new major version means the issues directory needs migrating,
-and the changelog says how: the Worker shows the Reviewer the migration,
-in an issue, before applying it.
+hasn't applied yet.
+
+- **This file's version is newer:** the Agent re-reads this file, reads
+  `CHANGELOG.md` from the project's version to this one, applies what it
+  says to the project (a new status, a renamed file, a migration of the
+  issues directory), sets the project's workflow version to this one,
+  commits that on the main branch, and tells its person what changed. A
+  new major version means the issues directory needs migrating, and the
+  changelog says how: the Agent shows its person the migration before
+  applying it. A project is migrated once, for everyone who works in it,
+  after the others have pushed their changes to issues: the Agent asks
+  its person to make sure of that first.
+- **The project's version is newer** (someone else migrated the project,
+  and this checkout of the skill is behind): the Agent updates the skill
+  before doing anything else, and stops if it can't.
 
 ## Files
 
@@ -133,140 +148,264 @@ In the issues directory:
   `step <name> <directory> <command ...>` (the command is run in that
   directory of the issue's checks checkout); `full-checks.sh`, beside this
   file, runs them.
-- `TODO.md`: new requests from the Reviewer, not yet issues.
-- `open/<issue>.md`: an open issue, named in kebab case (`check-speed`).
+- `ME.md`: who this checkout's person is (ignored by git).
+- `TODO.md`: this person's new requests, not yet issues (ignored by git).
+- `open/<folder>/<issue>.md`: an open issue, named in kebab case
+  (`check-speed`), in the folder of the person it is assigned to.
+- `open/unassigned/<issue>.md`: an open issue assigned to no one.
 - `closed/<issue>.md`: a closed one.
 - `locks/`: the locks held, one file each (ignored by git).
 - `mocks/<issue>/`, ...: files an issue needs, such as mock outputs for
   others to review.
 
+An issue's name is unique across all of these folders, open and closed:
+its branch, its lock, and other issues' `Parent:` and `Agent Blocked On:`
+lines all use the bare name, and `issues.py` finds an issue by it,
+whichever folder it is in.
+
+## The people
+
+`PROJECT.md` has a table of the people who work in the project:
+
+    | Name  | Folder  | Agent  |
+    |-------|---------|--------|
+    | David | `david` | Claude |
+    | Will  | `will`  | Claude |
+
+- **Name** is how the person is named in issues: in an `Assigned:` line,
+  in a response block, in a section's heading.
+- **Folder** is the person's folder in `open/`, in lower case with no
+  spaces. It is the name the scripts know a person by.
+- **Agent** is the name their Agent signs its sections with.
+
+`ME.md`, in the issues directory and ignored by git, says whose checkout
+this is: one line, the person's folder name (`david`). `issues.py` reads
+it wherever it needs to know who "me" is, and stops, saying how to make
+it, when the file is missing or names nobody in the table. An Agent
+doesn't guess it: it asks its person once, and writes the file with the
+answer.
+
 ## An issue
 
-An issue is **append only**: the Worker adds plans, analyses, questions,
-progress and results at the end, each in a section headed with the
-Worker's name, the date and time, and what it is:
+An issue is **append only**: the Agent adds plans, analyses, questions,
+progress and results at the end, each in a section headed with its
+name, the date and time, and what it is:
 
     ## Claude, 2026-10-29 14:05: the plan
 
-The Reviewer answers in the response block that the Worker leaves at the
-end whenever it has something to ask or report:
+When the project has more than one person, the heading also says whose
+Agent it is, and a person who writes a section of their own heads it with
+their name:
+
+    ## Claude (David), 2026-10-29 14:05: the plan
+    ## Will, 2026-10-30 09:10: what the meeting decided
+
+A person answers in the response block that is left for them at the end,
+which names them, whenever someone has something to ask them or report
+to them:
 
     ---------------------------------------------
-    REVIEWER RESPONSE
+    RESPONSE FROM DAVID
 
     ---------------------------------------------
 
-The Worker leaves that block only when it hands the issue to the
-Reviewer, and so **an issue whose last response block is empty is waiting
-for the Reviewer, whatever its status box says.** The Worker doesn't work
-on it until the Reviewer has written in the block; `lock.py take` refuses
-it, and `lock.py release <issue> worker` refuses to leave an issue so. A
-Worker that has asked nothing and goes on working leaves no block (a
-progress section, as when a session ends mid-issue, has none). A Reviewer
-who wants the Worker to go on without answering writes so in the block
-("go ahead"), or deletes it. The block is the signal rather than the box
-because the Worker writes the block in the same breath as its questions,
-and only the Reviewer fills it, while the box can be set by anyone at any
-time: a Worker that ticked "Ready for Worker" by mistake, or a Reviewer
-who ticked it before writing, would otherwise send an issue with
-unanswered questions back to the Worker.
+(An issue from before version 2.0.0 has blocks marked `REVIEWER
+RESPONSE`, which stay as they are: such a block names the issue's Owner.)
+The line that names the person starts at the first column: one that is
+indented or quoted, as in an example of a block, is not a block.
+
+The Agent leaves that block, naming its person, only when it hands the
+issue to them, and so **an issue whose last response block is empty is
+waiting for the person the block names, whatever its status box says.**
+The Agent doesn't work on it until that person has written in the block;
+`issues.py take` refuses it, and `issues.py release <issue> agent`
+refuses to leave an issue so. An Agent that has asked nothing and goes on
+working leaves no block (a progress section, as when a session ends
+mid-issue, has none). An Owner who wants the Agent to go on without
+answering writes so in the block ("go ahead"), or deletes it. The block
+is the signal rather than the box because the Agent writes the block in
+the same breath as its questions, and only the person it names fills it,
+while the box can be set by anyone at any time: an Agent that ticked
+"Ready for Agent" by mistake, or an Owner who ticked it before writing,
+would otherwise send an issue with unanswered questions back to the
+Agent.
 
 At the top of every open issue is its status block:
 
-    [ ] Ready for Reviewer
-    [ ] Ready for Worker
-    [ ] Worker Working
-    [ ] Blocked for Reviewer
-    [ ] Blocked for Worker
-    [ ] Paused by Reviewer
+    [ ] Ready for Owner
+    [ ] Ready for Agent
+    [ ] Agent Working
+    [ ] Owner Blocked
+    [ ] Agent Blocked
+    [ ] Paused
 
-    Priority: <Low, Medium, High or Auto>
-    Worker Blocked On: <issue>, ..., <issue>    (only when blocked for the Worker)
-    Reviewer Blocked On: <description>          (only when blocked for the Reviewer)
-    Parent: <issue>                             (only when it came from another)
+    Assigned: <the person's name, or nothing when unassigned>
+    Owner Blocked On: <description>          (only when the Owner is blocked)
+    Agent Blocked On: <issue>, ..., <issue>  (only when the Agent is blocked)
+    Parent: <issue>                          (only when it came from another)
 
-with exactly one box checked, in that order (`lock.py list` sorts by it).
+with exactly one box checked, in that order (`issues.py list` sorts by
+it).
 
-- **Ready for Reviewer:** waiting for the Reviewer. The Worker never
-  changes an issue in this state.
-- **Ready for Worker:** the Worker may work on it, unless its last
+- **Ready for Owner:** waiting for the Owner. The Agent never changes an
+  issue in this state.
+- **Ready for Agent:** the Owner's Agent may work on it, unless its last
   response block is empty (above).
-- **Worker Working:** the Worker is working on it, and holds its lock.
-- **Blocked for Reviewer:** the Reviewer can't go on until something else
-  happens (feedback from a colleague, say), described briefly in its
-  `Reviewer Blocked On:` line. Only the Reviewer sets this. To the Worker
-  it's the same as "Ready for Reviewer": the Worker never changes it. It
-  reminds the Reviewer, when they open the issue, that it may not be ready
-  for them yet.
-- **Blocked for Worker:** the Worker can't go on until the issues named in
-  its `Worker Blocked On:` line are closed. Only the Worker sets this;
-  waiting for the Reviewer is "Ready for Reviewer" instead. When the last
-  of them closes, the Worker unblocks it (`lock.py unblock`).
-- **Paused by Reviewer:** put down for a while, neither to be worked on
-  nor closed. Only the Reviewer sets this, and takes it up again by
-  ticking another box. To the Worker it's the same as "Ready for Reviewer": the Worker
-  never changes it.
-- **Priority** "Auto" means the Worker chooses one. An issue without a
-  status block, or without a priority, gets one added: "Ready for Worker",
-  and "Auto".
+- **Agent Working:** the Agent is working on it, and holds its lock.
+- **Owner Blocked:** the Owner can't go on until something else happens,
+  described briefly in its `Owner Blocked On:` line: another person's
+  answer (see "Passing an issue between people"), or something that isn't
+  a person, such as a delivery. To the Agent it's the same as "Ready for
+  Owner": the Agent never changes it.
+- **Agent Blocked:** the Agent can't go on until the issues named in its
+  `Agent Blocked On:` line are closed. Only the Agent sets this; waiting
+  for the Owner is "Ready for Owner" instead. When the last of them
+  closes, the Agent unblocks it (`issues.py unblock`).
+- **Paused:** put down for a while, neither to be worked on nor closed:
+  the back burner. Only the Owner sets this, and takes it up again by
+  ticking another box. To the Agent it's the same as "Ready for Owner":
+  the Agent never changes it.
 
-`TODO.md` has the six status boxes and nothing else: no `Priority:`
-line, nor any other line of the block. It holds requests, not an issue's
-work, so those lines have nothing to say there. A `TODO.md` without the
-boxes gets them added, "Ready for Worker" ticked, and nothing more.
-Otherwise it is handled like any issue: what's special about it is its
-name and place, that the Worker takes it first in a round, and that its
-job is to turn its items into issues.
+There are no priorities: an Agent orders a round's issues as "A round"
+says, and an Owner who wants another order says so.
+
+`TODO.md` has the six status boxes and nothing else: no `Assigned:`
+line, nor any other line of the block. It is one person's own file, which
+git ignores, so nothing in it is shared: what needs doing is shared only
+as issues. `issues.py` makes it whenever it is missing, with "Ready for
+Owner" ticked. Otherwise it is handled like any issue: what's special
+about it is its name and place, that the Agent takes it first in a round,
+and that its job is to turn its items into issues.
+
+## Assignment
+
+- **The folder says who an issue is assigned to,** and the `Assigned:`
+  line says the same, for a person reading the file. `issues.py assign`
+  is what changes them, both at once, and `issues.py list` marks an issue
+  where they disagree.
+- **Nobody works on an issue that isn't assigned to them.** `issues.py
+  take` refuses an issue that isn't its person's. An unassigned issue is
+  assigned first: `issues.py assign <issue>`, which moves the file to the
+  person's folder and sets its `Assigned:` line, as one commit of its own.
+- **Assigning is pull, assign, push, and only then work:**
+
+      git pull --rebase --autostash origin <the branch the issues are in>
+      python3 <checkout>/issues.py assign <issue>
+      git push origin <the branch the issues are in>
+
+  (each a command of its own; a person does all three with `issues.py
+  assign <issue> --sync`). If the push is refused, someone else pushed
+  first: pull again. If that pull stops on a conflict in the issue's
+  file, they assigned the same issue, and it is theirs: the Agent undoes
+  its own assignment (`git rebase --abort`, then `git reset --keep
+  HEAD~1`), pulls again, and tells its person. That is how two people
+  are kept from picking up one issue.
+- **An Agent doesn't assign on its own initiative.** It assigns an
+  unassigned issue to its person only when they say so. The issues it
+  makes itself, from its person's `TODO.md` or out of their issues, start
+  assigned to that person.
+- **Who writes in an issue:** its Owner and their Agent. Anyone else
+  writes in it only when asked, in the response block left for them.
+- **An issue can be made for someone else:** in `open/unassigned/`, or
+  directly in their folder, as "Ready for Owner" and never "Ready for
+  Agent". An issue's text is instructions to an Agent, so an issue that
+  comes from someone else reaches an Agent only once its Owner has read
+  it and ticked "Ready for Agent" themselves.
+
+## Passing an issue between people
+
+An Owner who needs another person's answer keeps the issue, and asks in
+it:
+
+1. **Asking.** The Owner (or their Agent, when told to) writes what they
+   need, then runs `issues.py ask <issue> <person> <what for>`: it ticks
+   "Owner Blocked", writes `Owner Blocked On: <what for> from <Name>`,
+   and appends a response block that names the person. Then the file is
+   committed and pushed. (An Agent that holds the issue's lock releases
+   it first, as `owner`: `ask`, `answer` and `assign` refuse a locked
+   issue.)
+2. **Answering.** The person asked sees the issue marked `needs you` in
+   their list, and writes in the block. An Agent leaves another person's
+   issue alone unless its person tells it otherwise.
+3. **Handing back.** The person asked runs `issues.py answer <issue>`:
+   it checks that the block has text, ticks "Ready for Owner" and removes
+   the `Owner Blocked On:` line. Then the file is committed and pushed:
+   by them, or by their Agent when they ask, or at the start of its next
+   round (step 2 of "A round").
+4. **The Owner goes on** from there, by hand or by ticking "Ready for
+   Agent".
+
+`issues.py answer` also works on a person's own issue, whose block their
+Agent left for them: there it ticks "Ready for Agent". Ticking the box by
+hand does the same.
 
 ## A round: "make progress on issues"
 
 1. **Check this skill is current** (see "Keeping this skill current":
    nothing to run when the hook's line is in context, or after the
    session's first round), and read the project's `PROJECT.md` and, if
-   there is one, the issues directory's `README.md`. Then **triage with
-   `lock.py list`**, before reading any issue: only the files it shows as
-   "Ready for Worker" (or a "Worker Working" that may be stale, see
-   "Locks"), and not marked "awaiting response", are this round's work,
-   and only they are read further. The rest ("Ready for Reviewer",
-   "Blocked for Reviewer", "Blocked for Worker", "Paused by Reviewer", and
-   "awaiting response") aren't opened, beyond checking a blocked issue's
-   blockers, which the list also shows.
-2. **Commit the Reviewer's changes** on the main branch (their responses,
-   new items in `TODO.md`, status boxes they set) before working on them,
-   so that their changes and the Worker's are separate commits. The box is
-   the signal that they're done: commit the changes of an issue (or
-   `TODO.md`) only once it's "Ready for Worker". One still "Ready for
-   Reviewer" (or "Blocked for Reviewer", or "Paused by Reviewer") may be
-   half written: leave its changes uncommitted and untouched, and keep them
-   out of the Worker's own commits (stage files by name, never all of
-   `open/` at once). So the Reviewer ticks the box last.
-3. **`TODO.md` first,** if it's "Ready for Worker". Lock it as any issue
-   (`lock.py take TODO`, which checks "Worker Working"). Turn each of its
-   items into an open issue (small related items may share one), and
-   delete it from `TODO.md`. Analyze each new issue: if it needs no
-   decision from the Reviewer, it's ready to work on ("Ready for Worker",
-   with no response block); otherwise ask, ending with a response block,
-   and create it "Ready for Reviewer". An issue with questions isn't
-   worked on in the round that asked them, even on what the questions
-   don't affect: the Reviewer may answer that the work should go
-   differently. Then release `TODO.md`, empty, as "Ready for
-   Reviewer" (`lock.py release TODO reviewer`): the Reviewer adds the next
-   requests and ticks "Ready for Worker".
-4. **Then the open issues** marked "Ready for Worker" (and only those),
-   the new ones included, in the order that makes sense: blockers first,
-   then by priority, and by how much each unblocks.
-5. For each: lock it (`lock.py take`, which checks "Worker Working"), read
-   its last response, do what's ready, and append what was done, with
-   results and evidence, and any questions. Then release it, with the
-   status it's left in: "Ready for Reviewer" whenever the Worker is done
+   there is one, the issues directory's `README.md`. **Pull the branch
+   the issues are in,** so that the round sees what others assigned,
+   moved and answered:
+
+       git pull --rebase --autostash origin <branch>
+
+   as a plain command of its own. `--autostash` sets its person's
+   uncommitted writing aside and puts it back. If the pull fails for want
+   of a network, the Agent says so and goes on; if it stops on a
+   conflict, the Agent stops, changes nothing, and tells its person.
+   Then **triage with `issues.py list --mine`**, before reading any
+   issue: only the files it shows as "Ready for Agent" (or an "Agent
+   Working" that may be stale, see "The script, and locks"), and not
+   marked "awaiting response", are this round's work, and only they are
+   read further. The rest ("Ready for Owner", "Owner Blocked", "Agent
+   Blocked", "Paused", and "awaiting response") aren't opened, beyond
+   checking a blocked issue's blockers, which the list also shows.
+   Issues assigned to other people, and unassigned ones, are no part of a
+   round.
+2. **Commit its person's changes** on the main branch (their responses,
+   status boxes they set) before working on them, so that their changes
+   and the Agent's are separate commits. The box is the signal that
+   they're done: commit the changes of one of their issues only once it's
+   "Ready for Agent". One still "Ready for Owner" (or "Owner Blocked", or
+   "Paused") may be half written: leave its changes uncommitted and
+   untouched, and keep them out of the Agent's own commits (stage files
+   by name, never all of `open/` at once). So the Owner ticks the box
+   last. What its person wrote elsewhere is committed when they say so:
+   an issue they made that is unassigned or someone else's, or an answer
+   in someone else's issue. One case needs no saying: an answer on which
+   they have run `issues.py answer` (the issue names them in its last
+   block, which has text, and is no longer "Owner Blocked") is committed
+   and pushed here.
+3. **`TODO.md` first,** if it's "Ready for Agent". Lock it as any issue
+   (`issues.py take TODO`, which checks "Agent Working"). Turn each of
+   its items into an open issue assigned to its person (`issues.py new
+   <issue>`; small related items may share one), quoting the item in it,
+   since `TODO.md` isn't kept in git, and delete it from `TODO.md`.
+   Analyze each new issue: if it needs no decision from the Owner, it's
+   ready to work on ("Ready for Agent", with no response block);
+   otherwise ask, ending with a response block, and leave it "Ready for
+   Owner". An issue with questions isn't worked on in the round that
+   asked them, even on what the questions don't affect: the Owner may
+   answer that the work should go differently. Then release `TODO.md`,
+   empty, as "Ready for Owner" (`issues.py release TODO owner`): the
+   Owner adds the next requests and ticks "Ready for Agent".
+4. **Then its person's open issues** marked "Ready for Agent" (and only
+   those), the new ones included, in the order that makes sense:
+   blockers first, then by how much each unblocks, unless the Owner has
+   said otherwise.
+5. For each: lock it (`issues.py take`, which checks "Agent Working"),
+   read its last response, do what's ready, and append what was done,
+   with results and evidence, and any questions. Then release it, with
+   the status it's left in: "Ready for Owner" whenever the Agent is done
    with it for now (finished, or waiting on a question), and "Ready for
-   Worker" only when work is left that a Worker can do without the
-   Reviewer (as when a session ends mid-issue), and never with an empty
-   response block at its end (see "An issue"). A question doesn't stop
-   the rest: keep working on everything it doesn't affect, and hand the
-   issue to the Reviewer only when nothing is left that doesn't need them.
-6. **New work found along the way** becomes a new issue, with `Parent:`
-   naming the issue it came from.
+   Agent" only when work is left that an Agent can do without the Owner
+   (as when a session ends mid-issue), and never with an empty response
+   block at its end (see "An issue"). A question doesn't stop the rest:
+   keep working on everything it doesn't affect, and hand the issue to
+   the Owner only when nothing is left that doesn't need them.
+6. **New work found along the way** becomes a new issue, assigned to the
+   same person, with `Parent:` naming the issue it came from.
 
 ## Branches and worktrees
 
@@ -320,70 +459,111 @@ job is to turn its items into issues.
 - **Issue files live only in the main checkout,** on the main branch: its
   copy is the one source of truth. Edit an issue's file there, not in a
   worktree's copy, and commit it on the main branch.
-- **Where the Worker can commit in a worktree it made itself** (there is
+- **Where the Agent can commit in a worktree it made itself** (there is
   no such sandbox), a project may keep one long-lived worktree per issue
   instead (`git worktree add <folder>/<issue> -b issue/<issue> <main
   branch>`), and run the full checks there; its `PROJECT.md` says so.
 
-## Locks
+## The script, and locks
 
-Several Workers may work on the issues at once, each on the issues it has
-locked. `lock.py`, beside this file, keeps them apart. It finds the issues
-directory from `--dir DIR`, or the `ISSUES_DIR` environment variable, or
-else `issues/` in the working directory. It reads a status block whose
-lines are in any order, and one without its "Paused by Reviewer" line (a
-file from before version 1.4.0), and writes the whole block in its order
-whenever it sets a status. Its commands:
+`issues.py`, beside this file, is how the Agent takes, releases, makes,
+assigns and lists issues. It finds the issues directory from `--dir
+DIR`, or the `ISSUES_DIR` environment variable, or else `issues/` in the
+working directory, and an issue by its bare name, in whichever folder of
+`open/` it is (`TODO` is `TODO.md`). Whenever it sets a status it writes
+the whole block, in its order. It never pulls or pushes, except with
+`assign --sync`, which is for a person: an Agent runs a pull or a push as
+a plain command of its own, since a sandbox lets only that through.
 
-- **`lock.py take <issue>`** creates `locks/<issue>.lock` atomically
-  (failing if another Worker holds it), checks "Worker Working", and makes
-  the file read-only, so that an editor warns the Reviewer before they
+Several Agents of one person may work on their issues at once, each on
+the issues it has locked. (Assignment keeps people apart; locks keep one
+person's Agents apart, and are local to one machine.)
+
+- **`issues.py take <issue>`** creates `locks/<issue>.lock` atomically
+  (failing if another Agent holds it), checks "Agent Working", and makes
+  the file read-only, so that an editor warns the Owner before they
   change it (it says so, and that `open` comes before editing). It refuses
-  an issue that isn't "Ready for Worker" (or a stale "Worker Working"),
-  and one whose last REVIEWER RESPONSE block is empty (see "An issue";
-  if the Worker left it so, it releases the issue as `reviewer`).
-- **`lock.py open <issue>`** makes a held issue's file writable, to append
-  to it; **`lock.py shut <issue>`** makes it read-only again.
-- **`lock.py release <issue> <status>`** sets the status (`worker`,
-  `reviewer`, `blocked` or `working`), makes the file writable, and removes
-  the lock. `blocked` is "Blocked for Worker": the Worker adds the `Worker
-  Blocked On:` line itself, before releasing. `worker` is refused
-  when the last REVIEWER RESPONSE block is empty: release as `reviewer`.
-- **`lock.py unblock <issue>`** is for an issue blocked for the Worker
-  whose blockers have all closed: it checks "Ready for Worker" and removes
-  the `Worker Blocked On:` line (no lock needed). If its last REVIEWER
-  RESPONSE block is empty, the issue was waiting for the Reviewer too, and
-  still is: `unblock` checks "Ready for Reviewer" instead, so that the box
-  agrees with the block, and says so.
-- **`lock.py drop <issue>`** removes the lock, if any, leaving the status,
-  after closing an issue.
-- **`lock.py status`** lists the locks, with their age.
-- **`lock.py list`** prints one line per file, `TODO.md` and the open
-  issues: its status, its `Priority:`, `... Blocked On:` and `Parent:`
-  lines, "response written" when its last REVIEWER RESPONSE block has
-  text, "awaiting response" when the file is "Ready for Worker" but that
-  block is empty (so `take` would refuse it), and "locked". It reads
-  nothing else, so a round can be planned from it (what's ready, what the
-  Reviewer answered, in what order) before reading any issue in full. The
-  lines are sorted by status, in the status block's order (`TODO.md`
-  first among its status's files, then by name).
-  `lock.py list --color` prints each status in bold, in a color of its own
-  (for a person watching the list, as `Makefile`'s `make watch` does). In
-  a terminal (or with `COLUMNS` set), each line is cut to its width, with
-  `…` where it was cut (gray with `--color`), so that no line wraps; piped,
-  the lines are whole, so a Worker reading the list sees all of each.
+  an issue that isn't assigned to its person, one that isn't "Ready for
+  Agent" (or a stale "Agent Working"), and one whose last response block
+  is empty (see "An issue"; if the Agent left it so, it releases the
+  issue as `owner`).
+- **`issues.py open <issue>`** makes a held issue's file writable, to
+  append to it; **`issues.py shut <issue>`** makes it read-only again.
+- **`issues.py release <issue> <status>`** sets the status (`agent`,
+  `owner`, `blocked` or `working`), makes the file writable, and removes
+  the lock. `blocked` is "Agent Blocked": the Agent adds the `Agent
+  Blocked On:` line itself, before releasing. `agent` is refused when the
+  last response block is empty: release as `owner`.
+- **`issues.py unblock <issue>`** is for an "Agent Blocked" issue whose
+  blockers have all closed: it checks "Ready for Agent" and removes the
+  `Agent Blocked On:` line (no lock needed). If its last response block
+  is empty, the issue was waiting for a person too, and still is:
+  `unblock` checks "Ready for Owner" instead, so that the box agrees with
+  the block, and says so.
+- **`issues.py drop <issue>`** removes the lock, if any, leaving the
+  status, after closing an issue.
+- **`issues.py status`** lists the locks, with their age.
+- **`issues.py new <issue>`** makes an issue's file, with its status
+  block, `Assigned:` line and title line, in its person's folder, and
+  prints its path. `--unassigned` puts it in `open/unassigned/`, `--for
+  <person>` in someone else's folder, and `--parent <issue>` adds the
+  `Parent:` line. It starts "Ready for Owner"; `--status agent` starts it
+  "Ready for Agent" (refused with `--for`). It refuses a name that exists
+  anywhere, open or closed.
+- **`issues.py assign <issue> [<person>]`** moves an issue to a person's
+  folder (its own person's by default; `unassigned` gives it up) and sets
+  its `Assigned:` line, as one commit of just that when git tracks the
+  file. It refuses a file with uncommitted changes, so that nobody's
+  half-written text is committed with the move. See "Assignment" for the
+  pull before it and the push after it.
+- **`issues.py ask <issue> <person> <what for>`** and **`issues.py answer
+  <issue>`** pass an issue between people: see "Passing an issue between
+  people".
+- **`issues.py who`** prints who this checkout's person is, and the
+  people.
+- **`issues.py list`** prints one line per file, `TODO.md` and the open
+  issues: its name, who it is assigned to, its status, its `... Blocked
+  On:` and `Parent:` lines, and its marks:
+  - "response written" when its last response block has text;
+  - "awaiting response" when it is "Ready for Agent" but that block is
+    empty (so `take` would refuse it);
+  - "needs you" when it is someone else's and its last block is empty and
+    names this person; "waiting for <Name>" when it is this person's and
+    the empty block names someone else;
+  - "locked";
+  - what is wrong with it: a folder that disagrees with its `Assigned:`
+    line, a folder that is no person's, a name that occurs twice (among
+    the open issues, or as a closed one's), no status block.
+
+  It reads nothing else, so a round can be planned from it (what's ready,
+  what the Owner answered, in what order) before reading any issue in
+  full. The lines come in four groups, with a blank line between them:
+  the unassigned issues; this person's (`TODO.md` first); other people's
+  that need this person; other people's that don't. Within a group they
+  are sorted by status, in the status block's order, then by name.
+  `issues.py list --mine` prints this person's group alone, which is an
+  Agent's triage. `issues.py list --color` prints each status in bold, in
+  a color of its own (for a person watching the list, as `Makefile`'s
+  `make watch` does). In a terminal (or with `COLUMNS` set), each line is
+  cut to its width, with `…` where it was cut (gray with `--color`), so
+  that no line wraps; piped, the lines are whole, so an Agent reading the
+  list sees all of each.
+- **`issues.py migrate`** turns an issues directory of a version before
+  2.0.0 into this layout (`CHANGELOG.md`, 2.0.0, says how it is used). On
+  a directory that isn't migrated (one with a `.md` file in `open/`
+  itself, or the old labels in `TODO.md`), every other command stops and
+  says so.
 
 Use `TODO` as the issue to lock `TODO.md`.
 
-**Stale work:** "Worker Working" with no lock, or with a lock older than a
+**Stale work:** "Agent Working" with no lock, or with a lock older than a
 day whose branch has no recent commits, was left by a session that
 ended mid-issue (a crash, a stop, a usage limit). It means "Ready for
-Worker", and the lock may be broken, saying so in the issue. Locks are
-local to one machine.
+Agent", and the lock may be broken, saying so in the issue.
 
 ## Closing an issue
 
-Only when the Reviewer asks (to close it, or in a response saying it's
+Only when the Owner asks (to close it, or in a response saying it's
 ready). In this order, since every commit on the main branch moves it, and
 a fast-forward merge needs the branch rebased after the last of them:
 
@@ -392,24 +572,26 @@ a fast-forward merge needs the branch rebased after the last of them:
 2. A subagent rebases the branch on the main branch; then run the full
    checks (`full-checks.sh <issue>`).
 3. In the main checkout, `git merge --ff-only issue/<issue>`.
-4. Remove the status boxes and the `Priority:` and `... Blocked On:` lines,
-   keeping `Parent:` if it has one; `git mv` the file to `closed/`,
-   commit, `lock.py drop <issue>`, and push the main branch.
+4. Remove the status boxes and the `... Blocked On:` lines, keeping
+   `Assigned:`, as the record of whose it was, and `Parent:` if it has
+   one; `git mv` the file to `closed/`, commit, `issues.py drop <issue>`,
+   and push the main branch.
 5. In the main checkout, `git branch -d issue/<issue>`, then delete the
    checks checkout: `rm -rf` on each of `.worktrees/<issue>-checks`,
    `.worktrees/<issue>-checks.index` and `.worktrees/<issue>-checks.logs`,
    by its literal path, each as its own command. (With a long-lived
    worktree instead: `git worktree remove <folder>/<issue>` first.)
 6. Issues blocked on it, once all their blockers are closed, become ready
-   (`lock.py unblock`), and branches stacked on it are rebased onto the
+   (`issues.py unblock`), and branches stacked on it are rebased onto the
    main branch.
 
 ## Splitting
 
-The Worker may split an issue into several (closing it, with a note
+The Agent may split an issue into several (closing it, with a note
 naming the new ones) or spawn sub-issues (keeping it open as their
 parent, and closing it when they have all closed). Each new issue names
-the one it came from in its `Parent:` line.
+the one it came from in its `Parent:` line, and is assigned to the same
+person.
 
 ## Markdown style
 
@@ -419,13 +601,14 @@ Issues are read in a plain text editor as much as rendered, so:
 - **Tables aligned:** columns padded so that the `|`s line up in the raw
   text.
 - **A table too wide for that** becomes a list (one item per row, as in
-  "Locks" above), or a grid table whose cells wrap over several lines:
+  "The script, and locks" above), or a grid table whose cells wrap over
+  several lines:
 
       +---------+------------------------------------+
       | Command | What it does                       |
       +=========+====================================+
       | take    | creates the lock atomically, and   |
-      |         | checks "Worker Working"            |
+      |         | checks "Agent Working"             |
       +---------+------------------------------------+
 
 ## Blocked commands
@@ -446,6 +629,6 @@ to the project's settings (for Claude Code, `.claude/settings.local.json`)
 that would stop the same block next time: an entry in
 `sandbox.excludedCommands`, a path for `sandbox.filesystem.allowRead` or
 `allowWrite`, or a rule in `permissions.allow`, with the exact JSON to add
-and why. Offer a command for the Reviewer to run
+and why. Offer a command for the Owner to run
 themselves only for what no setting can cover, such as an interactive
 login.

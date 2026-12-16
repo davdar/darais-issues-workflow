@@ -1,8 +1,104 @@
 # Changes to the Darais Issues Workflow
 
-Each version, newest first: what changed in `SKILL.md` and `lock.py`, so
-that a project on an older version can see what to do differently after
-updating, and how to migrate its issues directory when it must.
+Each version, newest first: what changed in `SKILL.md` and `issues.py`
+(`lock.py` before 2.0.0), so that a project on an older version can see
+what to do differently after updating, and how to migrate its issues
+directory when it must.
+
+## 2.0.0 (2026-12-15)
+
+Several people can work in one repository, each with their own issues
+and their own agent, and pass an issue to each other for an answer. Until
+now the workflow had one Reviewer and one Worker, and David's
+collaborator had to push a plan that needed David's review into
+`TODO.md`, where it was nobody's (in David's simulator project, issue
+`collaboration`, which has the design and David's decisions). A major
+version: every open issue's status block changes, and every open issue
+moves to a folder.
+
+What changed:
+
+- **The roles are renamed.** The Reviewer is the **Owner**: the person an
+  issue is assigned to. The Worker is the **Agent**: an AI agent working
+  for one person, the one whose checkout it runs in. `SKILL.md` says "its
+  person" for that.
+- **The status block** is "Ready for Owner", "Ready for Agent", "Agent
+  Working", "Owner Blocked", "Agent Blocked", "Paused": the six statuses
+  of before, in the same order, under new names. The lines under it are
+  `Assigned:`, `Owner Blocked On:`, `Agent Blocked On:` and `Parent:`.
+- **Priorities are gone.** There is no `Priority:` line. "Paused" is the
+  back burner, and an Owner who wants an order says so.
+- **The people** are a table in `PROJECT.md` (name, folder, agent's
+  name), in place of "the Reviewer's name" and "the Worker's name".
+  `ME.md`, in the issues directory and ignored by git, says whose
+  checkout one is: one line, the person's folder name.
+- **An issue is assigned:** it has an `Assigned:` line, and lives in
+  `open/<folder>/`, or in `open/unassigned/`. The folder is the truth and
+  the line its copy. A name stays unique across all folders. Nobody works
+  on an issue that isn't theirs: an unassigned one is assigned first, as
+  a commit of its own that is pushed before any work, which is how two
+  people are kept from taking one issue. An Agent assigns only when its
+  person says so.
+- **A response block names a person:** `RESPONSE FROM DAVID`, in place
+  of `REVIEWER RESPONSE`. An issue whose last block is empty waits for
+  the person it names. Old blocks stay as they are, and name the issue's
+  Owner.
+- **An issue can be passed to another person for an answer,** and stays
+  its Owner's: "Owner Blocked", with a block for the person asked
+  (`issues.py ask`), who writes in it and hands it back (`issues.py
+  answer`).
+- **`TODO.md` is each person's own,** ignored by git, and made by the
+  script when it is missing. What needs doing is shared only as issues.
+  An Agent quotes a `TODO.md` item in the issue it makes from it.
+- **`lock.py` is `issues.py`.** Its commands keep their names, with the
+  new status words (`release <issue> owner|agent|blocked|working`);
+  `take` also refuses an issue that isn't its person's. New: `new`,
+  `assign`, `ask`, `answer`, `who`, `migrate`. `list` shows who each
+  issue is assigned to, in four groups (unassigned; mine; other people's
+  that need me; other people's that don't), marks `needs you` and
+  `waiting for <Name>`, and has `--mine` for an Agent's triage. It has
+  tests, `test_issues.py`.
+- **A round starts with a pull** of the branch the issues are in, and its
+  triage is `issues.py list --mine`.
+- **A section's heading says whose agent wrote it** when the project has
+  more than one person: `## Claude (David), 2026-12-15 19:05: the plan`.
+- **`Makefile`:** `make watch` follows the folders of `open/`.
+
+Migrating, once per project, by one person's Agent. It shows its person
+the plan first (the dry run of step 4), and they make sure that everyone
+else has pushed their changes to issues, and has emptied or saved their
+`TODO.md`, which stops being a tracked file.
+
+1. Pull. No Agent may be working: release every lock first (`lock.py
+   status`, in the old checkout, or look in `locks/`).
+2. In `PROJECT.md`: put the table of the people in place of the two
+   names (`PROJECT.template.md` has its form); write `issues.py` for
+   `lock.py`; name the skill's checkout by a path that everyone has, such
+   as `~/.claude/skills/darais-issues-workflow`.
+3. Write `ME.md`, asking its person who they are in the table.
+4. Run `python3 <checkout>/issues.py migrate --assign <person>
+   --dry-run`, with `--assign <person>=<issue>,<issue>` for the issues
+   that are someone else's, and `unassigned` as a person for those that
+   are nobody's. It prints what it would do to `TODO.md` and to each open
+   issue: the new status block, the `Priority:` line dropped, the
+   "Blocked On" lines renamed, the `Assigned:` line, and the folder the
+   file moves to. Show that to its person; then run it without
+   `--dry-run`. It changes nothing below an issue's header: old sections
+   keep their words, and old `REVIEWER RESPONSE` blocks are still read.
+5. Stop tracking `TODO.md`, keeping the file: `git rm --cached
+   <issues>/TODO.md`. In `.gitignore`, add `/<issues>/TODO.md` and
+   `/<issues>/ME.md`.
+6. Bring the rest in step: the project's copy of `Makefile`'s targets
+   (the script's name, and the files `make watch` follows); the issues
+   directory's `README.md` (its list of files); and any place in the
+   project's `CLAUDE.md` or documents that says `lock.py`, "Reviewer" or
+   "Worker" of this workflow.
+7. Set `Workflow version: 2.0.0`, commit all of it as one commit, and
+   push.
+8. Everyone else then pulls, writes their own `ME.md`, and updates the
+   skill. Someone who still has an issue of the old form in `open/`
+   itself (a file that was never committed) runs `issues.py migrate
+   --assign <person>` for it; until then every other command says so.
 
 ## 1.6.0 (2026-11-24)
 

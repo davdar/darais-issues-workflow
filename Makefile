@@ -1,11 +1,12 @@
 # Watching a project's issues (README.md, "Watching the issues"): copy this
 # file to the project's root, or its targets into the project's Makefile, and
-# change lock.py's path if the skill isn't in ~/.claude/skills.
+# change issues.py's path if the skill isn't in ~/.claude/skills.
 
-# The issues, one line each, sorted and highlighted by status.
+# The issues, one line each, grouped by whose they are, and sorted and
+# highlighted by status. It reads local files only: it never fetches or pulls.
 .PHONY: status
 status:
-	@python3 ~/.claude/skills/darais-issues-workflow/lock.py list --color
+	@python3 ~/.claude/skills/darais-issues-workflow/issues.py list --color
 
 # `make status` again whenever an issue file changes, with entr
 # (https://eradman.com/entrproject/), and whenever the terminal changes size,
@@ -13,9 +14,12 @@ status:
 #
 # - A file changes: entr runs `make status` again.
 # - An issue comes or goes: entr exits when a watched file is removed (status
-#   1: an issue closed, so moved to closed/) or a file is added to a watched
-#   directory (status 2: a new issue), so the loop starts it again with the
-#   new list of files.
+#   1: an issue closed, so moved to closed/, or assigned, so moved to another
+#   folder) or a file is added to a watched directory (status 2: a new
+#   issue), so the loop starts it again with the new list of files. The files
+#   are TODO.md, PROJECT.md and ME.md, which the list reads, and the issues in
+#   every folder of open/. (A person's first issue, in a folder that didn't
+#   exist, shows at the next change of any watched file.)
 # - The terminal changes size: entr doesn't watch for that, so the shell does.
 #   entr runs in the background while the shell waits for it. On SIGWINCH the
 #   shell's trap sets r and stops entr, and the loop starts it again, which
@@ -30,7 +34,8 @@ watch:
 	trap 'kill $$p 2>/dev/null; exit 0' INT TERM; \
 	while true; do \
 	  r=0; \
-	  find issues/TODO.md issues/open/* | entr -n -d -c -c -s "make status" & p=$$!; \
+	  find issues/TODO.md issues/PROJECT.md issues/ME.md issues/open -name '*.md' \
+	    2>/dev/null | entr -n -d -c -c -s "make status" & p=$$!; \
 	  wait $$p; s=$$?; \
 	  if [ $$r = 1 ]; then wait $$p; continue; fi; \
 	  case $$s in 1|2) sleep 0.2 ;; *) break ;; esac; \

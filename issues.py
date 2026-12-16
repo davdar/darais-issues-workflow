@@ -1,0 +1,1120 @@
+#!/usr/bin/env python3
+"""Issue files, for the Darais Issues Workflow (see SKILL.md): their status,
+their locks, and whose they are.
+
+    issues.py [--dir DIR] <command>
+
+Locks, for an agent:
+
+    take <issue>
+        Take an issue: create its lock atomically, tick "Agent Working",
+        make the file read-only. Refused unless the issue is assigned to
+        me (TODO is exempt) and "Ready for Agent" (or a stale "Agent
+        Working"), and when its last response block is empty.
+    open <issue>
+        Make a held issue's file writable (to append to it).
+    shut <issue>
+        Make it read-only again.
+    release <issue> owner|agent|blocked|working
+        Set the status ("Ready for Owner", "Ready for Agent", "Agent
+        Blocked" or "Agent Working"), make the file writable, remove the
+        lock. `agent` is refused when the last response block is empty.
+    unblock <issue>
+        For an "Agent Blocked" issue whose blockers have all closed:
+        "Ready for Agent", and its `Agent Blocked On:` line removed;
+        "Ready for Owner" instead if its last response block is empty.
+    drop <issue>
+        Remove the lock, if any, and make the file writable, leaving the
+        status (after closing an issue).
+    status
+        List the locks, with their age.
+
+Issues and people:
+
+    new <issue> [--unassigned | --for <person>] [--parent <issue>]
+            [--status owner|agent]
+        Make an issue's file, with its status block, `Assigned:` line and
+        title line, in my folder (or unassigned/, or the person's), and
+        print its path. It starts "Ready for Owner"; `--status agent`
+        starts it "Ready for Agent", which is refused with --for. Refused
+        when the name exists, open or closed.
+    assign <issue> [<person>] [--sync]
+        Move the issue to the person's folder (mine by default;
+        `unassigned` gives it up) and set its `Assigned:` line. A file
+        tracked by git is moved with git, and just that change is
+        committed; one with uncommitted changes is refused. It neither
+        pulls nor pushes, unless with --sync (for a person): pull first,
+        push after, and when the push shows that someone else moved the
+        issue first, undo the commit and say where the issue is.
+    ask <issue> <person> <what for ...>
+        Ask someone about one of my issues: tick "Owner Blocked", write
+        `Owner Blocked On: <what for> from <Name>`, and append a response
+        block for them. Refused when the last response block is empty.
+    answer <issue>
+        Run by the person the last response block names, once they have
+        written in it. On someone else's issue: "Ready for Owner", and
+        its `Owner Blocked On:` line removed. On my own: "Ready for
+        Agent".
+    who
+        Print who I am, and the people.
+    list [--color] [--mine]
+        One line per file (TODO.md and the open issues): its name, who it
+        is assigned to, its status, its Blocked On and Parent lines, and
+        its marks: "response written" (its last response block has text),
+        "awaiting response" (it is "Ready for Agent" but that block is
+        empty), "needs you" (someone else's, whose empty block names me),
+        "waiting for <Name>" (mine, whose empty block names someone
+        else), "locked"; and its problems: "folder <x> but Assigned:
+        <y>", "unknown folder <x>", "duplicate name", "no status block".
+        In four groups, a blank line between them: unassigned; mine
+        (TODO first); someone else's that need me; the rest. Within a
+        group, by status in the status block's order, then by name.
+        --mine prints the second group only. Without ME.md: unassigned,
+        then all the others. --color prints each status in bold, in its
+        color. Each line is cut to the terminal's width, with … where it
+        was cut (gray with --color).
+    migrate --assign <person> [--assign <person>=<issue>,...] [--dry-run]
+        Turn a 1.x issues directory into this layout: the new status
+        labels, no `Priority:` lines, the renamed Blocked On lines, an
+        `Assigned:` line, and each open issue moved to its owner's
+        folder (with git when it is tracked; nothing is committed). The
+        first --assign names who gets the issues, the others who gets
+        the issues they list. It prints a line per file; --dry-run
+        prints them and changes nothing.
+
+The issues directory is --dir DIR, or the ISSUES_DIR environment variable,
+or else issues/ in the working directory. <issue> is an open issue's file
+name without ".md", whichever folder of open/ it is in
+(open/<folder>/<issue>.md: a folder per person, and unassigned/), or "TODO"
+for TODO.md. A name in two folders is an error, which `list` shows. A lock
+is locks/<issue>.lock, created with O_EXCL, so two agents can't both take
+an issue; it holds who took it and when.
+
+The people are the rows of the first table in PROJECT.md whose header has
+the columns Name and Folder. <person> is one of them, by folder or by name,
+in upper or lower case, or `unassigned` for no one. "Me" is the person
+whose folder name is the first line of ME.md, which git ignores. TODO.md,
+also ignored, is made when it is missing, with "Ready for Owner" ticked.
+
+A response block is two lines of dashes around what someone is asked to
+write, under a line that names them: RESPONSE FROM <NAME>, the name in
+capitals, or the older REVIEWER RESPONSE, which names the issue's owner.
+An issue whose last response block is empty is waiting for that person,
+whatever its status says (SKILL.md, "An issue"). So `take` and `release
+<issue> agent` refuse such an issue.
+
+A status block is read in any order of its lines; whenever issues.py sets
+a status, it writes the whole block in LABELS' order. A directory still in
+the 1.x layout (a .md file directly in open/, or the old labels in
+TODO.md) stops every command but `migrate`.
+"""
+
+import collections
+import datetime
+import os
+import re
+import stat
+import subprocess
+import sys
+
+ISSUES = os.environ.get("ISSUES_DIR", "issues")
+# The status block's lines, in order, in every issue and in TODO.md. `list`
+# sorts by this order too.
+LABELS = [
+    "Ready for Owner",
+    "Ready for Agent",
+    "Agent Working",
+    "Owner Blocked",
+    "Agent Blocked",
+    "Paused",
+]
+# The statuses `release` may set: the agent's. "Owner Blocked" is set by `ask`,
+# and "Paused" by the owner, by hand.
+STATUSES = {
+    "owner": "Ready for Owner",
+    "agent": "Ready for Agent",
+    "blocked": "Agent Blocked",
+    "working": "Agent Working",
+}
+# The lines between the status block and the title, in the order they are
+# written. `Assigned:` is in every issue, with nothing after it when the issue
+# is unassigned; the others only when they have something to say.
+HEADER_KEYS = ["Assigned", "Owner Blocked On", "Agent Blocked On", "Parent"]
+# The folder of open/ for the issues that are no one's, and its name on the
+# command line.
+UNASSIGNED = "unassigned"
+# A response block's two lines of dashes.
+RULE = "-" * 45
+# The line above a response block: the name of who is to write in it.
+MARKER = re.compile(r"RESPONSE FROM (\S.*)")
+# What an issue may be named: nothing that is a path, or reads as an option.
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+# Version 1.x's labels, in LABELS' order, for `migrate`; its files from before
+# 1.4.0 lack the last. And its header lines: what each became (None: dropped).
+OLD_LABELS = [
+    "Ready for Reviewer",
+    "Ready for Worker",
+    "Worker Working",
+    "Blocked for Reviewer",
+    "Blocked for Worker",
+    "Paused by Reviewer",
+]
+OLD_OPTIONAL = {"Paused by Reviewer"}
+OLD_KEYS = {
+    "Priority": None,
+    "Worker Blocked On": "Agent Blocked On",
+    "Reviewer Blocked On": "Owner Blocked On",
+}
+
+# A row of the people table. NOBODY is who an unassigned issue belongs to: no
+# name, and the reserved folder.
+Person = collections.namedtuple("Person", "name folder")
+NOBODY = Person("", UNASSIGNED)
+
+
+# ---------------------------------------------------------------- files
+
+def in_issues(*parts):
+    return os.path.join(ISSUES, *parts)
+
+
+def relative(path):
+    """A path as git wants it (git runs in the issues directory), and as
+    `migrate` prints it."""
+    return os.path.relpath(path, ISSUES)
+
+
+def lock_file(issue):
+    return in_issues("locks", issue + ".lock")
+
+
+def issue_paths(issue):
+    """Every open file of that name: TODO.md for "TODO", else one per folder
+    of open/ that has it. More than one is a mistake (two people filed the
+    same name), which `list` shows and the other commands refuse."""
+    if issue == "TODO":
+        return [in_issues("TODO.md")]
+    if not NAME.fullmatch(issue) or not os.path.isdir(in_issues("open")):
+        return []
+    paths = [in_issues("open", folder, issue + ".md")
+             for folder in sorted(os.listdir(in_issues("open")))]
+    return [path for path in paths if os.path.isfile(path)]
+
+
+def issue_file(issue):
+    paths = issue_paths(issue)
+    if not paths:
+        sys.exit(f"no issue {issue}: no open/*/{issue}.md in {ISSUES}")
+    if len(paths) > 1:
+        sys.exit(f"{issue} is in more than one folder: {', '.join(paths)}")
+    return paths[0]
+
+
+def folder_of(path):
+    return os.path.basename(os.path.dirname(path))
+
+
+def read_lines(path):
+    """A file's lines. Files are read and written with their line ends as they
+    are, and with bytes that aren't UTF-8 kept, so that whatever a command
+    doesn't change stays byte for byte what it was."""
+    with open(path, encoding="utf-8", errors="surrogateescape", newline="") as f:
+        return f.read().split("\n")
+
+
+def write_lines(path, lines):
+    with open(path, "w", encoding="utf-8", errors="surrogateescape", newline="") as f:
+        f.write("\n".join(lines))
+
+
+def set_writable(path, writable):
+    mode = os.stat(path).st_mode
+    if writable:
+        os.chmod(path, mode | stat.S_IWUSR)
+    else:
+        os.chmod(path, mode & ~(stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH))
+
+
+def refuse_todo(issue, why):
+    if issue == "TODO":
+        sys.exit(f"TODO.md {why}")
+
+
+def refuse_locked(issue, command):
+    """`assign`, `ask` and `answer` leave a held issue alone: its file is
+    read-only, an agent is writing in it, and `release` would set its status
+    over theirs."""
+    if os.path.exists(lock_file(issue)):
+        with open(lock_file(issue)) as f:
+            sys.exit(f"{issue} is locked ({f.read().strip()}): `{command}` waits until it "
+                     f"is released")
+
+
+# ---------------------------------------------------------------- the status block and header
+
+def boxes(lines, labels):
+    """How many of the leading lines are status boxes with these labels (in
+    any order, each at most once), the label ticked (None if none is), and the
+    labels seen."""
+    n = 0
+    checked = None
+    seen = set()
+    while n < len(lines) and lines[n][4:] in labels and lines[n][4:] not in seen \
+            and lines[n][:4] in ("[ ] ", "[x] "):
+        seen.add(lines[n][4:])
+        if lines[n][1] == "x":
+            checked = lines[n][4:]
+        n += 1
+    return n, checked, seen
+
+
+def read_status(path):
+    """The file's lines, how many of them are its status block, and the label
+    ticked in it (None if none is)."""
+    lines = read_lines(path)
+    n, checked, seen = boxes(lines, LABELS)
+    if seen != set(LABELS):
+        sys.exit(f"{path}: no status block at the top")
+    return lines, n, checked
+
+
+def block(label):
+    return [("[x] " if l == label else "[ ] ") + l for l in LABELS]
+
+
+def read_header(lines, n, keys=HEADER_KEYS):
+    """The header lines after a status block of n lines, as {key: value}, and
+    the line the rest of the file starts at: the first that is neither blank
+    nor a header line (an issue's title). Stopping there, and not only at a
+    line with a `#`, keeps a file with no title whole when its header is
+    rewritten: nothing but blank lines and header lines is ever replaced."""
+    fields = {}
+    h = n
+    while h < len(lines):
+        key, colon, value = lines[h].partition(":")
+        if colon and key in keys:
+            fields[key] = value.strip()
+        elif lines[h].strip():
+            break
+        h += 1
+    return fields, h
+
+
+def compose(label, fields, rest):
+    """A file's lines: the status block, a blank line, the header lines in
+    HEADER_KEYS' order, a blank line, and the rest as it was. With no header
+    lines (TODO.md has none), one blank line is all that separates them."""
+    header = [f"{key}: {fields[key]}".rstrip() for key in HEADER_KEYS if key in fields]
+    return block(label) + [""] + (header + [""] if header else []) + rest
+
+
+def set_status(path, label):
+    """Tick `label`, writing the whole block, in LABELS' order."""
+    lines, n, _ = read_status(path)
+    write_lines(path, block(label) + lines[n:])
+
+
+def last_response(lines):
+    """The last response block in the lines: who it names (the name as
+    written, in capitals; None for a REVIEWER RESPONSE, which names the
+    issue's owner) and whether it has text. None when there is no such block
+    (as in TODO.md, or a new issue whose analysis asked nothing). After the
+    marker, the first line that isn't blank decides: a line of dashes is the
+    block's end, so it is empty. A marker starts its line: an indented or
+    quoted one is an example in someone's text, not a block."""
+    last = None
+    for i, line in enumerate(lines):
+        match = MARKER.fullmatch(line.rstrip())
+        if match or line.rstrip() == "REVIEWER RESPONSE":
+            last = (i, match.group(1) if match else None)
+    if last is None:
+        return None
+    for line in lines[last[0] + 1:]:
+        if line.strip():
+            return last[1], set(line.strip()) != {"-"}
+    return last[1], False
+
+
+def is_empty(response):
+    return response is not None and not response[1]
+
+
+def awaiting(response):
+    """Why `take` and `release ... agent` refuse an issue whose last block is
+    empty."""
+    return (f"its last response block is empty, so it is waiting for "
+            f"{response[0] or 'its owner'}, whatever its status says (SKILL.md, \"An issue\")")
+
+
+# ---------------------------------------------------------------- the people
+
+def table_row(line):
+    """A markdown table row's cells, without their spaces and backticks; None
+    for a line that isn't one."""
+    line = line.strip()
+    if not line.startswith("|"):
+        return None
+    return [cell.strip().strip("`").strip() for cell in line.strip("|").split("|")]
+
+
+def people():
+    """The people table of PROJECT.md: the rows of its first table whose
+    header has the cells Name and Folder, whatever its other columns."""
+    path = in_issues("PROJECT.md")
+    rows = [table_row(line) for line in read_lines(path)] if os.path.exists(path) else []
+    for i, header in enumerate(rows):
+        if header and "Name" in header and "Folder" in header:
+            name, folder = header.index("Name"), header.index("Folder")
+            table = []
+            for cells in rows[i + 1:]:
+                if cells is None:
+                    break
+                # Not the row of dashes under the header, nor a row with a cell missing.
+                if len(cells) > max(name, folder) and cells[name] and cells[folder] \
+                        and not all(set(cell) <= set("-: ") for cell in cells):
+                    table.append(Person(cells[name], cells[folder]))
+            return checked_people(table, path)
+    sys.exit(f"{path} has no people table: add one, with the columns Name, Folder and Agent "
+             f"and a row per person (PROJECT.template.md has one)")
+
+
+def checked_people(table, path):
+    """The table, if a folder or a name on the command line can mean only one
+    of its rows, and none is the reserved folder."""
+    for person in table:
+        if person.folder.lower() == UNASSIGNED:
+            sys.exit(f"{path}: the folder `{UNASSIGNED}` is for the issues that are no one's; "
+                     f"{person.name} needs another")
+    for words in ([p.folder.lower() for p in table], [p.name.lower() for p in table]):
+        twice = sorted(set(word for word in words if words.count(word) > 1))
+        if twice:
+            sys.exit(f"{path}: the people table has {twice[0]} twice")
+    return table
+
+
+def find_person(word, table, unassigned_ok):
+    """The person a command line names, by folder or by readable name, in any
+    case."""
+    if word.lower() == UNASSIGNED:
+        if unassigned_ok:
+            return NOBODY
+        sys.exit(f"`{UNASSIGNED}` is no one: name a person")
+    for person in table:
+        if word.lower() in (person.folder.lower(), person.name.lower()):
+            return person
+    sys.exit(f"no person {word} in the people table of {in_issues('PROJECT.md')}: it has "
+             f"{', '.join(p.folder for p in table) or 'no one'}")
+
+
+def folder_person(folder, table):
+    """Whose folder of open/ this is: NOBODY's, a person's, or None when the
+    table has no such folder."""
+    if folder == UNASSIGNED:
+        return NOBODY
+    return next((person for person in table if person.folder == folder), None)
+
+
+def me_or_why(table):
+    """Who I am: the person whose folder name is ME.md's first line that isn't
+    empty. Or None, and why not, in words that say how to fix it."""
+    path = in_issues("ME.md")
+    how = (f"write your folder name in it, one of the people table's "
+           f"({', '.join(p.folder for p in table) or 'which is empty'}): "
+           f"`echo <folder> > {path}`")
+    if not os.path.exists(path):
+        return None, f"{path} is missing: {how}"
+    first = next((line.strip() for line in read_lines(path) if line.strip()), "")
+    for person in table:
+        if person.folder == first:
+            return person, None
+    return None, f"{path} says \"{first}\", which is no folder of the people table: {how}"
+
+
+def me(table):
+    person, why = me_or_why(table)
+    if person is None:
+        sys.exit(why)
+    return person
+
+
+def disagreement(folder, assigned, table):
+    """What is wrong between an issue's folder and its `Assigned:` line, or
+    None. The folder is where the issue is, and the line says so to whoever
+    reads the file; `assign` writes both, and by hand one can be forgotten."""
+    person = folder_person(folder, table)
+    if person is None:
+        return f"unknown folder {folder}"
+    if assigned != person.name:
+        return f"folder {folder} but Assigned: {assigned or '(no one)'}"
+    return None
+
+
+def owner_of(issue, path, fields, table):
+    """Who an issue is assigned to (NOBODY when unassigned). A command that
+    depends on it stops when the folder and the line disagree."""
+    problem = disagreement(folder_of(path), fields.get("Assigned", ""), table)
+    if problem:
+        sys.exit(f"{path}: {problem}: `issues.py assign {issue} <person>` sets both")
+    return folder_person(folder_of(path), table)
+
+
+def named(who, owner, table):
+    """The person a response block names: the issue's owner for a REVIEWER
+    RESPONSE (who is None), else the person with that name, in any case. A
+    name that isn't in the table is someone with no folder."""
+    if who is None:
+        return owner
+    return next((p for p in table if p.name.upper() == who.upper()), Person(who, None))
+
+
+# ---------------------------------------------------------------- git
+
+def git(*args):
+    """Run git in the issues directory, and return what it did: the caller
+    decides what a failure means."""
+    try:
+        return subprocess.run(["git", "-C", ISSUES, *args], capture_output=True, text=True)
+    except FileNotFoundError:
+        return subprocess.CompletedProcess(args, 127, "", "git isn't installed")
+
+
+def git_or_exit(what, *args):
+    result = git(*args)
+    if result.returncode != 0:
+        sys.exit(f"{what}: `git {' '.join(args)}` failed:\n{result.stderr.strip()}")
+    return result
+
+
+def is_tracked(path):
+    return git("ls-files", "--error-unmatch", "--", relative(path)).returncode == 0
+
+
+def move(old, new):
+    """Move a file, with git when git tracks it, so that the move is staged."""
+    os.makedirs(os.path.dirname(new), exist_ok=True)
+    if is_tracked(old):
+        git_or_exit(f"{old} is not moved", "mv", relative(old), relative(new))
+    else:
+        os.rename(old, new)
+
+
+# ---------------------------------------------------------------- the directory's version
+
+def old_issues():
+    """The names of the .md files directly in open/: 1.x's open issues."""
+    if not os.path.isdir(in_issues("open")):
+        return []
+    return sorted(f[:-3] for f in os.listdir(in_issues("open"))
+                  if f.endswith(".md") and os.path.isfile(in_issues("open", f)))
+
+
+def todo_is_old():
+    path = in_issues("TODO.md")
+    return os.path.exists(path) and bool(boxes(read_lines(path), OLD_LABELS)[2])
+
+
+def prepare():
+    """What every command but `migrate` starts with: stop in a directory still
+    laid out for 1.x, whose files it would misread, and make TODO.md when it is
+    missing (git ignores it, so a new clone has none)."""
+    if not os.path.isdir(ISSUES):
+        sys.exit(f"no issues directory {ISSUES}")
+    if old_issues() or todo_is_old():
+        sys.exit(f"{ISSUES} is laid out for version 1.x of the workflow: run `issues.py "
+                 f"migrate` first (CHANGELOG.md, 2.0.0, says how)")
+    if not os.path.exists(in_issues("TODO.md")):
+        write_lines(in_issues("TODO.md"), block(STATUSES["owner"]) + ["", ""])
+
+
+# ---------------------------------------------------------------- locks
+
+# Who holds a lock: a Claude Code background job's name, when it runs as one
+# (its CLAUDE_JOB_DIR), else the parent process, with the time.
+def holder():
+    job = os.environ.get("CLAUDE_JOB_DIR", "")
+    who = os.path.basename(job) if job else f"pid {os.getppid()}"
+    return f"{who} {datetime.datetime.now().isoformat(timespec='seconds')}"
+
+
+def take(issue):
+    # TODO.md is no one's: whoever's agent runs the round takes it.
+    table = None if issue == "TODO" else people()
+    mine = None if issue == "TODO" else me(table)
+    path = issue_file(issue)
+    os.makedirs(in_issues("locks"), exist_ok=True)
+    try:
+        fd = os.open(lock_file(issue), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    except FileExistsError:
+        with open(lock_file(issue)) as f:
+            sys.exit(f"{issue} is locked: {f.read().strip()}")
+    with os.fdopen(fd, "w") as f:
+        f.write(holder() + "\n")
+    # Checked once the lock is held, so that no other agent changes it
+    # in between. "Agent Working" with no lock is a crashed session's.
+    try:
+        lines, n, checked = read_status(path)
+        if mine is not None:
+            owner = owner_of(issue, path, read_header(lines, n)[0], table)
+            if owner == NOBODY:
+                sys.exit(f"{issue} is unassigned: `issues.py assign {issue}` makes it yours")
+            if owner != mine:
+                sys.exit(f"{issue} is assigned to {owner.name}, not to you ({mine.name})")
+        if checked not in (STATUSES["agent"], STATUSES["working"]):
+            sys.exit(f"{issue} is not ready for the agent: {checked or 'nothing checked'}")
+        response = last_response(lines)
+        if is_empty(response):
+            sys.exit(f"{issue}: {awaiting(response)}. If the agent left it so, hand it to "
+                     f"its owner: `issues.py release {issue} owner`")
+    except SystemExit:
+        os.remove(lock_file(issue))
+        raise
+    set_writable(path, True)
+    set_status(path, STATUSES["working"])
+    set_writable(path, False)
+    print(f"{issue} locked; its file is read-only: `issues.py open {issue}` before editing it")
+
+
+def release(issue, status):
+    path = issue_file(issue)
+    response = last_response(read_status(path)[0])
+    if status == "agent" and is_empty(response):
+        sys.exit(f"{issue}: {awaiting(response)}. Release it as `owner`; or, if the agent "
+                 f"has nothing to ask, remove the empty block first")
+    set_writable(path, True)
+    set_status(path, STATUSES[status])
+    if os.path.exists(lock_file(issue)):
+        os.remove(lock_file(issue))
+    else:
+        print(f"{issue} wasn't locked; its status is set", file=sys.stderr)
+
+
+def unblock(issue):
+    path = issue_file(issue)
+    lines, n, checked = read_status(path)
+    if checked != STATUSES["blocked"]:
+        sys.exit(f"{issue} isn't blocked for the agent: {checked or 'nothing checked'}")
+    # An issue that was also waiting for someone (its last block empty) goes
+    # to its owner, so that its box agrees with its block.
+    response = last_response(lines)
+    label = STATUSES["owner" if is_empty(response) else "agent"]
+    fields, h = read_header(lines, n)
+    fields.pop("Agent Blocked On", None)
+    set_writable(path, True)
+    write_lines(path, compose(label, fields, lines[h:]))
+    if is_empty(response):
+        print(f"{issue} is unblocked, and \"{label}\": {awaiting(response)}", file=sys.stderr)
+
+
+def drop(issue):
+    # A closed issue's file is no longer under open/: only its lock is left.
+    for path in issue_paths(issue):
+        set_writable(path, True)
+    if os.path.exists(lock_file(issue)):
+        os.remove(lock_file(issue))
+    else:
+        print(f"{issue} wasn't locked", file=sys.stderr)
+
+
+def show_status():
+    if not os.path.isdir(in_issues("locks")):
+        return
+    now = datetime.datetime.now()
+    for name in sorted(os.listdir(in_issues("locks"))):
+        if name.endswith(".lock"):
+            path = in_issues("locks", name)
+            with open(path) as f:
+                text = f.read().strip()
+            age = now - datetime.datetime.fromtimestamp(os.stat(path).st_mtime)
+            print(f"{name[:-5]}: {text} (age {str(age).split('.')[0]})")
+
+
+# ---------------------------------------------------------------- new, assign, ask, answer, who
+
+def new(issue, options):
+    table = people()
+    if "--for" in options and options.get("--status") == ["agent"]:
+        sys.exit("`--status agent` is for an issue of your own: someone else decides when "
+                 "theirs is ready for their agent")
+    if "--unassigned" in options:
+        owner = NOBODY
+    elif "--for" in options:
+        owner = find_person(options["--for"][0], table, False)
+    else:
+        owner = me(table)
+    if issue == "TODO" or not NAME.fullmatch(issue):
+        sys.exit(f"{issue} can't name an issue: letters, digits, `-`, `.` and `_` only, "
+                 f"and not TODO")
+    # A name is unique across every folder of open/ and closed/, since locks,
+    # branches and `Parent:` lines go by the bare name.
+    closed = in_issues("closed", issue + ".md")
+    exists = issue_paths(issue) + ([closed] if os.path.exists(closed) else [])
+    if exists:
+        sys.exit(f"{issue} exists already: {exists[0]}")
+    fields = {"Assigned": owner.name}
+    if "--parent" in options:
+        fields["Parent"] = options["--parent"][0]
+    path = in_issues("open", owner.folder, issue + ".md")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    label = STATUSES[options.get("--status", ["owner"])[0]]
+    write_lines(path, compose(label, fields, [f"# {issue}: ", ""]))
+    print(path)
+
+
+def current_branch():
+    result = git("symbolic-ref", "--short", "HEAD")
+    if result.returncode != 0:
+        sys.exit(f"--sync needs {ISSUES} in a git repository, on a branch:\n"
+                 f"{result.stderr.strip()}")
+    return result.stdout.strip()
+
+
+def pull(branch):
+    return git("pull", "--rebase", "--autostash", "origin", branch)
+
+
+def where(issue, table):
+    """Where an issue is now, in words, looked up again: after a pull, it may
+    be anywhere."""
+    paths = issue_paths(issue)
+    if not paths:
+        return f"{issue} is no longer open"
+    owner = folder_person(folder_of(paths[0]), table)
+    whose = "unassigned" if owner == NOBODY else f"assigned to {owner.name}" if owner \
+        else f"in the folder {folder_of(paths[0])}"
+    return f"{issue} is {whose}: {', '.join(paths)}"
+
+
+def push_or_undo(issue, branch, table):
+    """`assign --sync`'s last step: push the commit just made. A push that
+    fails means the remote moved on: rebase onto it and push again. If that
+    rebase conflicts, someone else moved the same file first, and they keep
+    it: this command's commit is undone, and the pull done again, clean. The
+    same when the rebase leaves the issue in two folders (git took the two
+    moves for different files)."""
+    if git("push", "origin", branch).returncode == 0:
+        return
+    if pull(branch).returncode == 0 and len(issue_paths(issue)) == 1:
+        git_or_exit(f"{issue}'s move is committed, but not pushed", "push", "origin", branch)
+        return
+    git("rebase", "--abort")
+    git_or_exit(f"{issue}: the push failed, and its commit couldn't be undone",
+                "reset", "--keep", "HEAD~1")
+    again = pull(branch)
+    if again.returncode != 0:
+        sys.exit(f"{issue}: the push failed, and so did the pull (the commit is undone):\n"
+                 f"{again.stderr.strip()}")
+    sys.exit(f"{issue} was moved by someone else first; the commit is undone. "
+             f"{where(issue, table)}")
+
+
+def assign(issue, word, sync):
+    table = people()
+    owner = find_person(word, table, True) if word else me(table)
+    refuse_todo(issue, "is no one's: it can't be assigned")
+    branch = current_branch() if sync else None
+    if sync:
+        git_or_exit(f"{issue} is not assigned", "pull", "--rebase", "--autostash", "origin",
+                    branch)
+    path = issue_file(issue)
+    refuse_locked(issue, "assign")
+    lines, n, checked = read_status(path)
+    fields, h = read_header(lines, n)
+    whose = f"assigned to {owner.name}" if owner != NOBODY else "unassigned"
+    new_path = in_issues("open", owner.folder, issue + ".md")
+    if path == new_path and fields.get("Assigned") == owner.name:
+        print(f"{issue} is already {whose}: nothing to do")
+        return
+    tracked = is_tracked(path)
+    # So that nobody's half-written text is committed with the move.
+    if tracked and git_or_exit(issue, "status", "--porcelain", "--", relative(path)).stdout:
+        sys.exit(f"{path} has uncommitted changes: commit them (or put them aside) first")
+    if path != new_path:
+        move(path, new_path)
+    fields["Assigned"] = owner.name
+    write_lines(new_path, compose(checked, fields, lines[h:]))
+    if not tracked:
+        print(f"{issue} is {whose}: {new_path}")
+        print(f"{new_path} isn't tracked by git: nothing was committed", file=sys.stderr)
+        return
+    # Just this change: paths named, so that anything else staged stays out.
+    paths = sorted({relative(path), relative(new_path)})
+    git_or_exit(f"{issue} is moved, but not committed", "add", "--", relative(new_path))
+    git_or_exit(f"{issue} is moved and staged, but not committed",
+                "commit", "-m", f"{issue}: {whose}", "--", *paths)
+    if sync:
+        push_or_undo(issue, branch, table)
+    print(f"{issue} is {whose}: {new_path}")
+
+
+def ask(issue, word, what_for):
+    table = people()
+    mine = me(table)
+    asked = find_person(word, table, False)
+    refuse_todo(issue, "is no one's: ask in an issue")
+    path = issue_file(issue)
+    refuse_locked(issue, "ask")
+    lines, n, _ = read_status(path)
+    fields, h = read_header(lines, n)
+    owner = owner_of(issue, path, fields, table)
+    if owner != mine:
+        sys.exit(f"{issue} is {'assigned to ' + owner.name if owner.name else 'unassigned'}, "
+                 f"not yours ({mine.name}): its owner asks")
+    if asked == mine:
+        sys.exit(f"{asked.name} is you: ask someone else")
+    response = last_response(lines)
+    if is_empty(response):
+        sys.exit(f"{issue}: its last response block is empty already: it is waiting for "
+                 f"{named(response[0], owner, table).name}")
+    fields["Owner Blocked On"] = f"{what_for} from {asked.name}"
+    text = "\n".join(compose("Owner Blocked", fields, lines[h:]))
+    # The block after a blank line, whatever the file ended with.
+    text += "" if text.endswith("\n") else "\n"
+    text += "" if text.endswith("\n\n") else "\n"
+    text += "\n".join([RULE, f"RESPONSE FROM {asked.name.upper()}", "", RULE, ""])
+    write_lines(path, text.split("\n"))
+    print(f"{issue} is \"Owner Blocked\": waiting for {asked.name}")
+
+
+def answer(issue):
+    table = people()
+    mine = me(table)
+    refuse_todo(issue, "has no response blocks")
+    path = issue_file(issue)
+    refuse_locked(issue, "answer")
+    lines, n, _ = read_status(path)
+    fields, h = read_header(lines, n)
+    owner = owner_of(issue, path, fields, table)
+    response = last_response(lines)
+    if response is None:
+        sys.exit(f"{issue} has no response block: nobody was asked")
+    asked = named(response[0], owner, table)
+    if asked.folder != mine.folder:
+        sys.exit(f"{issue}: its last response block is for {asked.name or 'its owner'}, "
+                 f"not for you ({mine.name})")
+    if is_empty(response):
+        sys.exit(f"{issue}: its last response block is empty: write in it first")
+    # My own issue goes on to my agent. Someone else's goes back to them.
+    # Either way nobody is waited for any more.
+    label = STATUSES["agent" if owner == mine else "owner"]
+    fields.pop("Owner Blocked On", None)
+    write_lines(path, compose(label, fields, lines[h:]))
+    print(f"{issue} is \"{label}\"")
+
+
+def who():
+    table = people()
+    mine, why = me_or_why(table)
+    print(f"I am {mine.folder} ({mine.name})" if mine else why)
+    width = max((len(person.folder) for person in table), default=0)
+    for person in table:
+        print(f"{person.folder:<{width}}  {person.name}")
+
+
+# ---------------------------------------------------------------- list
+
+# `list --color`: each status in bold, in a dark color of the 8 standard ANSI ones (or, for
+# "Paused", in white, which terminals show as light gray).
+COLORS = {
+    "Ready for Owner": "32",    # green
+    "Ready for Agent": "35",    # magenta: purple
+    "Agent Working": "33",      # yellow, which terminals show dark: orange or brown
+    "Owner Blocked": "31",      # red
+    "Agent Blocked": "31",
+    "Paused": "37",             # white: light gray
+}
+
+# A truncated line's last column, in "Paused"'s gray with --color.
+ELLIPSIS = "…"
+
+# The status column's width: the longest of what it can say.
+NOTHING, NO_BLOCK = "nothing checked", "no status block"
+STATUS_WIDTH = max(len(text) for text in LABELS + [NOTHING, NO_BLOCK])
+
+# A line of the list, before it is laid out: its group (0 unassigned, 1 mine, 2
+# someone else's that needs me, 3 the rest), its status's place in LABELS, its
+# three columns, the label to color by, and what follows the columns.
+Row = collections.namedtuple("Row", "group rank name who status checked extras")
+
+
+def terminal_width():
+    """The terminal's width in columns, or None when there is no terminal to fit (the output
+    piped, and COLUMNS not set), so that nothing is truncated."""
+    columns = os.environ.get("COLUMNS", "")
+    if columns.isdigit() and int(columns) > 0:
+        return int(columns)
+    try:
+        return os.get_terminal_size(sys.stdout.fileno()).columns
+    except OSError:
+        return None
+
+
+def fit(plain, status_span, color, checked, width):
+    """A line, cut to the width with an ellipsis as its last column if it is longer, then its
+    status colored: truncating the plain text first, so that escape codes neither count
+    toward the width nor are cut in half."""
+    truncated = width is not None and len(plain) > width
+    if truncated:
+        plain = plain[:max(width - 1, 0)]
+    start, end = status_span
+    end = min(end, len(plain))
+    if color and checked in COLORS and start < end:
+        plain = (plain[:start] + f"\033[1;{COLORS[checked]}m" + plain[start:end] + "\033[0m"
+                 + plain[end:])
+    if truncated:
+        plain += f"\033[1;{COLORS['Paused']}m{ELLIPSIS}\033[0m" if color else ELLIPSIS
+    return plain
+
+
+def listed_files():
+    """What `list` shows: TODO.md (its folder None), then every .md file in a
+    folder of open/, as (name, folder, path)."""
+    files = [("TODO", None, in_issues("TODO.md"))]
+    if os.path.isdir(in_issues("open")):
+        for folder in sorted(os.listdir(in_issues("open"))):
+            if os.path.isdir(in_issues("open", folder)):
+                files += [(f[:-3], folder, in_issues("open", folder, f))
+                          for f in sorted(os.listdir(in_issues("open", folder)))
+                          if f.endswith(".md")]
+    return files
+
+
+def list_row(name, folder, path, table, mine, duplicate):
+    """A file's line: read from its status block, its header and its last
+    response block, and nothing else of it."""
+    todo = folder is None
+    owner = None if todo else folder_person(folder, table)
+    who_column = "-" if todo or owner == NOBODY else owner.name if owner else folder
+    # TODO.md is its checkout's, so mine. Without ME.md nothing is.
+    is_mine = mine is not None and (todo or owner == mine)
+    group = 0 if owner == NOBODY else 1 if is_mine else 3
+    problems = ["duplicate name"] if duplicate else []
+    try:
+        lines, n, checked = read_status(path)
+    except SystemExit:
+        return Row(group, len(LABELS) + 1, name, who_column, NO_BLOCK, None, problems)
+    fields, _ = read_header(lines, n)
+    extras = [f"{key}: {fields[key]}" for key in HEADER_KEYS[1:] if key in fields]
+    response = last_response(lines)
+    if response is not None and response[1]:
+        extras.append("response written")
+    if is_empty(response) and checked == STATUSES["agent"]:
+        extras.append("awaiting response")
+    if is_empty(response) and not todo:
+        asked = named(response[0], owner or NOBODY, table)
+        if mine is not None and asked.folder == mine.folder and not is_mine:
+            extras.append("needs you")
+            group = 2 if group == 3 else group
+        elif is_mine and asked.folder != mine.folder and asked.name:
+            extras.append(f"waiting for {asked.name}")
+    if os.path.exists(lock_file(name)):
+        extras.append("locked")
+    problem = None if todo else disagreement(folder, fields.get("Assigned", ""), table)
+    rank = LABELS.index(checked) if checked else len(LABELS)
+    return Row(group, rank, name, who_column, checked or NOTHING, checked,
+               extras + ([problem] if problem else []) + problems)
+
+
+def show_list(color, only_mine):
+    """One line per file, in its group; within a group TODO.md first, then by
+    status in LABELS' order, then by name; files with nothing checked or no
+    status block come last in their group."""
+    table = people()
+    mine, why = me_or_why(table)
+    if only_mine and mine is None:
+        sys.exit(why)
+    files = listed_files()
+    count = collections.Counter(name for name, _, _ in files)
+    rows = [list_row(name, folder, path, table, mine,
+                     folder is not None and (count[name] > 1 or os.path.exists(
+                         in_issues("closed", name + ".md"))))
+            for name, folder, path in files]
+    rows = [row for row in rows if row.group == 1 or not only_mine]
+    name_width = max((len(row.name) for row in rows), default=0)
+    who_width = max((len(row.who) for row in rows), default=0)
+    columns = terminal_width()
+    group = None
+    for row in sorted(rows, key=lambda row: (row.group, row.name != "TODO", row.rank,
+                                             row.name, row.who)):
+        if group is not None and row.group != group:
+            print()
+        group = row.group
+        status = f"{row.status:<{STATUS_WIDTH}}"
+        plain = "  ".join([f"{row.name:<{name_width}}", f"{row.who:<{who_width}}", status]
+                          + row.extras).rstrip()
+        # The status's place in the line (its padding not colored past the line's end).
+        start = name_width + who_width + 4
+        print(fit(plain, (start, start + len(status)), color, row.checked, columns))
+    if mine is None:
+        print(why, file=sys.stderr)
+
+
+# ---------------------------------------------------------------- migrate
+
+def migrated(path, owner):
+    """A 1.x file's lines in the new form, and what changes, in words. `owner`
+    is who the issue goes to, or None for TODO.md, which has the status block
+    and no header. Below the header, the lines are the file's own."""
+    lines = read_lines(path)
+    n, checked, seen = boxes(lines, OLD_LABELS)
+    if seen >= set(OLD_LABELS) - OLD_OPTIONAL:
+        label = LABELS[OLD_LABELS.index(checked)] if checked else None
+        notes = [f"\"{checked}\" becomes \"{label}\"" if checked else "nothing ticked"]
+    else:
+        # A file already in the new form, as after a migration that stopped half way.
+        n, label, seen = boxes(lines, LABELS)
+        notes = []
+        if seen != set(LABELS):
+            sys.exit(f"{path}: no status block at the top: give it one, then migrate again "
+                     f"(nothing was changed)")
+    if owner is None:
+        return block(label) + lines[n:], notes
+    fields, h = read_header(lines, n, HEADER_KEYS + list(OLD_KEYS))
+    new_fields = {"Assigned": owner.name}
+    # A line someone wrote already gives way to --assign, and the plan says so.
+    was = fields.get("Assigned", owner.name)
+    notes.insert(0, (f"Assigned: {owner.name}" if owner.name else "unassigned")
+                 + (f" (was {was or 'no one'})" if was != owner.name else ""))
+    for key, value in fields.items():
+        if key not in OLD_KEYS:
+            new_fields.setdefault(key, value)
+        elif OLD_KEYS[key] is None:
+            notes.append(f"{key}: {value} dropped")
+        else:
+            new_fields[OLD_KEYS[key]] = value
+            notes.append(f"{key} becomes {OLD_KEYS[key]}")
+    return compose(label, new_fields, lines[h:]), notes
+
+
+def rewrite(path, lines):
+    """Write a file whatever its permissions, and leave them as they were: an
+    issue held by an agent is read-only, and stays held through a migration."""
+    mode = os.stat(path).st_mode
+    os.chmod(path, mode | stat.S_IWUSR)
+    write_lines(path, lines)
+    os.chmod(path, mode)
+
+
+def migrate(assigns, dry_run):
+    if not os.path.isdir(ISSUES):
+        sys.exit(f"no issues directory {ISSUES}")
+    table = people()
+    names = old_issues()
+    if not names and not todo_is_old():
+        print(f"{ISSUES} is already in the 2.0.0 layout: nothing to migrate")
+        return
+    defaults = [word for word in assigns if "=" not in word]
+    if len(defaults) != 1:
+        sys.exit("migrate needs one `--assign <person>`: who gets the issues that no "
+                 "`--assign <person>=<issue>,...` names")
+    default = find_person(defaults[0], table, True)
+    owners = {}
+    for word in assigns:
+        person, equals, listed = word.partition("=")
+        for name in listed.split(",") if equals else []:
+            if name not in names:
+                sys.exit(f"--assign {word}: no issue {name} in {in_issues('open')}")
+            if name in owners:
+                sys.exit(f"--assign {word}: {name} is assigned twice")
+            owners[name] = find_person(person, table, True)
+    # Everything is read and checked before anything is changed.
+    plan = []
+    if todo_is_old():
+        plan.append((in_issues("TODO.md"), in_issues("TODO.md")) + migrated(
+            in_issues("TODO.md"), None))
+    for name in names:
+        owner = owners.get(name, default)
+        old, new = in_issues("open", name + ".md"), in_issues("open", owner.folder, name + ".md")
+        if os.path.exists(new):
+            sys.exit(f"{old} can't move to {new}, which exists (nothing was changed)")
+        lines, notes = migrated(old, owner)
+        plan.append((old, new, lines, [f"moves to {relative(new)}"] + notes))
+    for old, new, lines, notes in plan:
+        print(f"{relative(old)}: {'; '.join(notes)}")
+        if not dry_run:
+            if old != new:
+                move(old, new)
+            rewrite(new, lines)
+    print("a dry run: nothing was changed" if dry_run else
+          "migrated; nothing was committed: check it with `issues.py list`, then commit it",
+          file=sys.stderr)
+
+
+# ---------------------------------------------------------------- the command line
+
+def split_options(args, flags=(), valued=()):
+    """A command's arguments, as its positional ones and its options: {flag:
+    True} and {option: [values]}. None for an option the command doesn't have,
+    or one with its value missing."""
+    positional, options = [], {}
+    args = list(args)
+    while args:
+        arg = args.pop(0)
+        if arg in flags:
+            options[arg] = True
+        elif arg in valued and args:
+            options.setdefault(arg, []).append(args.pop(0))
+        elif arg.startswith("--"):
+            return None
+        else:
+            positional.append(arg)
+    return positional, options
+
+
+def command(args):
+    """What a command line asks for, as a function to call; None when it
+    isn't one of the commands."""
+    name, rest = (args[0], args[1:]) if args else (None, [])
+    if name in ("take", "open", "shut", "unblock", "drop", "answer") and len(rest) == 1:
+        return {
+            "take": lambda: take(rest[0]),
+            "open": lambda: set_writable(issue_file(rest[0]), True),
+            "shut": lambda: set_writable(issue_file(rest[0]), False),
+            "unblock": lambda: unblock(rest[0]),
+            "drop": lambda: drop(rest[0]),
+            "answer": lambda: answer(rest[0]),
+        }[name]
+    if name == "release" and len(rest) == 2 and rest[1] in STATUSES:
+        return lambda: release(rest[0], rest[1])
+    if name == "status" and not rest:
+        return show_status
+    if name == "who" and not rest:
+        return who
+    if name == "ask" and len(rest) >= 3:
+        return lambda: ask(rest[0], rest[1], " ".join(rest[2:]))
+    if name == "list":
+        parsed = split_options(rest, flags=("--color", "--mine"))
+        if parsed and not parsed[0]:
+            return lambda: show_list("--color" in parsed[1], "--mine" in parsed[1])
+    if name == "new":
+        parsed = split_options(rest, ("--unassigned",), ("--for", "--parent", "--status"))
+        if parsed and len(parsed[0]) == 1 and all(v is True or len(v) == 1
+                                                  for v in parsed[1].values()) \
+                and not ("--unassigned" in parsed[1] and "--for" in parsed[1]) \
+                and parsed[1].get("--status", ["owner"])[0] in ("owner", "agent"):
+            return lambda: new(parsed[0][0], parsed[1])
+    if name == "assign":
+        parsed = split_options(rest, flags=("--sync",))
+        if parsed and len(parsed[0]) in (1, 2):
+            return lambda: assign(parsed[0][0], (parsed[0] + [None])[1], "--sync" in parsed[1])
+    if name == "migrate":
+        parsed = split_options(rest, flags=("--dry-run",), valued=("--assign",))
+        if parsed and not parsed[0]:
+            return lambda: migrate(parsed[1].get("--assign", []), "--dry-run" in parsed[1])
+    return None
+
+
+def main(args):
+    global ISSUES
+    if args[:1] == ["--dir"] and len(args) >= 2:
+        ISSUES, args = args[1], args[2:]
+    run = command(args)
+    if run is None:
+        sys.exit(__doc__)
+    if args[0] != "migrate":
+        prepare()
+    run()
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

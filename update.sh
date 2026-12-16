@@ -2,7 +2,7 @@
 # A Claude Code SessionStart hook (README.md says how to set it up): update
 # this checkout of the skill, and print one line, which goes into the
 # session's context, with the skill's version and the version the project in
-# the current directory has applied, so that the Worker has nothing to run
+# the current directory has applied, so that the Agent has nothing to run
 # ("Keeping this skill current" in SKILL.md). Prints nothing in a directory
 # without an issues directory, so other projects' sessions see nothing.
 here=$(cd "$(dirname "$0")" && pwd)

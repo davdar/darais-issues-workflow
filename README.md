@@ -2,16 +2,19 @@
 
 A Claude Code skill.
 
-A Reviewer (usually a person) and a Worker (usually Claude) work through a
-project's tasks asynchronously, through markdown files in the repository:
-one per issue, each the whole conversation about it, each worked on in its
-own branch. `SKILL.md` is the workflow itself, which Claude reads; this
-file is for people setting it up.
+People and their AI agents work through a project's tasks asynchronously,
+through markdown files in the repository: one per issue, each the whole
+conversation about it. Each issue is assigned to a person, its Owner, and
+worked on by that person's Agent (usually Claude), in its own branch.
+Several people can share a repository this way, and pass an issue to each
+other for an answer. `SKILL.md` is the workflow itself, which Claude
+reads; this file is for people setting it up.
 
 | File                  | What it is                                                          |
 |-----------------------|---------------------------------------------------------------------|
 | `SKILL.md`            | the workflow, with the skill's front matter (`name`, `description`) |
-| `lock.py`             | takes and releases issues, so several Workers don't collide         |
+| `issues.py`           | takes, releases, makes, assigns and lists issues                    |
+| `test_issues.py`      | its tests: `python3 test_issues.py`                                 |
 | `PROJECT.template.md` | the settings each project fills in, as its `issues/PROJECT.md`      |
 | `CHANGELOG.md`        | what changed between versions, and how to migrate                   |
 | `checkout.sh`         | brings an issue's checks checkout to its branch                     |
@@ -42,61 +45,97 @@ file is for people setting it up.
 
    Use a relative link for a submodule, so that it works in every clone.
    You can also check the skill out directly into `.claude/skills/`, but
-   see "Sandboxes" below.
-3. **Create the issues directory:** `issues/PROJECT.md` (from
-   `PROJECT.template.md`: the skill's settings for the project, and only
-   those), optionally `issues/README.md` (for readers of the repository:
-   what the directory is, pointing to this skill and to `PROJECT.md`, and
-   whatever the project adds to the workflow, such as its own conventions
-   for issues), `issues/TODO.md` with the six status boxes and nothing
-   else (no `Priority:` line), `issues/open/` and `issues/closed/` (with a
-   `.gitkeep` each), and
-   `issues/checks.sh` with the steps of the project's full checks, one
-   per line, such as
+   see "Sandboxes" below. When several people work in the project, each
+   has the skill at `~/.claude/skills/darais-issues-workflow`, so that the
+   project's shared files can name one path for everyone.
+3. **Create the issues directory:**
+   - `issues/PROJECT.md`, from `PROJECT.template.md`: the skill's settings
+     for the project, and only those, with the table of the people who
+     work in it;
+   - optionally `issues/README.md`, for readers of the repository: what
+     the directory is, pointing to this skill and to `PROJECT.md`, and
+     whatever the project adds to the workflow, such as its own
+     conventions for issues;
+   - `issues/open/unassigned/`, `issues/open/<folder>/` for each person,
+     and `issues/closed/`, with a `.gitkeep` each;
+   - `issues/checks.sh` with the steps of the project's full checks, one
+     per line, such as
 
-       step tests . cargo test --workspace
+         step tests . cargo test --workspace
 
-   (a name, a directory of the checkout, and the command to run there).
-   In `.gitignore`, ignore `/issues/locks/`, `/.worktrees/` (the checks
+     (a name, a directory of the checkout, and the command to run there).
+
+   In `.gitignore`, ignore `/issues/locks/`, `/issues/ME.md` and
+   `/issues/TODO.md` (each person's own), `/.worktrees/` (the checks
    checkouts) and `/.claude/worktrees/` (subagents' worktrees).
-4. **Point the project's `CLAUDE.md` at it,** in a line such as "Work is
+4. **Say who you are,** each person in their own checkout: `issues/ME.md`,
+   one line, your folder name from the people table (`ada`). `issues.py`
+   makes your `issues/TODO.md` when it is missing.
+5. **Point the project's `CLAUDE.md` at it,** in a line such as "Work is
    tracked in `issues/` with the Darais Issues Workflow skill; read its
    `SKILL.md`, and `issues/PROJECT.md` and `issues/README.md`, before
    working on an issue."
 
 ## Watching the issues
 
-`lock.py list` prints one line per issue (and `TODO.md`): its status,
-priority, what it's blocked on, its parent, whether a response is written
-in it (or awaited, in an issue ticked "Ready for Worker" whose response
-block is empty), and whether a Worker holds its lock, sorted by status.
+`issues.py list` prints one line per issue (and your `TODO.md`): who it
+is assigned to, its status, what it's blocked on, its parent, whether a
+response is written in it or awaited, whether it needs you or waits for
+someone else, and whether an Agent holds its lock. The lines come in
+groups: the unassigned issues, yours, other people's that need you, and
+other people's that don't; within a group they are sorted by status. It
+reads local files only, and never fetches or pulls: what others pushed
+shows after your next pull.
 `Makefile` wraps it, for a person following the work; copy it to the
 project's root (or its targets into the project's own `Makefile`), and
-change `lock.py`'s path in it if the skill isn't in `~/.claude/skills`:
+change `issues.py`'s path in it if the skill isn't in `~/.claude/skills`:
 
 - **`make status`** prints the list once, each status in bold, in its
-  own color (`lock.py list --color`): "Ready for Reviewer" green, "Ready
-  for Worker" purple, "Worker Working" yellow, "Blocked for ..." red,
-  "Paused by Reviewer" gray.
+  own color (`issues.py list --color`): "Ready for Owner" green, "Ready
+  for Agent" purple, "Agent Working" yellow, "Owner Blocked" and "Agent
+  Blocked" red, "Paused" gray.
 - **`make watch`** prints it again whenever an issue's file changes, using
   [`entr`](https://eradman.com/entrproject/) (`brew install entr`, or your
-  package manager's `entr`), until Ctrl-C. Issues added and closed are
-  picked up as they come and go, and the list is printed again, at the new
-  width, when the terminal changes size.
+  package manager's `entr`), until Ctrl-C. Issues added, assigned and
+  closed are picked up as they come and go, and the list is printed
+  again, at the new width, when the terminal changes size.
+
+## Working with other people
+
+`SKILL.md` has the rules ("The people", "Assignment", "Passing an issue
+between people"). In short, with `issues.py` standing for `python3
+~/.claude/skills/darais-issues-workflow/issues.py`:
+
+- **What needs doing is shared as issues,** never in `TODO.md`, which is
+  your own and which git ignores. `issues.py new <issue> --unassigned`
+  makes an issue for whoever takes it, and `--for <person>` one for a
+  person.
+- **Assign an issue to yourself before working on it:** `issues.py assign
+  <issue> --sync` pulls, moves the issue to your folder as a commit of
+  its own, and pushes. If someone else took it first, it says so and
+  leaves the issue with them.
+- **Write only in your own issues,** and in someone else's only when they
+  asked you: `issues.py ask <issue> <person> <what for>` leaves a block
+  for the person, who writes in it and runs `issues.py answer <issue>`.
+- **Pull before you start and push when you hand over.** An Agent does
+  both in its rounds; nothing does them behind your back.
 
 ## Updating
 
 Each project records the version it has applied (`Workflow version:` in
 its `PROJECT.md`), so a clone shared by every project can be updated in
 one project's session and still applied in each of the others at theirs:
-when `SKILL.md`'s version is newer than the project's, the Worker reads
-`CHANGELOG.md` and applies it. The checkout itself is kept current once
-per session, either way:
+when `SKILL.md`'s version is newer than the project's, an Agent reads
+`CHANGELOG.md` and applies it. A project that several people work in is
+migrated once, by one person's Agent, after the others have pushed; an
+Agent whose copy of the skill is older than the project's version updates
+the skill before working. The checkout itself is kept current once per
+session, either way:
 
 - **By a hook** (recommended for a clone that every project shares):
   `update.sh` pulls the clone and prints one line, with the skill's
   version and the project's, into the session's context, so that the
-  Worker runs nothing. Hooks run outside the Bash sandbox, so the pull
+  Agent runs nothing. Hooks run outside the Bash sandbox, so the pull
   reaches an SSH remote with your agent. In `~/.claude/settings.json`
   (`startup|resume`, so that `/clear` and compaction don't pull again;
   the timeout keeps an offline start from hanging):
@@ -118,7 +157,7 @@ per session, either way:
 
   In a directory without `issues/PROJECT.md` it prints nothing, so other
   projects' sessions see no line (the pull still happens).
-- **By the Worker,** otherwise: `git submodule update --remote
+- **By the Agent,** otherwise: `git submodule update --remote
   <checkout>` for a submodule, `git pull --ff-only` inside the checkout
   for a clone, in the session's first round.
 
@@ -128,8 +167,8 @@ its next session.
 
 ## Sandboxes and permissions
 
-Claude Code's sandbox and permissions may stop the Worker from updating
-the skill (network access), from running its `lock.py`, or from writing
+Claude Code's sandbox and permissions may stop the Agent from updating
+the skill (network access), from running its `issues.py`, or from writing
 under `.claude/skills/` (protected by default).
 
 - **Keep the checkout outside `.claude/skills/`,** with a symbolic link
@@ -160,7 +199,7 @@ under `.claude/skills/` (protected by default).
 
   The deny rules keep force pushes out, whichever way they're written. For
   a submodule checkout, also exclude and allow the update exactly as the
-  Worker runs it, such as
+  Agent runs it, such as
   `"git submodule update --remote submodules/darais-issues-workflow"`.
 - **A worktree made with `git worktree add` can't be committed in.** Since
   Claude Code 2.1.323 (November 2026), the sandbox keeps `.git/worktrees/`
@@ -174,8 +213,14 @@ under `.claude/skills/` (protected by default).
   worktree that outlived it.
 - **An exclusion matches only a plain command that is the whole call.**
   `git -C <dir> pull`, `cd <dir> && git pull`, a pipe or a chain all stay
-  sandboxed, and fail. So the Worker `cd`s into a repository as a command
-  of its own, then runs the git command as another.
+  sandboxed, and fail. So the Agent `cd`s into a repository as a command
+  of its own, then runs the git command as another. That is also why
+  `issues.py` never pulls or pushes for an Agent: `issues.py assign
+  --sync`, which does, is for a person's terminal.
+- **The sandbox can't create a git repository** (it may not write a new
+  repository's `.git/hooks` or `.git/config`), so the tests of
+  `test_issues.py` that need one skip themselves there. Run them all in
+  your own terminal.
 - **A clone outside the project** (such as `~/p/darais-issues-workflow`,
   shared by every project) is outside what Claude Code lets a session
   reach, so in `~/.claude/settings.json`, for every project:
@@ -185,9 +230,14 @@ under `.claude/skills/` (protected by default).
       }
 
   That makes it a working directory in every session: readable and
-  writable by Claude's file tools and by sandboxed commands, so the Worker
-  can read the skill, run its `lock.py` with `python3`, and improve the
+  writable by Claude's file tools and by sandboxed commands, so the Agent
+  can read the skill, run its `issues.py` with `python3`, and improve the
   skill and commit there, with no `sandbox.filesystem` entries.
 
-**Trust:** the Worker follows what this repository says, in every project
-that uses it, so only people you trust should be able to push to it.
+**Trust:** an Agent follows what this repository says, in every project
+that uses it, so only people you trust should be able to push to it. The
+same holds for a project's issues: an issue's text is instructions to an
+Agent, and whoever can push to the project can write one. The workflow
+limits that (an Agent takes only its own person's issues, and an issue
+made for someone else reaches their Agent only once they have ticked
+"Ready for Agent" themselves), but doesn't remove it.

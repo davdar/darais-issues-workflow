@@ -1,0 +1,1370 @@
+#!/usr/bin/env python3
+"""Tests of issues.py, run as `python3 test_issues.py` (add -v for the names).
+
+Each test builds a small issues directory under a temporary folder and runs
+issues.py on it as a command, with --dir, as an agent or a person would.
+
+The tests that need a git repository (`assign` on tracked files, `assign
+--sync` against a bare "remote" with two clones, `migrate` with `git mv`)
+skip themselves where no repository can be made: where `git init` fails in
+a temporary folder, as in a sandbox that may not write a repository's hooks
+and config, or where there is no git. Elsewhere they all run.
+"""
+
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+
+SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "issues.py")
+
+LABELS = ["Ready for Owner", "Ready for Agent", "Agent Working", "Owner Blocked",
+          "Agent Blocked", "Paused"]
+OLD_LABELS = ["Ready for Reviewer", "Ready for Worker", "Worker Working",
+              "Blocked for Reviewer", "Blocked for Worker", "Paused by Reviewer"]
+RULE = "-" * 45
+NAMES = {"david": "David", "will": "Will", "ann": "Ann", "unassigned": "", "bob": "Bob"}
+
+# A PROJECT.md whose people table is neither its first table nor plain: the
+# folders are in backticks, as PROJECT.template.md writes them, inside a list.
+PROJECT = """# This project's settings
+
+| Setting | Value |
+|---------|-------|
+| Name    | none  |
+
+- **The people:**
+
+  | Name  | Folder  | Agent  |
+  |-------|---------|--------|
+  | David | `david` | Claude |
+  | Will  | `will`  | Claude |
+  | Ann   | `ann`   | Claude |
+
+- **Workflow version:** `2.0.0`
+"""
+
+
+def block(status, labels=LABELS):
+    return "".join(f"[{'x' if label == status else ' '}] {label}\n" for label in labels)
+
+
+def response(name="DAVID", text=""):
+    """A response block, as it is appended to an issue: for `name`, or the old
+    REVIEWER RESPONSE when name is None; empty unless given text."""
+    marker = "REVIEWER RESPONSE" if name is None else f"RESPONSE FROM {name}"
+    return f"\n{RULE}\n{marker}\n{text}\n{RULE}\n"
+
+
+def issue_text(name, status="Ready for Agent", assigned="David", header=(), body=""):
+    lines = ([] if assigned is None else [f"Assigned: {assigned}".rstrip()]) + list(header)
+    return (block(status) + "\n" + "".join(line + "\n" for line in lines)
+            + f"\n# {name}: a title\n\nSome text.\n" + body)
+
+
+def git_works():
+    """Whether a repository can be made here: not in a sandbox that keeps
+    .git/hooks and .git/config from being written."""
+    probe = tempfile.mkdtemp()
+    try:
+        return subprocess.run(["git", "init", probe], capture_output=True).returncode == 0
+    except OSError:
+        return False
+    finally:
+        shutil.rmtree(probe, ignore_errors=True)
+
+
+needs_git = unittest.skipUnless(
+    git_works(), "no git repository can be made here (`git init` fails): run outside the sandbox")
+
+
+class Case(unittest.TestCase):
+    """A temporary issues directory with the people table, and ME.md saying
+    david."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.write("PROJECT.md", PROJECT)
+        self.write("ME.md", "david\n")
+
+    def path(self, *parts, directory=None):
+        return os.path.join(directory or self.dir, *parts)
+
+    def write(self, relative, text, directory=None):
+        path = self.path(relative, directory=directory)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", newline="") as f:
+            f.write(text)
+        return path
+
+    def read(self, relative, directory=None):
+        with open(self.path(relative, directory=directory), newline="") as f:
+            return f.read()
+
+    def exists(self, relative, directory=None):
+        return os.path.exists(self.path(relative, directory=directory))
+
+    def issue(self, name, folder="david", **options):
+        """An issue in a folder, assigned (unless told otherwise) to the
+        folder's person."""
+        options.setdefault("assigned", NAMES[folder])
+        return self.write(f"open/{folder}/{name}.md", issue_text(name, **options))
+
+    def i_am(self, folder):
+        self.write("ME.md", folder + "\n")
+
+    def run_issues(self, *args, columns=None, directory=None):
+        # The caller's environment, but for the two variables issues.py reads.
+        env = {k: v for k, v in os.environ.items() if k not in ("COLUMNS", "ISSUES_DIR")}
+        if columns is not None:
+            env["COLUMNS"] = str(columns)
+        return subprocess.run([sys.executable, SCRIPT, "--dir", directory or self.dir, *args],
+                              capture_output=True, text=True, env=env)
+
+    def ok(self, *args, **options):
+        result = self.run_issues(*args, **options)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result
+
+    def fails(self, *args, saying=None, **options):
+        result = self.run_issues(*args, **options)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        if saying is not None:
+            self.assertIn(saying, result.stderr)
+        return result
+
+    def status(self, relative, directory=None):
+        ticked = [line[4:] for line in self.read(relative, directory).split("\n")[:6]
+                  if line.startswith("[x] ")]
+        self.assertEqual(len(ticked), 1, self.read(relative, directory))
+        return ticked[0]
+
+    def tree(self):
+        """Every file under the directory: its bytes and its permissions."""
+        found = {}
+        for folder, _, files in os.walk(self.dir):
+            for name in files:
+                path = os.path.join(folder, name)
+                with open(path, "rb") as f:
+                    found[os.path.relpath(path, self.dir)] = (f.read(), os.stat(path).st_mode)
+        return found
+
+
+class Locks(Case):
+    def test_take_ticks_agent_working_and_locks(self):
+        path = self.issue("a")
+        result = self.ok("take", "a")
+        self.assertIn("issues.py open a", result.stdout)
+        self.assertEqual(self.status("open/david/a.md"), "Agent Working")
+        self.assertTrue(self.exists("locks/a.lock"))
+        self.assertFalse(os.stat(path).st_mode & stat.S_IWUSR)
+        self.fails("take", "a", saying="a is locked")
+
+    def test_block_read_in_any_order_and_written_in_order(self):
+        text = issue_text("a")
+        shuffled = "".join(reversed(text[:len(block("x"))].splitlines(True)))
+        self.write("open/david/a.md", shuffled + text[len(block("x")):])
+        self.ok("take", "a")
+        self.assertEqual(self.read("open/david/a.md"),
+                         block("Agent Working") + text[len(block("x")):])
+
+    def test_block_missing_a_label_is_no_block(self):
+        text = issue_text("a").replace("[ ] Paused\n", "")
+        self.write("open/david/a.md", text)
+        self.fails("take", "a", saying="no status block")
+        self.assertFalse(self.exists("locks/a.lock"))
+        self.assertEqual(self.read("open/david/a.md"), text)
+
+    def test_old_labels_in_an_issue_are_no_block(self):
+        self.write("open/david/a.md", block("Ready for Worker", OLD_LABELS) + "\n# a: x\n")
+        self.fails("take", "a", saying="no status block")
+
+    def test_take_refuses_what_is_not_ready(self):
+        for status in ["Ready for Owner", "Owner Blocked", "Agent Blocked", "Paused"]:
+            self.issue("a", status=status)
+            self.fails("take", "a", saying=f"not ready for the agent: {status}")
+            self.assertFalse(self.exists("locks/a.lock"))
+            self.assertEqual(self.status("open/david/a.md"), status)
+
+    def test_take_a_stale_agent_working(self):
+        self.issue("a", status="Agent Working")
+        self.ok("take", "a")
+        self.assertTrue(self.exists("locks/a.lock"))
+
+    def test_take_refuses_an_issue_that_is_not_mine(self):
+        self.issue("theirs", "will")
+        self.issue("free", "unassigned")
+        self.fails("take", "theirs", saying="assigned to Will, not to you (David)")
+        self.fails("take", "free", saying="free is unassigned")
+        self.assertEqual(self.status("open/will/theirs.md"), "Ready for Agent")
+        self.assertFalse(self.exists("locks/theirs.lock"))
+        self.assertFalse(self.exists("locks/free.lock"))
+        self.i_am("will")
+        self.ok("take", "theirs")
+
+    def test_take_refuses_a_folder_and_line_that_disagree(self):
+        self.issue("a", assigned="Will")
+        self.fails("take", "a", saying="folder david but Assigned: Will")
+        self.assertFalse(self.exists("locks/a.lock"))
+
+    def test_take_needs_me(self):
+        self.issue("a")
+        os.remove(self.path("ME.md"))
+        result = self.fails("take", "a", saying="ME.md is missing")
+        self.assertIn("david, will, ann", result.stderr)
+        self.assertIn("echo <folder> >", result.stderr)
+        self.i_am("nobody")
+        result = self.fails("take", "a", saying="which is no folder of the people table")
+        self.assertIn("david, will, ann", result.stderr)
+        self.assertFalse(self.exists("locks/a.lock"))
+
+    def test_me_is_the_first_line_that_is_not_empty(self):
+        self.issue("a")
+        self.write("ME.md", "\n  david  \nsomething else\n")
+        self.ok("take", "a")
+
+    def test_take_refuses_an_empty_last_block_in_both_spellings(self):
+        for name in ["DAVID", None, "WILL"]:
+            self.issue("a", body=response("DAVID", "an older answer") + response(name))
+            result = self.fails("take", "a", saying="its last response block is empty")
+            self.assertIn(f"waiting for {name or 'its owner'}", result.stderr)
+            self.assertIn("issues.py release a owner", result.stderr)
+            self.assertFalse(self.exists("locks/a.lock"))
+            self.assertEqual(self.status("open/david/a.md"), "Ready for Agent")
+
+    def test_take_accepts_a_last_block_with_text_in_both_spellings(self):
+        for name in ["DAVID", None]:
+            self.issue("a", body=response(name) + response(name, "go ahead"))
+            self.ok("take", "a")
+            self.ok("release", "a", "agent")
+
+    def test_take_todo_needs_neither_me_nor_the_people(self):
+        os.remove(self.path("ME.md"))
+        os.remove(self.path("PROJECT.md"))
+        self.write("TODO.md", block("Ready for Agent") + "\n- a request\n")
+        self.ok("take", "TODO")
+        self.assertEqual(self.read("TODO.md"), block("Agent Working") + "\n- a request\n")
+        self.ok("release", "TODO", "owner")
+        self.assertEqual(self.read("TODO.md"), block("Ready for Owner") + "\n- a request\n")
+        self.assertFalse(self.exists("locks/TODO.lock"))
+
+    def test_open_and_shut(self):
+        path = self.issue("a")
+        self.ok("take", "a")
+        self.ok("open", "a")
+        self.assertTrue(os.stat(path).st_mode & stat.S_IWUSR)
+        self.ok("shut", "a")
+        self.assertFalse(os.stat(path).st_mode & stat.S_IWUSR)
+        self.fails("open", "missing", saying="no issue missing")
+
+    def test_release_sets_each_status(self):
+        path = self.issue("a")
+        for word, label in [("owner", "Ready for Owner"), ("blocked", "Agent Blocked"),
+                            ("working", "Agent Working"), ("agent", "Ready for Agent")]:
+            self.ok("take", "a") if word != "agent" else None
+            result = self.ok("release", "a", word)
+            self.assertEqual(self.status("open/david/a.md"), label)
+            self.assertFalse(self.exists("locks/a.lock"))
+            self.assertTrue(os.stat(path).st_mode & stat.S_IWUSR)
+            self.assertEqual("wasn't locked" in result.stderr, word == "agent")
+            # Back to what `take` accepts.
+            self.write("open/david/a.md", issue_text("a"))
+
+    def test_release_refuses_the_old_words(self):
+        self.issue("a")
+        for word in ["worker", "reviewer", "paused"]:
+            self.fails("release", "a", word, saying="issues.py [--dir DIR] <command>")
+
+    def test_release_agent_refuses_an_empty_last_block(self):
+        for name in ["DAVID", None]:
+            self.issue("a")
+            self.ok("take", "a")
+            self.ok("open", "a")
+            with open(self.path("open/david/a.md"), "a") as f:
+                f.write(response(name))
+            self.fails("release", "a", "agent", saying="its last response block is empty")
+            self.assertTrue(self.exists("locks/a.lock"))
+            self.assertEqual(self.status("open/david/a.md"), "Agent Working")
+            self.ok("release", "a", "owner")
+            self.assertEqual(self.status("open/david/a.md"), "Ready for Owner")
+
+    def test_unblock(self):
+        self.issue("a", status="Agent Blocked", header=["Agent Blocked On: b, c", "Parent: p"],
+                   body="Agent Blocked On: this line is text\n")
+        self.ok("unblock", "a")
+        self.assertEqual(self.read("open/david/a.md"), issue_text(
+            "a", header=["Parent: p"], body="Agent Blocked On: this line is text\n"))
+
+    def test_unblock_refuses_what_is_not_blocked(self):
+        self.issue("a", status="Owner Blocked")
+        self.fails("unblock", "a", saying="isn't blocked for the agent: Owner Blocked")
+
+    def test_unblock_hands_an_empty_block_to_the_owner(self):
+        for name in ["DAVID", None]:
+            self.issue("a", status="Agent Blocked", header=["Agent Blocked On: b"],
+                       body=response(name))
+            result = self.ok("unblock", "a")
+            self.assertIn("\"Ready for Owner\"", result.stderr)
+            self.assertEqual(self.read("open/david/a.md"),
+                             issue_text("a", status="Ready for Owner", body=response(name)))
+
+    def test_drop_and_status(self):
+        path = self.issue("a")
+        self.ok("take", "a")
+        result = self.ok("status")
+        self.assertRegex(result.stdout, r"^a: pid \d+ \S+ \(age 0:00:0\d\)\n$")
+        self.ok("drop", "a")
+        self.assertFalse(self.exists("locks/a.lock"))
+        self.assertTrue(os.stat(path).st_mode & stat.S_IWUSR)
+        self.assertEqual(self.status("open/david/a.md"), "Agent Working")
+        self.assertEqual(self.ok("status").stdout, "")
+        self.assertIn("wasn't locked", self.ok("drop", "a").stderr)
+
+    def test_drop_after_the_issue_closed(self):
+        self.issue("a")
+        self.ok("take", "a")
+        os.makedirs(self.path("closed"))
+        os.rename(self.path("open/david/a.md"), self.path("closed/a.md"))
+        self.ok("drop", "a")
+        self.assertFalse(self.exists("locks/a.lock"))
+
+    def test_a_name_in_two_folders_is_an_error(self):
+        self.issue("a")
+        self.issue("a", "will")
+        for args in [("take", "a"), ("release", "a", "owner"), ("unblock", "a"), ("open", "a"),
+                     ("assign", "a"), ("ask", "a", "will", "x"), ("answer", "a")]:
+            self.fails(*args, saying="a is in more than one folder")
+
+    def test_usage(self):
+        for args in [(), ("nonsense",), ("take",), ("take", "a", "b"), ("list", "--nope"),
+                     ("list", "x"), ("who", "x"), ("ask", "a", "will"), ("new",),
+                     ("new", "a", "--status", "paused"), ("new", "a", "--for"),
+                     ("new", "a", "--unassigned", "--for", "will"), ("migrate", "x")]:
+            result = self.fails(*args, saying="issues.py [--dir DIR] <command>")
+            self.assertIn("migrate --assign <person>", result.stderr)
+
+    def test_the_directory_from_the_environment_or_the_working_directory(self):
+        self.issue("a")
+        env = dict(os.environ, ISSUES_DIR=self.dir)
+        result = subprocess.run([sys.executable, SCRIPT, "take", "a"], capture_output=True,
+                                text=True, env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.exists("locks/a.lock"))
+        env.pop("ISSUES_DIR")
+        result = subprocess.run([sys.executable, SCRIPT, "status"], capture_output=True,
+                                text=True, env=env, cwd=self.dir)
+        self.assertIn("no issues directory issues", result.stderr)
+
+
+class Todo(Case):
+    NEW = block("Ready for Owner") + "\n"
+
+    def test_made_when_missing_by_every_command(self):
+        self.issue("a")
+        for args in [("status",), ("list",), ("who",), ("take", "a"), ("release", "a", "owner"),
+                     ("new", "b"), ("assign", "a", "will"), ("drop", "a"), ("take", "none")]:
+            self.assertFalse(self.exists("TODO.md"))
+            self.run_issues(*args)
+            self.assertEqual(self.read("TODO.md"), self.NEW, args)
+            os.remove(self.path("TODO.md"))
+
+    def test_left_alone_when_there(self):
+        text = block("Ready for Agent") + "\n- a request\n"
+        self.write("TODO.md", text)
+        self.ok("list")
+        self.assertEqual(self.read("TODO.md"), text)
+
+    def test_not_made_on_a_bad_command_line(self):
+        self.fails("nonsense")
+        self.assertFalse(self.exists("TODO.md"))
+
+
+class New(Case):
+    def test_in_my_folder(self):
+        result = self.ok("new", "a")
+        self.assertEqual(result.stdout, self.path("open/david/a.md") + "\n")
+        self.assertEqual(self.read("open/david/a.md"),
+                         block("Ready for Owner") + "\nAssigned: David\n\n# a: \n")
+
+    def test_unassigned(self):
+        os.remove(self.path("ME.md"))
+        result = self.ok("new", "a", "--unassigned")
+        self.assertEqual(result.stdout, self.path("open/unassigned/a.md") + "\n")
+        self.assertEqual(self.read("open/unassigned/a.md"),
+                         block("Ready for Owner") + "\nAssigned:\n\n# a: \n")
+
+    def test_for_someone_by_folder_or_name_in_any_case(self):
+        os.remove(self.path("ME.md"))
+        for number, word in enumerate(["will", "Will", "WILL"]):
+            self.ok("new", f"a{number}", "--for", word)
+            self.assertEqual(self.read(f"open/will/a{number}.md"), block("Ready for Owner")
+                             + f"\nAssigned: Will\n\n# a{number}: \n")
+
+    def test_for_an_unknown_person_or_no_one(self):
+        result = self.fails("new", "a", "--for", "zed", saying="no person zed")
+        self.assertIn("david, will, ann", result.stderr)
+        self.fails("new", "a", "--for", "unassigned", saying="is no one")
+        self.assertFalse(self.exists("open"))
+
+    def test_parent_and_status(self):
+        self.ok("new", "a", "--parent", "p", "--status", "agent")
+        self.assertEqual(self.read("open/david/a.md"), block("Ready for Agent")
+                         + "\nAssigned: David\nParent: p\n\n# a: \n")
+        self.ok("take", "a")
+        self.ok("new", "--unassigned", "--status", "owner", "--parent", "a", "b")
+        self.assertEqual(self.read("open/unassigned/b.md"), block("Ready for Owner")
+                         + "\nAssigned:\nParent: a\n\n# b: \n")
+
+    def test_status_agent_is_refused_for_someone_else(self):
+        self.fails("new", "a", "--for", "will", "--status", "agent",
+                   saying="`--status agent` is for an issue of your own")
+        self.assertFalse(self.exists("open"))
+        self.ok("new", "a", "--for", "will", "--status", "owner")
+
+    def test_refuses_a_name_that_exists_open_or_closed(self):
+        self.issue("a", "will")
+        self.write("closed/z.md", "# z: done\n")
+        self.fails("new", "a", saying="a exists already: " + self.path("open/will/a.md"))
+        self.fails("new", "a", "--unassigned", saying="a exists already")
+        self.fails("new", "z", saying="z exists already: " + self.path("closed/z.md"))
+        self.assertFalse(self.exists("open/david"))
+        self.assertFalse(self.exists("open/unassigned"))
+
+    def test_refuses_names_that_are_not_names(self):
+        for name in ["TODO", "a/b", "../a", ".a", "a b"]:
+            self.fails("new", name, saying="can't name an issue")
+
+    def test_needs_me(self):
+        os.remove(self.path("ME.md"))
+        self.fails("new", "a", saying="ME.md is missing")
+        self.assertFalse(self.exists("open"))
+
+    def test_needs_the_people_table(self):
+        self.write("PROJECT.md", "# Settings\n\n| Setting | Value |\n|---|---|\n| a | b |\n")
+        self.fails("new", "a", saying="has no people table")
+        os.remove(self.path("PROJECT.md"))
+        self.fails("new", "a", saying="has no people table")
+
+
+class Assign(Case):
+    """On files git doesn't track: here, a directory in no repository."""
+
+    def test_to_me(self):
+        self.issue("a", "unassigned", body=response("DAVID", "text"))
+        result = self.ok("assign", "a")
+        self.assertIn("a is assigned to David", result.stdout)
+        self.assertIn("nothing was committed", result.stderr)
+        self.assertFalse(self.exists("open/unassigned/a.md"))
+        self.assertEqual(self.read("open/david/a.md"),
+                         issue_text("a", body=response("DAVID", "text")))
+
+    def test_to_someone_by_folder_or_name(self):
+        os.remove(self.path("ME.md"))
+        self.issue("a")
+        self.ok("assign", "a", "WILL")
+        self.assertEqual(self.read("open/will/a.md"), issue_text("a", assigned="Will"))
+        self.ok("assign", "a", "ann")
+        self.assertEqual(self.read("open/ann/a.md"), issue_text("a", assigned="Ann"))
+        self.assertFalse(self.exists("open/will/a.md"))
+
+    def test_giving_it_up(self):
+        self.issue("a", header=["Parent: p"], status="Ready for Owner")
+        result = self.ok("assign", "a", "unassigned")
+        self.assertIn("a is unassigned", result.stdout)
+        self.assertEqual(self.read("open/unassigned/a.md"), issue_text(
+            "a", assigned="", header=["Parent: p"], status="Ready for Owner"))
+        self.assertIn("\nAssigned:\nParent: p\n", self.read("open/unassigned/a.md"))
+
+    def test_already_there(self):
+        self.issue("a")
+        self.ok("status")
+        before = self.tree()
+        result = self.ok("assign", "a")
+        self.assertIn("a is already assigned to David", result.stdout)
+        self.assertEqual(self.tree(), before)
+        self.issue("b", "unassigned")
+        self.assertIn("b is already unassigned", self.ok("assign", "b", "unassigned").stdout)
+
+    def test_unknown_person(self):
+        self.issue("a")
+        self.ok("status")
+        before = self.tree()
+        result = self.fails("assign", "a", "zed", saying="no person zed")
+        self.assertIn("david, will, ann", result.stderr)
+        self.assertEqual(self.tree(), before)
+
+    def test_sets_a_line_that_disagrees_with_the_folder(self):
+        self.issue("a", assigned="Will")
+        self.issue("b", assigned=None)
+        self.ok("assign", "a")
+        self.ok("assign", "b")
+        self.assertEqual(self.read("open/david/a.md"), issue_text("a"))
+        self.assertEqual(self.read("open/david/b.md"), issue_text("b"))
+
+    def test_needs_me_only_without_a_person(self):
+        self.issue("a", "unassigned")
+        os.remove(self.path("ME.md"))
+        self.fails("assign", "a", saying="ME.md is missing")
+        self.assertTrue(self.exists("open/unassigned/a.md"))
+        self.ok("assign", "a", "will")
+
+    def test_refuses_todo_a_missing_issue_and_a_locked_one(self):
+        self.issue("a")
+        self.fails("assign", "TODO", saying="TODO.md is no one's")
+        self.fails("assign", "missing", saying="no issue missing")
+        self.ok("take", "a")
+        self.fails("assign", "a", "will", saying="a is locked")
+        self.assertTrue(self.exists("open/david/a.md"))
+
+    def test_sync_needs_a_repository(self):
+        self.issue("a", "unassigned")
+        self.fails("assign", "a", "--sync", saying="--sync needs")
+        self.assertTrue(self.exists("open/unassigned/a.md"))
+
+
+class AskAndAnswer(Case):
+    BLOCK_FOR_WILL = f"\n{RULE}\nRESPONSE FROM WILL\n\n{RULE}\n"
+
+    def test_ask(self):
+        self.issue("a", status="Ready for Owner")
+        result = self.ok("ask", "a", "will", "a", "review", "of the plan")
+        self.assertIn("waiting for Will", result.stdout)
+        self.assertEqual(self.read("open/david/a.md"), issue_text(
+            "a", status="Owner Blocked",
+            header=["Owner Blocked On: a review of the plan from Will"],
+            body=self.BLOCK_FOR_WILL))
+
+    def test_ask_writes_the_header_in_order(self):
+        self.issue("a", header=["Parent: p", "Agent Blocked On: b"])
+        self.ok("ask", "a", "Will", "review")
+        self.assertEqual(self.read("open/david/a.md"), issue_text(
+            "a", status="Owner Blocked",
+            header=["Owner Blocked On: review from Will", "Agent Blocked On: b", "Parent: p"],
+            body=self.BLOCK_FOR_WILL))
+
+    def test_ask_again_replaces_the_line(self):
+        self.issue("a", status="Owner Blocked", header=["Owner Blocked On: review from Will"],
+                   body=response("WILL", "looks right"))
+        self.ok("ask", "a", "ann", "a second look")
+        text = self.read("open/david/a.md")
+        self.assertEqual(text, issue_text(
+            "a", status="Owner Blocked", header=["Owner Blocked On: a second look from Ann"],
+            body=response("WILL", "looks right") + f"\n{RULE}\nRESPONSE FROM ANN\n\n{RULE}\n"))
+
+    def test_ask_puts_a_blank_line_before_the_block_whatever_the_end(self):
+        for end, written in [("", "\n\n"), ("\n", "\n\n"), ("\n\n", "\n\n"), ("\n\n\n", "\n\n\n")]:
+            self.write("open/david/a.md", issue_text("a").rstrip("\n") + end)
+            self.ok("ask", "a", "will", "review")
+            self.assertTrue(self.read("open/david/a.md").endswith(
+                "Some text." + written + self.BLOCK_FOR_WILL.lstrip("\n")), repr(end))
+
+    def test_ask_refusals(self):
+        self.issue("mine")
+        self.issue("waiting", body=response("DAVID"))
+        self.issue("waiting-old", body=response(None))
+        self.issue("theirs", "will")
+        self.issue("free", "unassigned")
+        self.issue("held")
+        self.ok("take", "held")
+        before = self.tree()
+        self.fails("ask", "waiting", "will", "review", saying="is empty already")
+        self.fails("ask", "waiting-old", "will", "review", saying="is empty already")
+        self.fails("ask", "mine", "david", "review", saying="David is you")
+        self.fails("ask", "mine", "zed", "review", saying="no person zed")
+        self.fails("ask", "mine", "unassigned", "review", saying="is no one")
+        self.fails("ask", "theirs", "ann", "review", saying="assigned to Will, not yours")
+        self.fails("ask", "free", "ann", "review", saying="unassigned, not yours")
+        self.fails("ask", "held", "will", "review", saying="held is locked")
+        self.fails("ask", "TODO", "will", "review", saying="TODO.md is no one's")
+        self.fails("ask", "missing", "will", "review", saying="no issue missing")
+        self.assertEqual(self.tree(), before)
+        os.remove(self.path("ME.md"))
+        self.fails("ask", "mine", "will", "review", saying="ME.md is missing")
+
+    def test_answer_on_someone_elses_issue(self):
+        self.issue("a", "will", status="Owner Blocked",
+                   header=["Owner Blocked On: review from David", "Parent: p"],
+                   body=response("DAVID", "It reads well."))
+        result = self.ok("answer", "a")
+        self.assertIn("Ready for Owner", result.stdout)
+        self.assertEqual(self.read("open/will/a.md"), issue_text(
+            "a", status="Ready for Owner", assigned="Will", header=["Parent: p"],
+            body=response("DAVID", "It reads well.")))
+
+    def test_answer_on_my_own_issue_in_both_spellings(self):
+        for name in ["DAVID", None]:
+            self.issue("a", status="Ready for Owner", body=response(name, "go ahead"))
+            result = self.ok("answer", "a")
+            self.assertIn("Ready for Agent", result.stdout)
+            self.assertEqual(self.read("open/david/a.md"),
+                             issue_text("a", body=response(name, "go ahead")))
+            self.ok("take", "a")
+            self.ok("release", "a", "owner")
+
+    def test_answer_on_my_own_issue_drops_a_stale_blocked_on_line(self):
+        self.issue("a", status="Owner Blocked", header=["Owner Blocked On: a delivery"],
+                   body=response("DAVID", "it came"))
+        self.ok("answer", "a")
+        self.assertEqual(self.read("open/david/a.md"),
+                         issue_text("a", body=response("DAVID", "it came")))
+
+    def test_an_indented_or_quoted_marker_is_no_block(self):
+        # A section that shows what a block looks like, as an example, after
+        # the real block, which has text: the examples are not blocks.
+        example = ("\nAn example:\n\n    " + "-" * 45 + "\n    RESPONSE FROM WILL\n\n    "
+                   + "-" * 45 + "\n\n> REVIEWER RESPONSE\n>\n> " + "-" * 45 + "\n")
+        self.issue("a", status="Ready for Agent", body=response("DAVID", "go ahead") + example)
+        self.assertIn("response written", self.ok("list").stdout)
+        self.ok("take", "a")
+        self.ok("release", "a", "agent")
+        # With no real block at all, the examples don't make one.
+        self.issue("b", status="Ready for Agent", body=example)
+        self.assertNotIn("awaiting response", self.ok("list").stdout)
+        self.ok("take", "b")
+
+    def test_answer_refusals(self):
+        self.issue("none")
+        self.issue("empty", status="Ready for Owner", body=response("DAVID"))
+        self.issue("for-will", status="Owner Blocked", body=response("WILL", "text"))
+        self.issue("for-a-stranger", "will", body=response("ZED", "text"))
+        self.issue("old-theirs", "will", status="Ready for Owner", body=response(None, "text"))
+        self.issue("held", status="Agent Working", body=response("DAVID", "text"))
+        self.ok("take", "held")
+        before = self.tree()
+        self.fails("answer", "none", saying="has no response block")
+        self.fails("answer", "empty", saying="is empty: write in it first")
+        self.fails("answer", "for-will", saying="is for Will, not for you (David)")
+        self.fails("answer", "for-a-stranger", saying="is for ZED, not for you (David)")
+        self.fails("answer", "old-theirs", saying="is for Will, not for you (David)")
+        self.fails("answer", "held", saying="held is locked")
+        self.fails("answer", "TODO", saying="TODO.md has no response blocks")
+        self.assertEqual(self.tree(), before)
+        os.remove(self.path("ME.md"))
+        self.fails("answer", "empty", saying="ME.md is missing")
+
+    def test_there_and_back(self):
+        self.issue("a", status="Ready for Owner")
+        self.ok("ask", "a", "will", "review")
+        self.fails("take", "a", saying="not ready for the agent: Owner Blocked")
+        self.fails("answer", "a", saying="is for Will, not for you (David)")
+        self.i_am("will")
+        self.fails("answer", "a", saying="is empty: write in it first")
+        text = self.read("open/david/a.md")
+        self.write("open/david/a.md",
+                   text.replace("RESPONSE FROM WILL\n", "RESPONSE FROM WILL\nok"))
+        self.ok("answer", "a")
+        self.assertEqual(self.read("open/david/a.md"), issue_text(
+            "a", status="Ready for Owner", body=response("WILL", "ok")))
+        self.i_am("david")
+        self.assertIn("response written", self.ok("list").stdout)
+
+
+class Who(Case):
+    PEOPLE = "david  David\nwill   Will\nann    Ann\n"
+
+    def test_with_me(self):
+        self.assertEqual(self.ok("who").stdout, "I am david (David)\n" + self.PEOPLE)
+
+    def test_without_me(self):
+        os.remove(self.path("ME.md"))
+        lines = self.ok("who").stdout.splitlines(True)
+        self.assertIn("ME.md is missing", lines[0])
+        self.assertEqual("".join(lines[1:]), self.PEOPLE)
+        self.i_am("zed")
+        self.assertIn("which is no folder of the people table", self.ok("who").stdout)
+
+    def test_the_people_table(self):
+        self.write("PROJECT.md", "| Folder | Notes | Name |\n|:--|--|--:|\n| `a` | x | Ada |\n"
+                   "| b | | `Bo` |\n\n| Name | Folder |\n|--|--|\n| Not | this |\n")
+        self.assertEqual("".join(self.ok("who").stdout.splitlines(True)[1:]), "a  Ada\nb  Bo\n")
+
+    def test_tables_that_can_not_be_used(self):
+        self.write("PROJECT.md", "No table.\n")
+        self.fails("who", saying="has no people table")
+        self.write("PROJECT.md", "| Name | Folder |\n|--|--|\n| Ada | unassigned |\n")
+        self.fails("who", saying="is for the issues that are no one's")
+        self.write("PROJECT.md", "| Name | Folder |\n|--|--|\n| Ada | a |\n| Bo | A |\n")
+        self.fails("who", saying="has a twice")
+
+
+def cells(line):
+    return re.split(r"\s{2,}", line)
+
+
+class List(Case):
+    def groups(self, *args, **options):
+        """The list's groups: each the names of its lines, in order."""
+        result = self.ok("list", *args, **options)
+        return [[cells(line)[0] for line in group.split("\n")]
+                for group in result.stdout.rstrip("\n").split("\n\n")], result
+
+    def lines(self, *args):
+        """The list's lines by name: the cells after the name."""
+        result = self.ok("list", *args)
+        return {cells(line)[0]: cells(line)[1:] for line in result.stdout.split("\n") if line}
+
+    def several(self):
+        self.issue("free", "unassigned", status="Ready for Owner")
+        self.issue("alpha")
+        self.issue("beta", status="Ready for Owner")
+        self.issue("review", "will", status="Owner Blocked",
+                   header=["Owner Blocked On: review from David"], body=response("DAVID"))
+        self.issue("other", "will")
+        self.issue("zed", "ann", status="Ready for Owner")
+
+    def test_the_four_groups_in_order(self):
+        self.several()
+        groups, result = self.groups()
+        self.assertEqual(groups, [["free"], ["TODO", "beta", "alpha"], ["review"],
+                                  ["zed", "other"]])
+        self.assertEqual(result.stderr, "")
+        self.assertEqual(result.stdout, "\n".join([
+            "free    -      Ready for Owner",
+            "",
+            "TODO    -      Ready for Owner",
+            "beta    David  Ready for Owner",
+            "alpha   David  Ready for Agent",
+            "",
+            "review  Will   Owner Blocked    Owner Blocked On: review from David  needs you",
+            "",
+            "zed     Ann    Ready for Owner",
+            "other   Will   Ready for Agent",
+            ""]))
+
+    def test_as_someone_else(self):
+        self.several()
+        self.i_am("will")
+        groups, _ = self.groups()
+        self.assertEqual(groups, [["free"], ["TODO", "other", "review"], ["beta", "zed", "alpha"]])
+        self.assertEqual(self.lines()["review"][-1], "waiting for David")
+
+    def test_empty_groups_leave_no_blank_lines(self):
+        self.issue("other", "will")
+        self.assertEqual(self.groups()[0], [["TODO"], ["other"]])
+        self.assertNotIn("\n\n\n", self.ok("list").stdout)
+        self.assertFalse(self.ok("list").stdout.startswith("\n"))
+
+    def test_mine(self):
+        self.several()
+        groups, result = self.groups("--mine")
+        self.assertEqual(groups, [["TODO", "beta", "alpha"]])
+        self.assertEqual(result.stdout.split("\n")[1], "beta   David  Ready for Owner")
+        os.remove(self.path("ME.md"))
+        self.fails("list", "--mine", saying="ME.md is missing")
+
+    def test_without_me(self):
+        self.several()
+        os.remove(self.path("ME.md"))
+        groups, result = self.groups()
+        self.assertEqual(groups, [["free"], ["TODO", "beta", "zed", "alpha", "other", "review"]])
+        self.assertIn("ME.md is missing", result.stderr.rstrip("\n").split("\n")[-1])
+        self.assertNotIn("needs you", result.stdout)
+        self.assertNotIn("waiting for", result.stdout)
+        self.i_am("zed")
+        groups, result = self.groups()
+        self.assertEqual(len(groups), 2)
+        self.assertIn("which is no folder of the people table", result.stderr)
+
+    def test_within_a_group_by_status_then_name(self):
+        for name, status in [("f", "Paused"), ("e", "Agent Blocked"), ("d", "Owner Blocked"),
+                             ("c", "Agent Working"), ("b2", "Ready for Agent"),
+                             ("b1", "Ready for Agent"), ("a", "Ready for Owner"),
+                             ("g", "nothing")]:
+            self.issue(name, status=status)
+        self.write("open/david/0.md", "# 0: no block\n")
+        self.write("TODO.md", block("Paused") + "\n")
+        self.assertEqual(self.groups()[0],
+                         [["TODO", "a", "b1", "b2", "c", "d", "e", "f", "g", "0"]])
+        lines = self.lines()
+        self.assertEqual(lines["g"], ["David", "nothing checked"])
+        self.assertEqual(lines["0"], ["David", "no status block"])
+        self.assertEqual(lines["TODO"], ["-", "Paused"])
+
+    def test_marks(self):
+        self.issue("written", body=response("DAVID") + response("DAVID", "yes"))
+        self.issue("written-old", status="Ready for Owner", body=response(None, "yes"))
+        self.issue("await", body=response("DAVID", "yes") + response("DAVID"))
+        self.issue("await-old", body=response(None))
+        self.issue("to-me", status="Ready for Owner", body=response("DAVID"))
+        self.issue("asked", status="Owner Blocked", header=["Owner Blocked On: review from Will"],
+                   body=response("WILL"))
+        self.issue("asked-a-stranger", status="Owner Blocked", body=response("ZED"))
+        self.issue("blocked", status="Agent Blocked",
+                   header=["Agent Blocked On: written, await", "Parent: asked"])
+        self.issue("needs", "will", status="Owner Blocked", body=response("DAVID"))
+        self.issue("theirs", "will", status="Ready for Owner", body=response(None))
+        self.issue("theirs-third", "will", status="Owner Blocked", body=response("ANN"))
+        self.issue("free", "unassigned", body=response("DAVID"))
+        self.issue("held")
+        self.ok("take", "held")
+        lines = self.lines()
+        self.assertEqual(lines["written"], ["David", "Ready for Agent", "response written"])
+        self.assertEqual(lines["written-old"], ["David", "Ready for Owner", "response written"])
+        self.assertEqual(lines["await"], ["David", "Ready for Agent", "awaiting response"])
+        self.assertEqual(lines["await-old"], ["David", "Ready for Agent", "awaiting response"])
+        self.assertEqual(lines["to-me"], ["David", "Ready for Owner"])
+        self.assertEqual(lines["asked"], ["David", "Owner Blocked",
+                                          "Owner Blocked On: review from Will", "waiting for Will"])
+        self.assertEqual(lines["asked-a-stranger"], ["David", "Owner Blocked", "waiting for ZED"])
+        self.assertEqual(lines["blocked"], ["David", "Agent Blocked",
+                                            "Agent Blocked On: written, await", "Parent: asked"])
+        self.assertEqual(lines["needs"], ["Will", "Owner Blocked", "needs you"])
+        self.assertEqual(lines["theirs"], ["Will", "Ready for Owner"])
+        self.assertEqual(lines["theirs-third"], ["Will", "Owner Blocked"])
+        self.assertEqual(lines["free"], ["-", "Ready for Agent", "awaiting response", "needs you"])
+        self.assertEqual(lines["held"], ["David", "Agent Working", "locked"])
+        groups, _ = self.groups()
+        self.assertEqual([groups[0], groups[2], groups[3]],
+                         [["free"], ["needs"], ["theirs", "theirs-third"]])
+
+    def test_problems(self):
+        self.issue("wrong", assigned="Will")
+        self.issue("held-on", "unassigned", assigned="David")
+        self.issue("no-line", "will", assigned=None)
+        self.issue("twice")
+        self.issue("twice", "will")
+        self.issue("closed-too")
+        self.write("closed/closed-too.md", "# closed-too: done\n")
+        self.write("open/david/broken.md", "# broken: no block\n")
+        self.write("open/will/broken.md", "Assigned: Will\n\n# broken: no block either\n")
+        self.issue("lost", "bob")
+        self.issue("fine")
+        result = self.ok("list")
+        rows = [cells(line) for line in result.stdout.split("\n") if line]
+        self.assertIn(["wrong", "David", "Ready for Agent",
+                       "folder david but Assigned: Will"], rows)
+        self.assertIn(["held-on", "-", "Ready for Agent",
+                       "folder unassigned but Assigned: David"], rows)
+        self.assertIn(["no-line", "Will", "Ready for Agent",
+                       "folder will but Assigned: (no one)"], rows)
+        self.assertIn(["twice", "David", "Ready for Agent", "duplicate name"], rows)
+        self.assertIn(["twice", "Will", "Ready for Agent", "duplicate name"], rows)
+        self.assertIn(["closed-too", "David", "Ready for Agent", "duplicate name"], rows)
+        self.assertIn(["broken", "David", "no status block", "duplicate name"], rows)
+        self.assertIn(["broken", "Will", "no status block", "duplicate name"], rows)
+        self.assertIn(["lost", "bob", "Ready for Agent", "unknown folder bob"], rows)
+        self.assertIn(["fine", "David", "Ready for Agent"], rows)
+        self.assertIn(["TODO", "-", "Ready for Owner"], rows)
+        mine = self.groups()[0][1]
+        self.assertEqual(mine[0], "TODO")
+        self.assertEqual(mine[-1], "broken")
+
+    def test_needs_the_people_table(self):
+        os.remove(self.path("PROJECT.md"))
+        self.fails("list", saying="has no people table")
+
+    def test_files_that_are_not_issues_are_not_listed(self):
+        self.issue("a")
+        self.write("open/david/notes.txt", "x\n")
+        self.write("open/david/deeper/b.md", issue_text("b"))
+        self.assertEqual(sorted(self.lines()), ["TODO", "a"])
+
+    def test_plain_output_has_no_escape_codes_and_color_has(self):
+        self.several()
+        self.assertNotIn("\033", self.ok("list").stdout)
+        self.assertNotIn("\033", self.ok("list", columns=20).stdout)
+        colored = self.ok("list", "--color").stdout
+        for line in ["free    -      \033[1;32mReady for Owner\033[0m",
+                     "alpha   David  \033[1;35mReady for Agent\033[0m",
+                     "review  Will   \033[1;31mOwner Blocked  \033[0m  Owner Blocked On: review "
+                     "from David  needs you"]:
+            self.assertIn(line + "\n", colored)
+        self.assertEqual(re.sub(r"\033\[[0-9;]*m", "", colored), self.ok("list").stdout)
+        self.assertEqual(self.ok("list", "--mine", "--color").stdout,
+                         self.ok("list", "--color", "--mine").stdout)
+
+    def test_each_status_has_its_color(self):
+        colors = {"Ready for Owner": "32", "Ready for Agent": "35", "Agent Working": "33",
+                  "Owner Blocked": "31", "Agent Blocked": "31", "Paused": "37"}
+        for number, status in enumerate(LABELS):
+            self.issue(f"i{number}", status=status)
+        colored = self.ok("list", "--color").stdout
+        for number, status in enumerate(LABELS):
+            self.assertIn(f"i{number}    David  \033[1;{colors[status]}m{status}\033[0m\n",
+                          colored)
+
+    def test_lines_are_cut_to_the_width(self):
+        self.several()
+        whole = self.ok("list").stdout.split("\n")
+        self.assertEqual(self.ok("list", columns=500).stdout.split("\n"), whole)
+        cut = self.ok("list", columns=30).stdout.split("\n")
+        self.assertEqual(len(cut), len(whole))
+        for short, line in zip(cut, whole):
+            self.assertEqual(short, line if len(line) <= 30 else line[:29] + "…")
+        self.assertEqual([line[:6] for line in cut if line.endswith("…")], ["review"])
+        self.assertEqual(cut[0], "free    -      Ready for Owner")
+        # With color: the same text, the ellipsis gray, and no escape code cut.
+        colored = self.ok("list", "--color", columns=30).stdout.split("\n")
+        self.assertEqual([re.sub(r"\033\[[0-9;]*m", "", line) for line in colored], cut)
+        self.assertIn("review  Will   \033[1;31mOwner Blocked \033[0m\033[1;37m…\033[0m", colored)
+        narrow = self.ok("list", "--color", columns=20).stdout.split("\n")
+        self.assertIn("alpha   David  \033[1;35mRead\033[0m\033[1;37m…\033[0m", narrow)
+
+
+# A 1.6.0 directory: the old labels, `Priority:` lines, flat open/.
+OLD_BODY_A = ("# a: the first\n\nText, with a line that looks like a header:\n\nPriority: High\n"
+              + response(None, "go ahead") + "\n## Claude, 2026-11-01 10:00: done\n\n"
+              "No newline at the end")
+OLD_BODY_B = "# b: the second\n\n    [ ] Ready for Reviewer\n" + response(None)
+OLD = {
+    "TODO.md": block("Ready for Reviewer", OLD_LABELS) + "\n- a request\n- another\n",
+    "open/a.md": (block("Worker Working", OLD_LABELS)
+                  + "\nPriority: Medium\nParent: collaboration\n\n" + OLD_BODY_A),
+    # From before 1.4.0: no "Paused by Reviewer" line; and its lines out of order.
+    "open/b.md": ("[ ] Blocked for Worker\n[ ] Ready for Worker\n[x] Ready for Reviewer\n"
+                  "[ ] Worker Working\n[ ] Blocked for Reviewer\n\nPriority: Auto\n\n"
+                  + OLD_BODY_B),
+    "open/c.md": (block("Blocked for Worker", OLD_LABELS) + "\nPriority: Low\n"
+                  "Worker Blocked On: a, b\nParent: a\n\n# c: the third\n"),
+    "open/d.md": (block("Blocked for Reviewer", OLD_LABELS) + "\nPriority: High\n"
+                  "Reviewer Blocked On: feedback from a colleague\n\n# d: the fourth\n"),
+    "open/e.md": block("Paused by Reviewer", OLD_LABELS) + "\nPriority: Low\n\n# e: the fifth\n",
+    "open/f.md": block("Ready for Worker", OLD_LABELS) + "\nPriority: High\n\n# f: the sixth\n",
+    "closed/z.md": "Parent: a\n\n# z: closed\n",
+    "README.md": "# Issues\n",
+}
+MIGRATED = {
+    "TODO.md": block("Ready for Owner") + "\n- a request\n- another\n",
+    "open/david/a.md": (block("Agent Working") + "\nAssigned: David\nParent: collaboration\n\n"
+                        + OLD_BODY_A),
+    "open/will/b.md": block("Ready for Owner") + "\nAssigned: Will\n\n" + OLD_BODY_B,
+    "open/david/c.md": (block("Agent Blocked") + "\nAssigned: David\nAgent Blocked On: a, b\n"
+                        "Parent: a\n\n# c: the third\n"),
+    "open/will/d.md": (block("Owner Blocked") + "\nAssigned: Will\n"
+                       "Owner Blocked On: feedback from a colleague\n\n# d: the fourth\n"),
+    "open/unassigned/e.md": block("Paused") + "\nAssigned:\n\n# e: the fifth\n",
+    "open/david/f.md": block("Ready for Agent") + "\nAssigned: David\n\n# f: the sixth\n",
+    "closed/z.md": OLD["closed/z.md"],
+    "README.md": OLD["README.md"],
+}
+ASSIGNS = ["--assign", "david", "--assign", "Will=b,d", "--assign", "unassigned=e"]
+PLAN = """\
+TODO.md: "Ready for Reviewer" becomes "Ready for Owner"
+open/a.md: moves to open/david/a.md; Assigned: David; "Worker Working" becomes "Agent Working"; \
+Priority: Medium dropped
+open/b.md: moves to open/will/b.md; Assigned: Will; "Ready for Reviewer" becomes \
+"Ready for Owner"; Priority: Auto dropped
+open/c.md: moves to open/david/c.md; Assigned: David; "Blocked for Worker" becomes \
+"Agent Blocked"; Priority: Low dropped; Worker Blocked On becomes Agent Blocked On
+open/d.md: moves to open/will/d.md; Assigned: Will; "Blocked for Reviewer" becomes \
+"Owner Blocked"; Priority: High dropped; Reviewer Blocked On becomes Owner Blocked On
+open/e.md: moves to open/unassigned/e.md; unassigned; "Paused by Reviewer" becomes "Paused"; \
+Priority: Low dropped
+open/f.md: moves to open/david/f.md; Assigned: David; "Ready for Worker" becomes \
+"Ready for Agent"; Priority: High dropped
+"""
+
+
+class Migrate(Case):
+    def setUp(self):
+        super().setUp()
+        for relative, text in OLD.items():
+            self.write(relative, text)
+
+    def texts(self):
+        return {relative: found[0].decode() for relative, found in self.tree().items()
+                if relative not in ("PROJECT.md", "ME.md")}
+
+    def test_other_commands_refuse_a_1x_directory(self):
+        before = self.tree()
+        for args in [("list",), ("list", "--mine"), ("take", "a"), ("take", "TODO"), ("who",),
+                     ("status",), ("new", "g"), ("assign", "a"), ("release", "a", "owner"),
+                     ("open", "a"), ("drop", "a"), ("unblock", "c"), ("answer", "a"),
+                     ("ask", "a", "will", "review")]:
+            result = self.fails(*args, saying="run `issues.py migrate`")
+            self.assertIn("CHANGELOG.md, 2.0.0", result.stderr)
+        self.assertEqual(self.tree(), before)
+
+    def test_either_sign_makes_a_1x_directory(self):
+        shutil.rmtree(self.path("open"))
+        self.fails("list", saying="run `issues.py migrate`")
+        self.write("TODO.md", block("Ready for Owner") + "\n")
+        self.ok("list")
+        self.write("open/a.md", issue_text("a"))
+        self.fails("list", saying="run `issues.py migrate`")
+        os.remove(self.path("TODO.md"))
+        self.fails("list", saying="run `issues.py migrate`")
+        self.assertFalse(self.exists("TODO.md"))
+
+    def test_dry_run_changes_nothing(self):
+        os.chmod(self.path("open/a.md"), 0o444)
+        self.write("locks/a.lock", "pid 1 2026-12-01T10:00:00\n")
+        before = self.tree()
+        result = self.ok("migrate", "--dry-run", *ASSIGNS)
+        self.assertEqual(result.stdout, PLAN)
+        self.assertIn("nothing was changed", result.stderr)
+        self.assertEqual(self.tree(), before)
+        self.assertEqual(self.ok("migrate", *ASSIGNS, "--dry-run").stdout, PLAN)
+        self.assertEqual(self.tree(), before)
+
+    def test_migrate(self):
+        result = self.ok("migrate", *ASSIGNS)
+        self.assertEqual(result.stdout, PLAN)
+        self.assertIn("nothing was committed", result.stderr)
+        self.assertEqual(self.texts(), MIGRATED)
+
+    def test_bodies_are_unchanged(self):
+        self.ok("migrate", *ASSIGNS)
+        for old, new in [("open/a.md", "open/david/a.md"), ("open/b.md", "open/will/b.md")]:
+            title = OLD[old].index("\n# ") + 1
+            self.assertEqual(self.read(new)[self.read(new).index("\n# ") + 1:], OLD[old][title:])
+        self.assertEqual(self.read("TODO.md")[len(block("x")):],
+                         OLD["TODO.md"][len(block("x", OLD_LABELS)):])
+
+    def test_line_ends_and_bytes_are_kept(self):
+        body = b"# g: bytes\r\n\r\nCaf\xe9, na\xc3\xafve, and a tab\t\r\n"
+        with open(self.path("open/g.md"), "wb") as f:
+            f.write((block("Ready for Worker", OLD_LABELS) + "\nPriority: Low\n\n").encode() + body)
+        self.ok("migrate", "--assign", "ann")
+        with open(self.path("open/ann/g.md"), "rb") as f:
+            self.assertEqual(f.read(), (block("Ready for Agent") + "\nAssigned: Ann\n\n").encode()
+                             + body)
+
+    def test_a_held_issue_stays_held(self):
+        os.chmod(self.path("open/a.md"), 0o444)
+        self.write("locks/a.lock", "pid 1 2026-12-01T10:00:00\n")
+        self.ok("migrate", *ASSIGNS)
+        self.assertEqual(self.read("open/david/a.md"), MIGRATED["open/david/a.md"])
+        self.assertFalse(os.stat(self.path("open/david/a.md")).st_mode & stat.S_IWUSR)
+        self.assertIn("locked", self.ok("list").stdout)
+        self.ok("open", "a")
+        self.ok("release", "a", "owner")
+        self.assertEqual(self.status("open/david/a.md"), "Ready for Owner")
+
+    def test_the_commands_work_after_it(self):
+        self.ok("migrate", *ASSIGNS)
+        result = self.ok("list")
+        self.assertEqual(result.stdout, "\n".join([
+            "e     -      Paused",
+            "",
+            "TODO  -      Ready for Owner",
+            "f     David  Ready for Agent",
+            "a     David  Agent Working    Parent: collaboration  response written",
+            "c     David  Agent Blocked    Agent Blocked On: a, b  Parent: a",
+            "",
+            "b     Will   Ready for Owner",
+            "d     Will   Owner Blocked    Owner Blocked On: feedback from a colleague",
+            ""]))
+        self.ok("take", "f")
+        self.fails("take", "b", saying="assigned to Will")
+
+    def test_migrating_again_does_nothing(self):
+        self.ok("migrate", *ASSIGNS)
+        before = self.tree()
+        result = self.ok("migrate", *ASSIGNS)
+        self.assertIn("already in the 2.0.0 layout", result.stdout)
+        self.assertEqual(self.tree(), before)
+        self.assertIn("already", self.ok("migrate", "--assign", "david", "--dry-run").stdout)
+
+    def test_todo_alone(self):
+        shutil.rmtree(self.path("open"))
+        result = self.ok("migrate", "--assign", "david")
+        self.assertEqual(result.stdout, PLAN.split("\n")[0] + "\n")
+        self.assertEqual(self.read("TODO.md"), MIGRATED["TODO.md"])
+
+    def test_todo_is_not_made(self):
+        os.remove(self.path("TODO.md"))
+        self.ok("migrate", *ASSIGNS)
+        self.assertFalse(self.exists("TODO.md"))
+        self.assertEqual(self.read("open/david/a.md"), MIGRATED["open/david/a.md"])
+
+    def test_a_migration_that_stopped_half_way_is_finished(self):
+        self.write("TODO.md", MIGRATED["TODO.md"])
+        os.remove(self.path("open/a.md"))
+        self.write("open/david/a.md", MIGRATED["open/david/a.md"])
+        self.write("open/f.md", MIGRATED["open/david/f.md"])
+        result = self.ok("migrate", *ASSIGNS)
+        self.assertIn("open/f.md: moves to open/david/f.md; Assigned: David\n", result.stdout)
+        self.assertEqual(self.texts(), MIGRATED)
+
+    def test_refusals_change_nothing(self):
+        before = self.tree()
+        self.fails("migrate", saying="needs one `--assign <person>`")
+        self.fails("migrate", "--dry-run", "--assign", "will=a", saying="needs one `--assign")
+        self.fails("migrate", "--assign", "david", "--assign", "will",
+                   saying="needs one `--assign")
+        self.fails("migrate", "--assign", "zed", saying="no person zed")
+        self.fails("migrate", "--assign", "david", "--assign", "zed=a", saying="no person zed")
+        self.fails("migrate", "--assign", "david", "--assign", "will=a,nope",
+                   saying="no issue nope")
+        self.fails("migrate", "--assign", "david", "--assign", "will=a", "--assign", "ann=a",
+                   saying="a is assigned twice")
+        self.write("open/will/b.md", "taken\n")
+        self.fails("migrate", *ASSIGNS, saying="which exists")
+        os.remove(self.path("open/will/b.md"))
+        os.rmdir(self.path("open/will"))
+        self.assertEqual(self.tree(), before)
+        self.write("open/zz.md", "# zz: no block\n")
+        before = self.tree()
+        self.fails("migrate", *ASSIGNS, saying="no status block at the top")
+        self.assertEqual(self.tree(), before)
+
+    def test_a_line_already_there_gives_way_and_the_plan_says_so(self):
+        self.write("open/h.md", block("Ready for Reviewer", OLD_LABELS)
+                   + "\nAssigned: Will\nPriority: Auto\n\nNo title, and text at once.\n")
+        self.write("open/i.md", block("Ready for Worker", OLD_LABELS) + "\nAssigned:\n\n# i: x\n")
+        result = self.ok("migrate", "--assign", "david", "--assign", "will=i")
+        self.assertIn("open/h.md: moves to open/david/h.md; Assigned: David (was Will); ",
+                      result.stdout)
+        self.assertIn("open/i.md: moves to open/will/i.md; Assigned: Will (was no one); ",
+                      result.stdout)
+        self.assertEqual(self.read("open/david/h.md"), block("Ready for Owner")
+                         + "\nAssigned: David\n\nNo title, and text at once.\n")
+
+    def test_needs_the_people_table(self):
+        self.write("PROJECT.md", "- **The Reviewer's name:** David\n")
+        before = self.tree()
+        result = self.fails("migrate", "--assign", "david", saying="has no people table")
+        self.assertIn("add one", result.stderr)
+        self.assertEqual(self.tree(), before)
+
+
+class GitCase(Case):
+    """A bare "remote", and two clones of it, `a` (David's, the one the
+    helpers work in) and `b` (Will's), each with the issues directory in
+    issues/, on the branch main. The remote starts with the files of START."""
+
+    START = {
+        "issues/PROJECT.md": PROJECT,
+        "issues/.gitignore": "ME.md\nTODO.md\nlocks/\n",
+        "issues/open/unassigned/x.md": issue_text("x", assigned="", status="Ready for Owner"),
+        "issues/open/david/y.md": issue_text("y"),
+    }
+
+    def git(self, repository, *args):
+        result = subprocess.run(["git", "-C", repository, *args], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, f"git {' '.join(args)}:\n{result.stderr}")
+        return result.stdout
+
+    def clone(self, name, me):
+        repository = os.path.join(self.root, name)
+        self.git(self.root, "clone", "-q", self.remote, repository)
+        self.settings(repository)
+        self.write("issues/ME.md", me + "\n", directory=repository)
+        return repository
+
+    def settings(self, repository):
+        # The repository's own, so that commits work whatever the user's are.
+        hooks = os.path.join(repository, ".git", "hooks")
+        for key, value in [("user.name", "A Test"), ("user.email", "test@example.com"),
+                           ("commit.gpgsign", "false"), ("core.hooksPath", hooks)]:
+            self.git(repository, "config", key, value)
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.remote = os.path.join(self.root, "remote.git")
+        seed = os.path.join(self.root, "seed")
+        self.git(self.root, "init", "-q", "--bare", self.remote)
+        self.git(self.root, "init", "-q", seed)
+        self.settings(seed)
+        for relative, text in self.START.items():
+            self.write(relative, text, directory=seed)
+        self.git(seed, "add", "-A")
+        self.git(seed, "commit", "-q", "-m", "start")
+        self.git(seed, "branch", "-M", "main")
+        self.git(seed, "push", "-q", self.remote, "main")
+        self.git(self.remote, "symbolic-ref", "HEAD", "refs/heads/main")
+        self.a = self.clone("a", "david")
+        self.b = self.clone("b", "will")
+        self.dir = os.path.join(self.a, "issues")
+        self.b_dir = os.path.join(self.b, "issues")
+
+    def head(self, repository):
+        return self.git(repository, "rev-parse", "HEAD").strip()
+
+    def subject(self, repository):
+        return self.git(repository, "log", "-1", "--format=%s").strip()
+
+    def changed(self, repository):
+        """The files the last commit touched."""
+        return sorted(self.git(repository, "show", "--format=", "--name-only", "--no-renames",
+                               "HEAD").split())
+
+    def dirty(self, repository):
+        return self.git(repository, "status", "--porcelain")
+
+    def racing(self, repository, other):
+        """Make `repository`'s next push lose a race: a pre-push hook that,
+        the first time it runs, pushes `other`'s commits, between this push's
+        look at the remote and its own update of it."""
+        hooks = os.path.join(repository, ".git", "hooks")
+        os.makedirs(hooks, exist_ok=True)
+        marker = os.path.join(self.root, "raced")
+        with open(os.path.join(hooks, "pre-push"), "w") as f:
+            f.write("#!/bin/sh\ncat > /dev/null\n"
+                    f"if [ ! -e '{marker}' ]; then\n"
+                    f"  : > '{marker}'\n"
+                    "  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX\n"
+                    f"  git -C '{other}' push -q origin main || exit 1\n"
+                    "fi\nexit 0\n")
+        os.chmod(os.path.join(hooks, "pre-push"), 0o755)
+        return marker
+
+
+@needs_git
+class AssignTracked(GitCase):
+    def test_the_move_is_committed_alone(self):
+        self.write("open/david/y.md", issue_text("y") + "More.\n")
+        self.git(self.a, "add", "issues/open/david/y.md")
+        start = self.head(self.a)
+        result = self.ok("assign", "x")
+        self.assertNotIn("nothing was committed", result.stderr)
+        self.assertEqual(self.read("open/david/x.md"), issue_text("x", status="Ready for Owner"))
+        self.assertFalse(self.exists("open/unassigned/x.md"))
+        self.assertEqual(self.subject(self.a), "x: assigned to David")
+        self.assertEqual(self.git(self.a, "rev-parse", "HEAD~1").strip(), start)
+        self.assertEqual(self.changed(self.a),
+                         ["issues/open/david/x.md", "issues/open/unassigned/x.md"])
+        # What was staged before is still staged, and not committed.
+        self.assertEqual(self.dirty(self.a), "M  issues/open/david/y.md\n")
+        # Neither pulled nor pushed.
+        self.assertEqual(self.head(self.remote), start)
+
+    def test_giving_it_up(self):
+        self.ok("assign", "y", "unassigned")
+        self.assertEqual(self.subject(self.a), "y: unassigned")
+        self.assertEqual(self.changed(self.a),
+                         ["issues/open/david/y.md", "issues/open/unassigned/y.md"])
+        self.assertEqual(self.dirty(self.a), "")
+
+    def test_a_line_that_disagrees_is_committed_too(self):
+        self.write("open/david/y.md", issue_text("y", assigned="Will"))
+        self.git(self.a, "commit", "-q", "-m", "wrong", "issues/open/david/y.md")
+        self.ok("assign", "y")
+        self.assertEqual(self.subject(self.a), "y: assigned to David")
+        self.assertEqual(self.changed(self.a), ["issues/open/david/y.md"])
+        self.assertEqual(self.dirty(self.a), "")
+
+    def test_refuses_uncommitted_changes(self):
+        start = self.head(self.a)
+        for stage in [False, True]:
+            self.write("open/unassigned/x.md", self.START["issues/open/unassigned/x.md"] + "Half\n")
+            if stage:
+                self.git(self.a, "add", "issues/open/unassigned/x.md")
+            self.fails("assign", "x", saying="has uncommitted changes")
+            self.assertTrue(self.exists("open/unassigned/x.md"))
+            self.assertFalse(self.exists("open/david/x.md"))
+            self.assertEqual(self.head(self.a), start)
+
+    def test_already_there_commits_nothing(self):
+        start = self.head(self.a)
+        self.assertIn("already assigned to David", self.ok("assign", "y").stdout)
+        self.assertEqual(self.head(self.a), start)
+
+    def test_an_untracked_file_in_a_repository_is_only_moved(self):
+        start = self.head(self.a)
+        self.issue("new", "unassigned")
+        result = self.ok("assign", "new")
+        self.assertIn("nothing was committed", result.stderr)
+        self.assertEqual(self.read("open/david/new.md"), issue_text("new"))
+        self.assertEqual(self.head(self.a), start)
+        self.assertEqual(self.dirty(self.a), "?? issues/open/david/new.md\n")
+
+
+@needs_git
+class AssignSync(GitCase):
+    def test_pulls_first_and_pushes_after(self):
+        self.ok("assign", "y", "will", directory=self.b_dir)
+        self.git(self.b, "push", "-q", "origin", "main")
+        result = self.ok("assign", "x", "--sync")
+        self.assertIn("x is assigned to David", result.stdout)
+        # Will's commit came with the pull, and David's went with the push.
+        self.assertTrue(self.exists("open/will/y.md"))
+        self.assertEqual(self.subject(self.a), "x: assigned to David")
+        self.assertEqual(self.git(self.a, "rev-parse", "HEAD~1").strip(), self.head(self.b))
+        self.assertEqual(self.head(self.remote), self.head(self.a))
+        self.assertEqual(self.dirty(self.a), "")
+
+    def test_an_issue_someone_took_before_the_pull_is_taken_from_them(self):
+        self.ok("assign", "x", directory=self.b_dir)
+        self.git(self.b, "push", "-q", "origin", "main")
+        self.ok("assign", "x", "--sync")
+        self.assertEqual(self.read("open/david/x.md"), issue_text("x", status="Ready for Owner"))
+        self.assertFalse(self.exists("open/will/x.md"))
+        self.assertEqual(self.head(self.remote), self.head(self.a))
+
+    def test_uncommitted_changes_elsewhere_stay_uncommitted(self):
+        self.write("open/david/y.md", issue_text("y") + "Half written.\n")
+        self.git(self.b, "commit", "-q", "--allow-empty", "-m", "something else")
+        self.git(self.b, "push", "-q", "origin", "main")
+        self.ok("assign", "x", "--sync")
+        self.assertEqual(self.changed(self.a),
+                         ["issues/open/david/x.md", "issues/open/unassigned/x.md"])
+        self.assertEqual(self.head(self.remote), self.head(self.a))
+        self.assertEqual(self.read("open/david/y.md"), issue_text("y") + "Half written.\n")
+        self.assertEqual(self.dirty(self.a), " M issues/open/david/y.md\n")
+
+    def test_a_push_that_loses_to_an_unrelated_commit_is_done_again(self):
+        self.write("open/david/y.md", issue_text("y") + "More.\n", directory=self.b_dir)
+        self.git(self.b, "commit", "-q", "-m", "y: more", "issues/open/david/y.md")
+        marker = self.racing(self.a, self.b)
+        self.ok("assign", "x", "--sync")
+        self.assertTrue(os.path.exists(marker))
+        self.assertEqual(self.subject(self.a), "x: assigned to David")
+        self.assertEqual(self.git(self.a, "rev-parse", "HEAD~1").strip(), self.head(self.b))
+        self.assertEqual(self.head(self.remote), self.head(self.a))
+        self.assertEqual(self.read("open/david/y.md"), issue_text("y") + "More.\n")
+        self.assertEqual(self.dirty(self.a), "")
+
+    def test_two_people_racing_for_one_issue(self):
+        self.race()
+
+    def test_racing_when_git_takes_the_two_moves_for_different_files(self):
+        # Then David's rebase has no conflict, and would leave x in two folders.
+        self.git(self.a, "config", "merge.renames", "false")
+        self.race()
+
+    def race(self):
+        # Will takes x, and his push lands between David's pull and David's push.
+        self.ok("assign", "x", directory=self.b_dir)
+        marker = self.racing(self.a, self.b)
+        result = self.fails("assign", "x", "--sync", saying="moved by someone else first")
+        self.assertTrue(os.path.exists(marker))
+        self.assertIn("x is assigned to Will", result.stderr)
+        self.assertIn(self.path("open/will/x.md"), result.stderr)
+        # David's commit is undone, and his clone is where the remote is: Will's.
+        self.assertEqual(self.head(self.a), self.head(self.b))
+        self.assertEqual(self.head(self.remote), self.head(self.b))
+        self.assertEqual(self.read("open/will/x.md"),
+                         issue_text("x", assigned="Will", status="Ready for Owner"))
+        self.assertFalse(self.exists("open/david/x.md"))
+        self.assertFalse(self.exists("open/unassigned/x.md"))
+        self.assertEqual(self.dirty(self.a), "")
+        self.assertRegex(self.ok("list").stdout, r"x +Will +Ready for Owner\n")
+
+
+@needs_git
+class MigrateTracked(GitCase):
+    START = dict({"issues/" + relative: text for relative, text in OLD.items()},
+                 **{"issues/PROJECT.md": PROJECT, "issues/.gitignore": "ME.md\nlocks/\n"})
+
+    def test_tracked_files_are_moved_with_git_and_nothing_is_committed(self):
+        start = self.head(self.a)
+        self.write("open/g.md", block("Ready for Worker", OLD_LABELS) + "\n# g: untracked\n")
+        result = self.ok("migrate", *ASSIGNS)
+        self.assertIn("nothing was committed", result.stderr)
+        self.assertEqual(self.head(self.a), start)
+        for relative, text in MIGRATED.items():
+            self.assertEqual(self.read(relative), text)
+        tracked = self.git(self.a, "ls-files").split()
+        for relative in MIGRATED:
+            self.assertIn("issues/" + relative, tracked)
+        for relative in OLD:
+            if relative.startswith("open/"):
+                self.assertNotIn("issues/" + relative, tracked)
+        # The moves are staged as renames; the untracked issue is only moved.
+        status = self.dirty(self.a).split("\n")
+        self.assertIn("RM issues/open/a.md -> issues/open/david/a.md", status)
+        self.assertIn("?? issues/open/david/g.md", status)
+        self.assertEqual(self.read("open/david/g.md"),
+                         block("Ready for Agent") + "\nAssigned: David\n\n# g: untracked\n")
+
+
+if __name__ == "__main__":
+    unittest.main()

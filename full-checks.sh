@@ -7,7 +7,7 @@
 #   sh <this checkout>/full-checks.sh <issue>
 #
 # The steps are the project's: checks.sh in its issues directory (issues/,
-# or the ISSUES_DIR environment variable, as for lock.py), read from the
+# or the ISSUES_DIR environment variable, as for issues.py), read from the
 # main checkout, with one line per step:
 #
 #   step <name> <directory> <command ...>
