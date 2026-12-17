@@ -12,7 +12,7 @@ description:
 
 # The Darais Issues Workflow
 
-Version 2.1.0. `CHANGELOG.md`, beside this file, lists what changed
+Version 2.1.1. `CHANGELOG.md`, beside this file, lists what changed
 between versions.
 
 A way for people and their AI agents to work through a project's tasks
@@ -706,12 +706,14 @@ Agent", and the lock may be broken, saying so in the issue.
 that merge, in the issue.** Committing on an issue's branch, and pushing
 it, need no asking; the main branch is everyone's.
 
-- **The request to merge is part of a hand-off.** When an issue's branch
-  has work that is ready for the main branch (the issue's work finished,
-  or a part of it that stands on its own), a subagent merges the main
-  branch into it, the full checks are run on the result
-  (`full-checks.sh <issue>`), the branch is pushed, and the hand-off ends
-  with a section headed "Merge request", which has:
+- **The request to merge comes when the issue's work looks finished,**
+  not at every hand-off. It looks finished when the Agent has nothing
+  left to build and nothing left to ask but the merge itself: every
+  answer of the Owner is carried out, and the hand-off has no other
+  question. Then a subagent merges the main branch into the issue's
+  branch, the full checks are run on the result (`full-checks.sh
+  <issue>`), the branch is pushed, and the hand-off ends with a section
+  headed "Merge request", which has:
   - what the branch changes: a summary, its commits (`git log --oneline
     <main branch>..issue/<issue>`), and its files with their line counts
     (`git diff --stat <main branch>...issue/<issue>`);
@@ -721,6 +723,14 @@ it, need no asking; the main branch is everyone's.
   - the response block, for the person who approves: the issue's Owner,
     or another person when the Owner wants their review (`issues.py ask
     <issue> <person> merge review`).
+- **A hand-off before that has no such section,** and doesn't ask about
+  merging. It says what was built, with the full checks' result in a
+  line (and the commit they ran on) when the branch changed, and the
+  branch is pushed, so that the Owner can read it (`git diff <main
+  branch>...issue/<issue>`). The Owner can ask for the merge at any time
+  all the same: "merge" in a response is enough, and the next round does
+  what a merge request would have (the main branch merged in, the full
+  checks, then the merge).
 - **The person answers "merge",** or says what should change first.
   "Close" is also a request to merge, when the branch has work that the
   main branch lacks.

@@ -5,6 +5,23 @@ Each version, newest first: what changed in `SKILL.md` and `issues.py`
 what to do differently after updating, and how to migrate its issues
 directory when it must.
 
+## 2.1.1 (2026-12-16)
+
+- **A "Merge request" section only when an issue's work looks finished**
+  (`SKILL.md`, "Merging into the main branch"): when the Agent has
+  nothing left to build and nothing left to ask but the merge itself. A
+  hand-off before that says what was built, with the full checks' result
+  in a line, pushes the branch, and doesn't ask about merging. Until now
+  the request was "part of a hand-off" whenever the branch had work that
+  was ready, which Agents read as nearly every hand-off, beside questions
+  that could still change what was built. The Owner can still write
+  "merge" at any time. An Agent no longer proposes the early merge of a
+  part that stands on its own (in David's simulator project, issue
+  `merge-request-when-done`).
+
+It changes how an Agent writes a hand-off, and no file of a project
+beyond its workflow version.
+
 ## 2.1.0 (2026-12-16)
 
 `make watch` no longer stays wrong and keeps the top of a long list in
