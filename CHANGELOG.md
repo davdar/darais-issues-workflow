@@ -7,7 +7,8 @@ directory when it must.
 
 ## 2.1.0 (2026-12-16)
 
-`make watch` no longer stays wrong, the collaboration guide no longer
+`make watch` no longer stays wrong and keeps the top of a long list in
+view, the collaboration guide no longer
 assumes where a person keeps their projects, and a new version's changes
 to a project's main branch wait for a person's yes (in David's simulator
 project, issues `watch-view` and `collaboration-guide`).
@@ -17,10 +18,12 @@ project, issues `watch-view` and `collaboration-guide`).
   hundredths of a second apart (two commands an Agent runs in a row)
   could go unseen, and the list stayed wrong until the next change. It
   now runs with `-a`, which answers every change.
-- **`make watch` prints the list once a minute anyway,** as a guard. A
-  file of the watch's own is among the watched ones, and is written every
-  `WATCH_REFRESH` seconds (60). It is written, not touched: `entr` takes
-  no notice of `touch`.
+- **`make watch` prints the list last first,** with the new `issues.py
+  list --reverse`. A terminal shows the end of what is printed, and no
+  program can scroll it back, so a list longer than the terminal showed
+  its bottom. Now `TODO` and a person's own issues are at the bottom of
+  the window, and the rest is above, by scrolling up. `make status`
+  prints the list top first, as before.
 - **`Makefile`** names `issues.py`'s path once, as `ISSUES_PY`.
 - **The collaboration guide's part one** has a person clone the skill
   straight into `~/.claude/skills/darais-issues-workflow`, in place of a
@@ -41,7 +44,7 @@ project, issues `watch-view` and `collaboration-guide`).
 
 What a project does, on its main branch, so after its person's yes: copy
 the skill's `Makefile` targets again (`status` and `watch`, with
-`ISSUES_PY` and `WATCH_REFRESH`), and bring part one of its
+`ISSUES_PY`), and bring part one of its
 `COLLABORATION.md` up to date. A person whose `make watch` is running
 starts it again. Nobody needs to move their clone of the skill: both
 places work.

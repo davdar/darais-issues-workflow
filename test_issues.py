@@ -782,6 +782,16 @@ class List(Case):
         self.assertNotIn("\n\n\n", self.ok("list").stdout)
         self.assertFalse(self.ok("list").stdout.startswith("\n"))
 
+    def test_reverse_prints_the_lines_last_first(self):
+        self.several()
+        for flags in [(), ("--color",), ("--mine",)]:
+            lines = self.ok("list", *flags).stdout.rstrip("\n").split("\n")
+            self.assertGreater(len(lines), 2)
+            reversed_lines = self.ok("list", "--reverse", *flags).stdout.rstrip("\n").split("\n")
+            self.assertEqual(reversed_lines, lines[::-1])
+        last = self.ok("list", "--reverse").stdout.rstrip("\n").split("\n")[-1]
+        self.assertEqual(last, self.ok("list").stdout.split("\n")[0])
+
     def test_mine(self):
         self.several()
         groups, result = self.groups("--mine")

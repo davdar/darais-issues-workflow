@@ -9,62 +9,48 @@ ISSUES_PY = python3 ~/.claude/skills/darais-issues-workflow/issues.py
 status:
 	@$(ISSUES_PY) list --color
 
-# How often `make watch` prints the list even when it saw no change, in
-# seconds (`make watch WATCH_REFRESH=10`).
-WATCH_REFRESH = 60
-
-# `make status` again whenever an issue file changes, with entr
-# (https://eradman.com/entrproject/), whenever the terminal changes size,
-# since the list is cut to the terminal's width, and once a minute anyway.
+# The list again whenever an issue file changes, with entr
+# (https://eradman.com/entrproject/), and whenever the terminal changes size,
+# since the list is cut to the terminal's width.
 #
-# - A file changes: entr runs `make status` again. With `-a` that holds for
-#   a change that comes while the list is being printed, too: without it
-#   entr drops such a change, so of two changes a few hundredths of a second
+# - The list is printed last first (`list --reverse`): a terminal shows the
+#   end of what is printed, and nothing a program prints scrolls it back. So
+#   of a list longer than the terminal, the top is in view, at the bottom of
+#   the window: TODO.md and the issues that wait for you. Scroll up for the
+#   rest.
+# - A file changes: entr prints the list again. With `-a` that holds for a
+#   change that comes while the list is being printed, too: without it entr
+#   drops such a change, so of two changes a few hundredths of a second
 #   apart, as when an agent runs two commands in a row, the second could go
 #   unseen, and the list stayed wrong until the next change. (`-a` would loop
-#   if the command changed a watched file. `make status` only reads them.)
+#   if the command changed a watched file. The list only reads them.)
 # - An issue comes or goes: entr exits when a watched file is removed (status
 #   1: an issue closed, so moved to closed/, or assigned, so moved to another
 #   folder) or a file is added to a watched directory (status 2: a new
 #   issue), so the loop starts it again with the new list of files. The files
 #   are TODO.md, PROJECT.md and ME.md, which the list reads, and the issues in
 #   every folder of open/. (A person's first issue, in a folder that didn't
-#   exist, shows at the next refresh.)
-# - Once a minute: a guard, in case a change still goes unseen. A file of
-#   the watch's own, in a temporary folder, is among the watched ones, and a
-#   second shell writes the time to it every WATCH_REFRESH seconds, so the
-#   list is never wrong for longer than that. (It writes, since entr takes
-#   no notice of `touch`: of a file's attributes, only a change of its mode
-#   counts. And the file is the watch's own, not TODO.md: an editor that has
-#   TODO.md open would say, each minute, that it changed on the disk.)
+#   exist, shows at the next change of any watched file.)
 # - The terminal changes size: entr doesn't watch for that, so the shell does.
 #   entr runs in the background while the shell waits for it. On SIGWINCH the
 #   shell's trap sets r and stops entr, and the loop starts it again, which
 #   prints the list at the new width. The second `wait` collects the stopped
 #   entr, since the first returned early, for the signal.
 # - Ctrl-C ends it: a background command ignores SIGINT in a shell without
-#   job control, so the shell's trap stops entr and the second shell (and
-#   that shell's `sleep`, first, which would outlive it), removes the
-#   temporary folder, and exits.
-# - Any other exit of entr (an error, or entr not installed) ends the loop,
-#   with the same tidying up.
+#   job control, so the shell's trap stops entr and exits.
+# - Any other exit of entr (an error, or entr not installed) ends the loop.
 .PHONY: watch
 watch:
-	@d=$$(mktemp -d "$${TMPDIR:-/tmp}/issues-watch.XXXXXX") || exit 1; \
-	t="$$d/tick"; : > "$$t"; p=; \
-	sh -c 'while sleep "$$1"; do date > "$$0"; done' "$$t" $(WATCH_REFRESH) & k=$$!; \
-	tidy() { pkill -P $$k 2>/dev/null; kill $$k $$p 2>/dev/null; rm -f "$$t"; rmdir "$$d"; }; \
-	trap 'r=1; kill $$p 2>/dev/null' WINCH; \
-	trap 'tidy; exit 0' INT TERM HUP; \
+	@trap 'r=1; kill $$p 2>/dev/null' WINCH; \
+	trap 'kill $$p 2>/dev/null; exit 0' INT TERM; \
 	while true; do \
 	  r=0; \
-	  { echo "$$t"; \
-	    find issues/TODO.md issues/PROJECT.md issues/ME.md issues/open -name '*.md' \
-	      2>/dev/null; } | entr -n -a -d -c -c -s "make status" & p=$$!; \
+	  find issues/TODO.md issues/PROJECT.md issues/ME.md issues/open -name '*.md' \
+	    2>/dev/null | entr -n -a -d -c -c -s "$(ISSUES_PY) list --color --reverse" & p=$$!; \
 	  wait $$p; s=$$?; \
 	  if [ $$r = 1 ]; then wait $$p; continue; fi; \
 	  case $$s in 1|2) sleep 0.2 ;; *) break ;; esac; \
-	done; tidy
+	done
 
 # The pull and the push of the issues, for a person: the issues directory is
 # a clone of the project's `issues` branch (SKILL.md, "Where the issues

@@ -668,7 +668,9 @@ person's Agents apart, and are local to one machine.)
   `make watch` does). In a terminal (or with `COLUMNS` set), each line is
   cut to its width, with `…` where it was cut (gray with `--color`), so
   that no line wraps; piped, the lines are whole, so an Agent reading the
-  list sees all of each.
+  list sees all of each. `issues.py list --reverse` prints the lines last
+  first, which is how `make watch` keeps the top of a long list in view:
+  a terminal shows the end of what is printed.
 - **`issues.py migrate`** turns the files of an issues directory of a
   version before 2.0.0 into this layout (`CHANGELOG.md`, 2.0.0, says how
   it is used, and how the directory moves to its branch). An issue goes

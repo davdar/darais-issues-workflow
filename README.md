@@ -121,10 +121,12 @@ change `issues.py`'s path in it if the skill isn't in `~/.claude/skills`:
   `entr`), until Ctrl-C. Issues added, assigned and closed are picked up
   as they come and go, and the list is printed again, at the new width,
   when the terminal changes size. A change that comes while the list is
-  being printed is answered too (`entr -a`). And it prints the list once
-  a minute anyway, as a guard, so that a list that is wrong all the same
-  is right again within the minute (`make watch WATCH_REFRESH=10` for ten
-  seconds).
+  being printed is answered too (`entr -a`).
+  **It prints the list last first** (`issues.py list --reverse`), so that
+  `TODO` and your issues are at the bottom of the window. A terminal
+  shows the end of what is printed, and no program can scroll it back, so
+  this is what keeps the top of a long list in view. Scroll up for the
+  rest.
 
 ## Working with other people
 

@@ -59,7 +59,7 @@ Issues and people:
         Agent".
     who
         Print who I am, and the people.
-    list [--color] [--mine]
+    list [--color] [--mine] [--reverse]
         One line per file (TODO.md and the open issues): its name, who it
         is assigned to, its status, its Blocked On and Parent lines, and
         its marks: "response written" (its last response block has text),
@@ -74,7 +74,10 @@ Issues and people:
         --mine prints the second group only. Without ME.md: unassigned,
         then all the others. --color prints each status in bold, in its
         color. Each line is cut to the terminal's width, with … where it
-        was cut (gray with --color).
+        was cut (gray with --color). --reverse prints the lines last
+        first: a terminal shows the end of what is printed, so of a list
+        longer than the terminal it then shows the top, and scrolling up
+        shows the rest (`make watch`).
     migrate --assign <person> [--assign <person>=<issue>,...] [--dry-run]
         Turn a 1.x issues directory into this layout: the new status
         labels, no `Priority:` lines, the renamed Blocked On lines, an
@@ -927,10 +930,11 @@ def list_row(name, folder, path, table, mine, duplicate):
                extras + ([problem] if problem else []) + problems)
 
 
-def show_list(color, only_mine):
+def show_list(color, only_mine, reverse=False):
     """One line per file, in its group; within a group TODO.md first, then by
     status in LABELS' order, then by name; files with nothing checked or no
-    status block come last in their group."""
+    status block come last in their group. With `reverse`, the lines last
+    first."""
     table = people()
     mine, why = me_or_why(table)
     if only_mine and mine is None:
@@ -946,17 +950,20 @@ def show_list(color, only_mine):
     who_width = max((len(row.who) for row in rows), default=0)
     columns = terminal_width()
     group = None
+    lines = []
     for row in sorted(rows, key=lambda row: (row.group, row.name != "TODO", row.rank,
                                              row.name, row.who)):
         if group is not None and row.group != group:
-            print()
+            lines.append("")
         group = row.group
         status = f"{row.status:<{STATUS_WIDTH}}"
         plain = "  ".join([f"{row.name:<{name_width}}", f"{row.who:<{who_width}}", status]
                           + row.extras).rstrip()
         # The status's place in the line (its padding not colored past the line's end).
         start = name_width + who_width + 4
-        print(fit(plain, (start, start + len(status)), color, row.checked, columns))
+        lines.append(fit(plain, (start, start + len(status)), color, row.checked, columns))
+    for line in reversed(lines) if reverse else lines:
+        print(line)
     if mine is None:
         print(why, file=sys.stderr)
 
@@ -1123,9 +1130,10 @@ def command(args):
     if name == "ask" and len(rest) >= 3:
         return lambda: ask(rest[0], rest[1], " ".join(rest[2:]))
     if name == "list":
-        parsed = split_options(rest, flags=("--color", "--mine"))
+        parsed = split_options(rest, flags=("--color", "--mine", "--reverse"))
         if parsed and not parsed[0]:
-            return lambda: show_list("--color" in parsed[1], "--mine" in parsed[1])
+            return lambda: show_list("--color" in parsed[1], "--mine" in parsed[1],
+                                     "--reverse" in parsed[1])
     if name == "new":
         parsed = split_options(rest, ("--unassigned",), ("--for", "--parent", "--status"))
         if parsed and len(parsed[0]) == 1 and all(v is True or len(v) == 1
