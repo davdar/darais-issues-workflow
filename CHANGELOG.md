@@ -12,13 +12,15 @@ assumes where a person keeps their projects, and a new version's changes
 to a project's main branch wait for a person's yes (in David's simulator
 project, issues `watch-view` and `collaboration-guide`).
 
-- **`make watch` prints the list once a minute anyway.** `entr` sees
-  nothing while it prints the list, so the second of two changes a few
+- **`make watch` answers a change that comes while it prints the list.**
+  `entr` dropped such a change, so the second of two changes a few
   hundredths of a second apart (two commands an Agent runs in a row)
-  could go unseen, and the list stayed wrong until the next change. A
-  file of the watch's own is now among the watched ones, and is written
-  every `WATCH_REFRESH` seconds (60). It is written, not touched: `entr`
-  takes no notice of `touch`.
+  could go unseen, and the list stayed wrong until the next change. It
+  now runs with `-a`, which answers every change.
+- **`make watch` prints the list once a minute anyway,** as a guard. A
+  file of the watch's own is among the watched ones, and is written every
+  `WATCH_REFRESH` seconds (60). It is written, not touched: `entr` takes
+  no notice of `touch`.
 - **`Makefile`** names `issues.py`'s path once, as `ISSUES_PY`.
 - **The collaboration guide's part one** has a person clone the skill
   straight into `~/.claude/skills/darais-issues-workflow`, in place of a

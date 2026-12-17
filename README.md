@@ -120,11 +120,11 @@ change `issues.py`'s path in it if the skill isn't in `~/.claude/skills`:
   [`entr`](https://eradman.com/entrproject/) (your package manager's
   `entr`), until Ctrl-C. Issues added, assigned and closed are picked up
   as they come and go, and the list is printed again, at the new width,
-  when the terminal changes size. It prints the list once a minute
-  anyway: `entr` sees nothing while it is printing the list, so of two
-  changes a few hundredths of a second apart, the second can go unseen.
-  The list is then right again within the minute (`make watch
-  WATCH_REFRESH=10` for ten seconds).
+  when the terminal changes size. A change that comes while the list is
+  being printed is answered too (`entr -a`). And it prints the list once
+  a minute anyway, as a guard, so that a list that is wrong all the same
+  is right again within the minute (`make watch WATCH_REFRESH=10` for ten
+  seconds).
 
 ## Working with other people
 

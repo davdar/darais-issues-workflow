@@ -17,7 +17,12 @@ WATCH_REFRESH = 60
 # (https://eradman.com/entrproject/), whenever the terminal changes size,
 # since the list is cut to the terminal's width, and once a minute anyway.
 #
-# - A file changes: entr runs `make status` again.
+# - A file changes: entr runs `make status` again. With `-a` that holds for
+#   a change that comes while the list is being printed, too: without it
+#   entr drops such a change, so of two changes a few hundredths of a second
+#   apart, as when an agent runs two commands in a row, the second could go
+#   unseen, and the list stayed wrong until the next change. (`-a` would loop
+#   if the command changed a watched file. `make status` only reads them.)
 # - An issue comes or goes: entr exits when a watched file is removed (status
 #   1: an issue closed, so moved to closed/, or assigned, so moved to another
 #   folder) or a file is added to a watched directory (status 2: a new
@@ -25,12 +30,10 @@ WATCH_REFRESH = 60
 #   are TODO.md, PROJECT.md and ME.md, which the list reads, and the issues in
 #   every folder of open/. (A person's first issue, in a folder that didn't
 #   exist, shows at the next refresh.)
-# - Once a minute: entr misses some changes. While it prints the list it sees
-#   nothing, so of two changes a few hundredths of a second apart, as when an
-#   agent runs two commands in a row, the second can go unseen, and the list
-#   would stay wrong until the next change. So a file of the watch's own, in
-#   a temporary folder, is among the watched ones, and a second shell writes
-#   the time to it every WATCH_REFRESH seconds. (It writes, since entr takes
+# - Once a minute: a guard, in case a change still goes unseen. A file of
+#   the watch's own, in a temporary folder, is among the watched ones, and a
+#   second shell writes the time to it every WATCH_REFRESH seconds, so the
+#   list is never wrong for longer than that. (It writes, since entr takes
 #   no notice of `touch`: of a file's attributes, only a change of its mode
 #   counts. And the file is the watch's own, not TODO.md: an editor that has
 #   TODO.md open would say, each minute, that it changed on the disk.)
@@ -57,7 +60,7 @@ watch:
 	  r=0; \
 	  { echo "$$t"; \
 	    find issues/TODO.md issues/PROJECT.md issues/ME.md issues/open -name '*.md' \
-	      2>/dev/null; } | entr -n -d -c -c -s "make status" & p=$$!; \
+	      2>/dev/null; } | entr -n -a -d -c -c -s "make status" & p=$$!; \
 	  wait $$p; s=$$?; \
 	  if [ $$r = 1 ]; then wait $$p; continue; fi; \
 	  case $$s in 1|2) sleep 0.2 ;; *) break ;; esac; \
