@@ -477,9 +477,14 @@ hand does the same.
    they have run `issues.py answer` (the issue names them in its last
    block, which has text, and is no longer "Owner Blocked") is committed
    and pushed here. Among the issues of step 4, one whose response asks
-   for a merge comes first (see "Merging into the main branch").
-3. **`TODO.md` first,** if it's "Ready for Agent". Lock it as any issue
-   (`issues.py take TODO`, which checks "Agent Working"). Turn each of
+   for a merge comes first (see "Merging into the main branch"). The
+   commit of its person's changes is the one thing done with a ready
+   issue before it is taken (taking it changes its status box, which
+   would put the Agent's change in the Owner's commit); what the changes
+   ask for is thought about after the lock.
+3. **`TODO.md` first,** if it's "Ready for Agent". Lock it before
+   anything else, as any issue (`issues.py take TODO`, which checks
+   "Agent Working"). Turn each of
    its items into an open issue assigned to its person (`issues.py new
    <issue>`; small related items may share one), quoting the item in it,
    since `TODO.md` isn't kept in git, and delete it from `TODO.md`.
@@ -495,16 +500,24 @@ hand does the same.
    those), the new ones included, in the order that makes sense:
    blockers first, then by how much each unblocks, unless the Owner has
    said otherwise.
-5. For each: lock it (`issues.py take`, which checks "Agent Working"),
-   read its last response, do what's ready, and append what was done,
-   with results and evidence, and any questions. Then release it, with
-   the status it's left in: "Ready for Owner" whenever the Agent is done
-   with it for now (finished, or waiting on a question), and "Ready for
-   Agent" only when work is left that an Agent can do without the Owner
-   (as when a session ends mid-issue), and never with an empty response
-   block at its end (see "An issue"). A question doesn't stop the rest:
-   keep working on everything it doesn't affect, and hand the issue to
-   the Owner only when nothing is left that doesn't need them.
+5. For each: **lock it before anything else** (`issues.py take`, which
+   checks "Agent Working"). Taking an issue is the first thing an Agent
+   does when it starts on it: before it thinks about its Owner's answer,
+   runs a command or an experiment for it, or starts a subagent. The
+   lock is not only for editing the file: "Agent Working" is how the
+   Owner, watching the list, sees that their answer was picked up, and
+   that the issue is no longer theirs to change. An issue is taken when
+   its work starts, not all of a round's issues at once: "Agent Working"
+   on an issue that nobody is working on yet would say something false.
+   Then read its last response, do what's ready, and append what was
+   done, with results and evidence, and any questions. Then release it,
+   with the status it's left in: "Ready for Owner" whenever the Agent is
+   done with it for now (finished, or waiting on a question), and "Ready
+   for Agent" only when work is left that an Agent can do without the
+   Owner (as when a session ends mid-issue), and never with an empty
+   response block at its end (see "An issue"). A question doesn't stop
+   the rest: keep working on everything it doesn't affect, and hand the
+   issue to the Owner only when nothing is left that doesn't need them.
 6. **Every hand-off is pushed.** Once an issue is released to its Owner,
    its file is committed in the issues directory and the `issues` branch
    is pushed; if the issue's branch has new commits, that branch is

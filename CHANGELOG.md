@@ -10,8 +10,10 @@ directory when it must.
 `make watch` no longer stays wrong and keeps the top of a long list in
 view, the collaboration guide no longer
 assumes where a person keeps their projects, and a new version's changes
-to a project's main branch wait for a person's yes (in David's simulator
-project, issues `watch-view` and `collaboration-guide`).
+to a project's main branch wait for a person's yes, and an Agent locks
+an issue before it does anything else for it (in David's simulator
+project, issues `watch-view`, `collaboration-guide` and
+`agent-working-first`).
 
 - **`make watch` answers a change that comes while it prints the list.**
   `entr` dropped such a change, so the second of two changes a few
@@ -41,6 +43,15 @@ project, issues `watch-view` and `collaboration-guide`).
   first, and commits them once they say yes. Until now it committed them
   unasked, the one change to the main branch that no person had asked
   for.
+- **An Agent locks an issue before anything else** (`SKILL.md`, "A
+  round", steps 2, 3 and 5): `issues.py take` is the first thing it does
+  when it starts on an issue, before it thinks about its Owner's answer,
+  runs a command or an experiment for it, or starts a subagent, since
+  "Agent Working" is how the Owner sees that their answer was picked up.
+  The one thing before the lock is the commit of its person's changes.
+  An issue is taken when its work starts, one at a time, not all of a
+  round's issues at once. Until now the lock came first in step 5's
+  sentence, and nothing said that it must.
 
 What a project does, on its main branch, so after its person's yes: copy
 the skill's `Makefile` targets again (`status` and `watch`, with
