@@ -5,6 +5,31 @@ Each version, newest first: what changed in `SKILL.md` and `issues.py`
 what to do differently after updating, and how to migrate its issues
 directory when it must.
 
+## 2.3.0 (2026-12-17)
+
+`make watch`'s loop is the skill's own script, `watch.sh`, and the
+`Makefile`'s target runs it, so that a fix to the watching reaches every
+project with the skill's next pull. Until now the loop was in each
+project's `Makefile`, which had to be changed by hand for each fix, as
+2.1.0's were (in David's simulator project, issue `watch-script`).
+
+- **`watch.sh`** has the loop that was the `Makefile`'s `watch` target,
+  unchanged, and its comment. It finds the issues directory as `issues.py`
+  does (`--dir DIR`, else `ISSUES_DIR`, else `issues`), and runs the
+  `issues.py` beside it, so a person can run it directly: `sh
+  ~/.claude/skills/darais-issues-workflow/watch.sh [--dir DIR]`.
+- **Without `entr`,** it says so, with entr's page, and exits with
+  status 1. Until now the loop just ended.
+- **`Makefile`** names the skill's path once, as `ISSUES_SKILL`;
+  `ISSUES_PY` is built from it, and `make watch` is `sh
+  $(ISSUES_SKILL)/watch.sh`.
+
+What a project does, on its main branch, so after its person's yes:
+replace its `Makefile`'s `watch` target, and the comment above it, with
+the skill's, and add `ISSUES_SKILL` (with `ISSUES_PY` built from it), as
+the skill's `Makefile` has them. A person whose `make watch` is running
+starts it again.
+
 ## 2.2.0 (2026-12-17)
 
 An issue is "Ready for Owner" only once its Agent is done with it: a new

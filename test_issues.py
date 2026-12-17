@@ -14,6 +14,7 @@ and config, or where there is no git. Elsewhere they all run.
 
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -24,6 +25,9 @@ import unittest
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "issues.py")
 SETUP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "issues-setup.sh")
 TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "PROJECT.template.md")
+WATCH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "watch.sh")
+MAKEFILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Makefile")
+SH = shutil.which("sh") or "/bin/sh"
 
 LABELS = ["Ready for Owner", "Ready for Agent", "Agent Working", "Owner Blocked",
           "Agent Blocked", "Paused"]
@@ -1827,6 +1831,166 @@ class Setup(unittest.TestCase):
     def test_another_argument_is_refused(self):
         a = self.checkout("a")
         self.assertIn("usage", self.setup(a, "--old", fails=True).stderr)
+
+
+# A stand-in for entr: it writes its arguments (each ending in a NUL), its
+# standard input, and how many times it has run, to files in $ENTR_LOG, and
+# exits with the status $ENTR_EXITS gives for that run (the first word for the
+# first run, ...), or 0.
+FAKE_ENTR = """#!/bin/sh
+n=$(cat "$ENTR_LOG/count" 2>/dev/null || echo 0)
+n=$((n + 1))
+echo "$n" > "$ENTR_LOG/count"
+printf '%s\\0' "$@" > "$ENTR_LOG/args"
+cat > "$ENTR_LOG/stdin"
+set -- $ENTR_EXITS 0 0 0
+shift $((n - 1))
+exit "$1"
+"""
+
+
+class Watch(Case):
+    """watch.sh, the loop of `make watch`, run with a stand-in for entr that
+    records what it was given and ends the loop."""
+
+    def setUp(self):
+        super().setUp()
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.log = os.path.join(self.root, "log")
+        os.mkdir(self.log)
+        self.bin = os.path.join(self.root, "bin")
+        os.mkdir(self.bin)
+        entr = os.path.join(self.bin, "entr")
+        with open(entr, "w") as f:
+            f.write(FAKE_ENTR)
+        os.chmod(entr, 0o755)
+
+    def env(self, path=None, **variables):
+        env = {k: v for k, v in os.environ.items() if k not in ("COLUMNS", "ISSUES_DIR")}
+        env["PATH"] = path if path is not None else self.bin + os.pathsep + env["PATH"]
+        env["ENTR_LOG"] = self.log
+        env.update(variables)
+        return env
+
+    def watch(self, *args, script=WATCH, cwd=None, **options):
+        # sh by its full path: the test without entr runs it with a PATH of its own.
+        return subprocess.run([SH, script, *args], capture_output=True, text=True,
+                              cwd=cwd, env=self.env(**options), timeout=20)
+
+    def project(self, directory):
+        """An issues directory with TODO.md, two issues, and a file that
+        isn't an issue; the files entr should be given."""
+        self.write("PROJECT.md", PROJECT, directory=directory)
+        self.write("ME.md", "david\n", directory=directory)
+        self.write("TODO.md", "# TODO\n", directory=directory)
+        self.write("open/david/a-thing.md", issue_text("a-thing"), directory=directory)
+        self.write("open/unassigned/b-thing.md",
+                   issue_text("b-thing", assigned="", status="Ready for Owner"),
+                   directory=directory)
+        self.write("open/david/notes.txt", "not an issue\n", directory=directory)
+        return sorted(os.path.join(directory, relative) for relative in (
+            "TODO.md", "PROJECT.md", "ME.md", "open/david/a-thing.md",
+            "open/unassigned/b-thing.md"))
+
+    def logged(self, name):
+        with open(os.path.join(self.log, name)) as f:
+            return f.read()
+
+    def given(self, directory, files, script=WATCH):
+        """entr was run once, on exactly these files, with the list of the
+        issues.py beside the script as its command; that command prints the
+        list."""
+        self.assertEqual(self.logged("count"), "1\n")
+        self.assertEqual(sorted(self.logged("stdin").splitlines()), files)
+        args = self.logged("args").split("\0")[:-1]
+        self.assertEqual(args[:-1], ["-n", "-a", "-d", "-c", "-c", "-s"])
+        issues_py = os.path.join(os.path.dirname(script), "issues.py")
+        self.assertEqual(shlex.split(args[-1]),
+                         ["python3", issues_py, "--dir", directory, "list", "--color",
+                          "--reverse"])
+        listed = subprocess.run(["sh", "-c", args[-1]], capture_output=True, text=True,
+                                env=self.env(), timeout=20)
+        self.assertEqual(listed.returncode, 0, listed.stdout + listed.stderr)
+        self.assertIn("a-thing", listed.stdout)
+        self.assertIn("b-thing", listed.stdout)
+
+    def test_the_script_parses(self):
+        result = subprocess.run(["sh", "-n", WATCH], capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_with_dir(self):
+        files = self.project(self.dir)
+        result = self.watch("--dir", self.dir)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.given(self.dir, files)
+
+    def test_with_issues_dir(self):
+        files = self.project(self.dir)
+        result = self.watch(ISSUES_DIR=self.dir)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.given(self.dir, files)
+
+    def test_issues_in_the_working_directory(self):
+        directory = os.path.join(self.root, "issues")
+        self.project(directory)
+        result = self.watch(cwd=self.root)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(sorted(self.logged("stdin").splitlines()), sorted(
+            os.path.join("issues", relative) for relative in (
+                "TODO.md", "PROJECT.md", "ME.md", "open/david/a-thing.md",
+                "open/unassigned/b-thing.md")))
+        command = self.logged("args").split("\0")[-2]
+        self.assertEqual(shlex.split(command)[2:4], ["--dir", "issues"])
+
+    def test_paths_with_spaces_and_quotes(self):
+        # The issues directory, and the skill's own folder, are both awkward.
+        skill = os.path.join(self.root, "the skill's copy")
+        os.mkdir(skill)
+        shutil.copy(WATCH, skill)
+        shutil.copy(SCRIPT, skill)
+        script = os.path.join(skill, "watch.sh")
+        directory = os.path.join(self.root, "my 'issues' here")
+        files = self.project(directory)
+        result = self.watch("--dir", directory, script=script)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.given(directory, files, script=script)
+
+    def test_an_issue_comes_or_goes_and_the_loop_starts_again(self):
+        self.project(self.dir)
+        result = self.watch("--dir", self.dir, ENTR_EXITS="1 2")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.logged("count"), "3\n")
+
+    def test_without_entr(self):
+        # A PATH of the programs the script could use, but not entr.
+        tools = os.path.join(self.root, "tools")
+        os.mkdir(tools)
+        for name in ("dirname", "sed", "find", "python3", "sleep", "cat"):
+            found = shutil.which(name)
+            self.assertIsNotNone(found, name)
+            os.symlink(found, os.path.join(tools, name))
+        self.project(self.dir)
+        result = self.watch("--dir", self.dir, path=tools)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("entr isn't installed", result.stderr)
+        self.assertIn("https://eradman.com/entrproject/", result.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.log, "count")))
+
+    def test_a_bad_argument(self):
+        for args in (["--old"], ["--dir"], ["--dir", self.dir, "more"], ["x", "y"]):
+            result = self.watch(*args)
+            self.assertEqual(result.returncode, 2, args)
+            self.assertEqual(result.stderr, "usage: watch.sh [--dir DIR]\n")
+        self.assertFalse(os.path.exists(os.path.join(self.log, "count")))
+
+    def test_the_makefile_runs_it(self):
+        with open(MAKEFILE) as f:
+            text = f.read()
+        self.assertIn("\nISSUES_SKILL = ~/.claude/skills/darais-issues-workflow\n", text)
+        self.assertIn("\nISSUES_PY = python3 $(ISSUES_SKILL)/issues.py\n", text)
+        self.assertIn("\nwatch:\n\t@sh $(ISSUES_SKILL)/watch.sh\n\n", text)
+
 
 
 if __name__ == "__main__":

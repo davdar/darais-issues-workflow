@@ -25,6 +25,7 @@ people setting it up.
 | `full-checks.sh`            | runs a project's full checks there, from `issues/checks.sh`   |
 | `update.sh`                 | a `SessionStart` hook that keeps a clone current ("Updating") |
 | `Makefile`                  | `make status`, `make watch`, `make issues-pull` and `-push`   |
+| `watch.sh`                  | the loop behind `make watch`, which can be run on its own     |
 
 ## Using it in a project
 
@@ -110,7 +111,8 @@ reads local files only, and never fetches or pulls: what others pushed
 shows after your next pull.
 `Makefile` wraps it, for a person following the work; copy it to the
 project's root (or its targets into the project's own `Makefile`), and
-change `issues.py`'s path in it if the skill isn't in `~/.claude/skills`:
+change the skill's path in it, `ISSUES_SKILL`, if the skill isn't in
+`~/.claude/skills`:
 
 - **`make status`** prints the list once, each status in bold, in its
   own color (`issues.py list --color`): "Ready for Owner" green, "Ready
@@ -127,6 +129,12 @@ change `issues.py`'s path in it if the skill isn't in `~/.claude/skills`:
   shows the end of what is printed, and no program can scroll it back, so
   this is what keeps the top of a long list in view. Scroll up for the
   rest.
+  `make watch` runs the skill's `watch.sh`, which has the loop, so a fix
+  to it reaches every project with the skill's next pull. It can be run
+  directly too, from the project's root (`--dir` names another issues
+  directory, as for `issues.py`):
+
+      sh ~/.claude/skills/darais-issues-workflow/watch.sh [--dir DIR]
 
 ## Working with other people
 
