@@ -59,7 +59,7 @@ Issues and people:
         Agent".
     who
         Print who I am, and the people.
-    list [--color] [--mine] [--fit]
+    list [--color] [--mine]
         One line per file (TODO.md and the open issues): its name, who it
         is assigned to, its status, its Blocked On and Parent lines, and
         its marks: "response written" (its last response block has text),
@@ -74,9 +74,7 @@ Issues and people:
         --mine prints the second group only. Without ME.md: unassigned,
         then all the others. --color prints each status in bold, in its
         color. Each line is cut to the terminal's width, with … where it
-        was cut (gray with --color). --fit also cuts the list to the
-        terminal's height, so that its top stays on the screen: its last
-        line then says how many more there are (`make watch` uses it).
+        was cut (gray with --color).
     migrate --assign <person> [--assign <person>=<issue>,...] [--dry-run]
         Turn a 1.x issues directory into this layout: the new status
         labels, no `Priority:` lines, the renamed Blocked On lines, an
@@ -863,32 +861,6 @@ def terminal_width():
         return None
 
 
-def terminal_height():
-    """The terminal's height in lines, or None when there is no terminal to fit (the output
-    piped, and LINES not set)."""
-    lines = os.environ.get("LINES", "")
-    if lines.isdigit() and int(lines) > 0:
-        return int(lines)
-    try:
-        return os.get_terminal_size(sys.stdout.fileno()).lines
-    except OSError:
-        return None
-
-
-def fit_height(lines, height, color):
-    """The list's lines, cut so that the first of them stays on a terminal of that height.
-    A terminal that is printed as many lines as it has scrolls the first one away, so at
-    most height - 1 are printed, the last of which then says how many files are left out
-    (the blank lines between groups aren't counted)."""
-    if height is None or len(lines) <= height - 1:
-        return lines
-    kept = lines[:max(height - 2, 0)]
-    while kept and not kept[-1]:
-        kept.pop()
-    more = f"{ELLIPSIS} {sum(1 for line in lines[len(kept):] if line)} more"
-    return kept + [f"\033[1;{COLORS['Paused']}m{more}\033[0m" if color else more]
-
-
 def fit(plain, status_span, color, checked, width):
     """A line, cut to the width with an ellipsis as its last column if it is longer, then its
     status colored: truncating the plain text first, so that escape codes neither count
@@ -955,11 +927,10 @@ def list_row(name, folder, path, table, mine, duplicate):
                extras + ([problem] if problem else []) + problems)
 
 
-def show_list(color, only_mine, fit_too=False):
+def show_list(color, only_mine):
     """One line per file, in its group; within a group TODO.md first, then by
     status in LABELS' order, then by name; files with nothing checked or no
-    status block come last in their group. With fit_too, cut to the
-    terminal's height."""
+    status block come last in their group."""
     table = people()
     mine, why = me_or_why(table)
     if only_mine and mine is None:
@@ -975,24 +946,17 @@ def show_list(color, only_mine, fit_too=False):
     who_width = max((len(row.who) for row in rows), default=0)
     columns = terminal_width()
     group = None
-    lines = []
     for row in sorted(rows, key=lambda row: (row.group, row.name != "TODO", row.rank,
                                              row.name, row.who)):
         if group is not None and row.group != group:
-            lines.append("")
+            print()
         group = row.group
         status = f"{row.status:<{STATUS_WIDTH}}"
         plain = "  ".join([f"{row.name:<{name_width}}", f"{row.who:<{who_width}}", status]
                           + row.extras).rstrip()
         # The status's place in the line (its padding not colored past the line's end).
         start = name_width + who_width + 4
-        lines.append(fit(plain, (start, start + len(status)), color, row.checked, columns))
-    if fit_too:
-        # The line about a missing ME.md, below, takes one of the terminal's lines too.
-        height = terminal_height()
-        lines = fit_height(lines, height and height - (mine is None), color)
-    for line in lines:
-        print(line)
+        print(fit(plain, (start, start + len(status)), color, row.checked, columns))
     if mine is None:
         print(why, file=sys.stderr)
 
@@ -1159,10 +1123,9 @@ def command(args):
     if name == "ask" and len(rest) >= 3:
         return lambda: ask(rest[0], rest[1], " ".join(rest[2:]))
     if name == "list":
-        parsed = split_options(rest, flags=("--color", "--mine", "--fit"))
+        parsed = split_options(rest, flags=("--color", "--mine"))
         if parsed and not parsed[0]:
-            return lambda: show_list("--color" in parsed[1], "--mine" in parsed[1],
-                                     "--fit" in parsed[1])
+            return lambda: show_list("--color" in parsed[1], "--mine" in parsed[1])
     if name == "new":
         parsed = split_options(rest, ("--unassigned",), ("--for", "--parent", "--status"))
         if parsed and len(parsed[0]) == 1 and all(v is True or len(v) == 1

@@ -119,16 +119,12 @@ change `issues.py`'s path in it if the skill isn't in `~/.claude/skills`:
 - **`make watch`** prints it again whenever an issue's file changes, using
   [`entr`](https://eradman.com/entrproject/) (your package manager's
   `entr`), until Ctrl-C. Issues added, assigned and closed are picked up
-  as they come and go, and the list is printed again, at the new size,
-  when the terminal changes size.
-  - **The top of the list stays on the screen:** a list longer than the
-    terminal is cut to its height, and its last line says how many more
-    there are (`issues.py list --fit`). `make status` prints all of it.
-  - **It prints the list once a minute anyway.** `entr` sees nothing
-    while it is printing the list, so of two changes a few hundredths of
-    a second apart, the second can go unseen. The list is then right
-    again within the minute (`make watch WATCH_REFRESH=10` for ten
-    seconds).
+  as they come and go, and the list is printed again, at the new width,
+  when the terminal changes size. It prints the list once a minute
+  anyway: `entr` sees nothing while it is printing the list, so of two
+  changes a few hundredths of a second apart, the second can go unseen.
+  The list is then right again within the minute (`make watch
+  WATCH_REFRESH=10` for ten seconds).
 
 ## Working with other people
 

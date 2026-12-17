@@ -130,9 +130,17 @@ hasn't applied yet.
   says to the project (a new status, a renamed file, a migration of the
   issues directory), brings part one of the project's `COLLABORATION.md`
   up to date (see "The collaboration guide"), sets the project's workflow
-  version to this one, commits and pushes that (in the issues directory,
-  and on the main branch what changed there), and tells its person what
-  changed. A new major version means the issues directory needs
+  version to this one, commits and pushes that, and tells its person what
+  changed. **What a new version changes on the main branch waits for its
+  person's yes:** the main branch is everyone's, and this is the one
+  change to it that has no issue to ask for a merge in. So when the
+  version changes files there (the guide's part one, the `Makefile`'s
+  targets), the Agent first shows its person those changes in its reply,
+  and applies the version (the main branch's part, the issues
+  directory's part and the project's workflow version together) once they
+  say yes; until then the round goes on with the project as it is. A
+  version that changes nothing on the main branch is applied without
+  asking. A new major version means the issues directory needs
   migrating, and the changelog says how: the Agent shows its person the
   migration before applying it, and does nothing else in that round. A
   project is migrated once, for everyone who works in it, after the
@@ -660,10 +668,7 @@ person's Agents apart, and are local to one machine.)
   `make watch` does). In a terminal (or with `COLUMNS` set), each line is
   cut to its width, with `…` where it was cut (gray with `--color`), so
   that no line wraps; piped, the lines are whole, so an Agent reading the
-  list sees all of each. `issues.py list --fit` also cuts the list to the
-  terminal's height (or `LINES`), so that its top stays on the screen,
-  and says in its last line how many more there are; `make watch` prints
-  that.
+  list sees all of each.
 - **`issues.py migrate`** turns the files of an issues directory of a
   version before 2.0.0 into this layout (`CHANGELOG.md`, 2.0.0, says how
   it is used, and how the directory moves to its branch). An issue goes

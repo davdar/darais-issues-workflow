@@ -9,22 +9,15 @@ ISSUES_PY = python3 ~/.claude/skills/darais-issues-workflow/issues.py
 status:
 	@$(ISSUES_PY) list --color
 
-# The same, cut to the terminal's height, so that the top of a list longer
-# than the terminal stays on the screen (its last line says how many more
-# there are). `make watch` prints this; `make status` has the whole list.
-.PHONY: watch-list
-watch-list:
-	@$(ISSUES_PY) list --color --fit
-
 # How often `make watch` prints the list even when it saw no change, in
 # seconds (`make watch WATCH_REFRESH=10`).
 WATCH_REFRESH = 60
 
-# `make watch-list` again whenever an issue file changes, with entr
+# `make status` again whenever an issue file changes, with entr
 # (https://eradman.com/entrproject/), whenever the terminal changes size,
-# since the list is cut to the terminal's size, and once a minute anyway.
+# since the list is cut to the terminal's width, and once a minute anyway.
 #
-# - A file changes: entr runs `make watch-list` again.
+# - A file changes: entr runs `make status` again.
 # - An issue comes or goes: entr exits when a watched file is removed (status
 #   1: an issue closed, so moved to closed/, or assigned, so moved to another
 #   folder) or a file is added to a watched directory (status 2: a new
@@ -44,7 +37,7 @@ WATCH_REFRESH = 60
 # - The terminal changes size: entr doesn't watch for that, so the shell does.
 #   entr runs in the background while the shell waits for it. On SIGWINCH the
 #   shell's trap sets r and stops entr, and the loop starts it again, which
-#   prints the list at the new size. The second `wait` collects the stopped
+#   prints the list at the new width. The second `wait` collects the stopped
 #   entr, since the first returned early, for the signal.
 # - Ctrl-C ends it: a background command ignores SIGINT in a shell without
 #   job control, so the shell's trap stops entr and the second shell (and
@@ -64,7 +57,7 @@ watch:
 	  r=0; \
 	  { echo "$$t"; \
 	    find issues/TODO.md issues/PROJECT.md issues/ME.md issues/open -name '*.md' \
-	      2>/dev/null; } | entr -n -d -c -c -s "make watch-list" & p=$$!; \
+	      2>/dev/null; } | entr -n -d -c -c -s "make status" & p=$$!; \
 	  wait $$p; s=$$?; \
 	  if [ $$r = 1 ]; then wait $$p; continue; fi; \
 	  case $$s in 1|2) sleep 0.2 ;; *) break ;; esac; \

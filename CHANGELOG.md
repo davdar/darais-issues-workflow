@@ -7,10 +7,10 @@ directory when it must.
 
 ## 2.1.0 (2026-12-16)
 
-`make watch` shows the top of a long list and no longer stays wrong, and
-the collaboration guide no longer assumes where a person keeps their
-projects (in David's simulator project, issues `watch-view` and
-`collaboration-guide`).
+`make watch` no longer stays wrong, the collaboration guide no longer
+assumes where a person keeps their projects, and a new version's changes
+to a project's main branch wait for a person's yes (in David's simulator
+project, issues `watch-view` and `collaboration-guide`).
 
 - **`make watch` prints the list once a minute anyway.** `entr` sees
   nothing while it prints the list, so the second of two changes a few
@@ -19,11 +19,6 @@ projects (in David's simulator project, issues `watch-view` and
   file of the watch's own is now among the watched ones, and is written
   every `WATCH_REFRESH` seconds (60). It is written, not touched: `entr`
   takes no notice of `touch`.
-- **`make watch` shows the top of the list.** `issues.py list --fit`,
-  new, cuts the list to the terminal's height (or `LINES`), with a last
-  line that says how many more there are, and the new target `make
-  watch-list` prints that. `make status` prints the whole list, as
-  before.
 - **`Makefile`** names `issues.py`'s path once, as `ISSUES_PY`.
 - **The collaboration guide's part one** has a person clone the skill
   straight into `~/.claude/skills/darais-issues-workflow`, in place of a
@@ -35,12 +30,19 @@ projects (in David's simulator project, issues `watch-view` and
   for a submodule. The hook's command is
   `~/.claude/skills/darais-issues-workflow/update.sh`, which works either
   way. `PROJECT.template.md`'s placeholders name no folder of anyone's.
+- **What a new version changes on a project's main branch waits for a
+  person's yes** (`SKILL.md`, "Keeping this skill current"). The Agent
+  that applies a version shows its person those changes in its reply
+  first, and commits them once they say yes. Until now it committed them
+  unasked, the one change to the main branch that no person had asked
+  for.
 
-What a project does: copy the skill's `Makefile` targets again (`status`,
-`watch-list`, `watch`, with `ISSUES_PY` and `WATCH_REFRESH`), and bring
-part one of its `COLLABORATION.md` up to date; a person whose `make
-watch` is running starts it again. Nobody needs to move their clone of
-the skill: both places work.
+What a project does, on its main branch, so after its person's yes: copy
+the skill's `Makefile` targets again (`status` and `watch`, with
+`ISSUES_PY` and `WATCH_REFRESH`), and bring part one of its
+`COLLABORATION.md` up to date. A person whose `make watch` is running
+starts it again. Nobody needs to move their clone of the skill: both
+places work.
 
 ## 2.0.0 (2026-12-16)
 
