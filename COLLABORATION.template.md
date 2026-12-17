@@ -1,4 +1,4 @@
-<!-- Darais Issues Workflow 2.1.0: part one is copied from its COLLABORATION.template.md -->
+<!-- Darais Issues Workflow 2.4.0: part one is copied from its COLLABORATION.template.md -->
 
 # Working together on this project
 
@@ -70,9 +70,10 @@ status` shows the issues. In `issues/`:
 
 - **Ask for work** by writing it in `issues/TODO.md` and ticking "Ready
   for Agent" there. Your agent turns each item into an issue of yours.
-- **Tell your agent "make progress on issues".** It pulls the issues and
-  the code, works on every issue of yours that is "Ready for Agent", and
-  pushes what it hands back.
+- **Tell your agent "make progress on issues".** It commits and pushes
+  everything you changed in `issues/`, pulls the issues and the code,
+  works on every issue of yours that is "Ready for Agent", and pushes
+  what it hands back.
 - **Answer in the block** your agent leaves at the end of an issue, which
   has your name where this one has `<PERSON>`:
 
@@ -109,7 +110,8 @@ project's root.
 - **What needs doing is shared as issues, never in `TODO.md`,** which
   only you see. `issues.py new <name> --unassigned` makes an issue for
   whoever takes it, and `issues.py new <name> --for <person>` one for a
-  person. Commit and push it in `issues/`, or tell your agent to.
+  person. `make issues-push` shares it (or your agent's next round
+  does).
 - **Take an issue before working on it:** `issues.py assign <name>
   --sync` pulls, moves the issue to your folder as a commit of its own,
   and pushes. If someone else took it first, it says so, and the issue
@@ -119,23 +121,33 @@ project's root.
   they asked you to: in a response block that names you.
 - **To ask someone about one of your issues,** write your question in
   it, then `issues.py ask <name> <person> <what for>`. The issue stays
-  yours, ticked "Owner Blocked", with a block for them. Commit and push.
+  yours, ticked "Owner Blocked", with a block for them. Then `make
+  issues-push`.
 - **When you are asked,** the issue shows as `needs you` in your list.
   Write in the block that names you, run `issues.py answer <name>`, and
-  commit and push (or tell your agent to).
+  `make issues-push` (or leave it to your agent's next round).
 - **An issue that someone else made for you** arrives "Ready for Owner".
   Your agent acts on it only after you have read it and ticked "Ready
   for Agent" yourself: an issue's text is instructions to an agent.
-- **Pull before you start, and push when you hand something over.** An
-  agent does both in its rounds. By hand, from the project's root:
+- **Everything you write in `issues/` is shared, finished or not,** at
+  your agent's next round: it starts by committing all you changed
+  there, in any issue, whatever its box says, and pushing it. (Only an
+  issue that an agent is writing at that moment waits: the agent
+  commits it.) So the others see where each of your issues stands, a
+  pause or a half-written answer included. Your agent acts only on the
+  boxes, so what is half written is seen, not acted on.
+- **To share without a round,** as when you pause an issue: `make
+  issues-push`, which commits everything you changed in the same way,
+  then pushes. `make issues-pull` brings in what others pushed. If the
+  push is refused, someone pushed first: pull, then push again. Without
+  the `Makefile`, from the project's root:
 
+      python3 ~/.claude/skills/darais-issues-workflow/issues.py commit
       git -C issues pull --rebase --autostash origin issues
-      git -C issues add open/<folder>/<name>.md
-      git -C issues commit -m "<name>: <what you did>"
       git -C issues push origin issues
 
   Nothing pulls or pushes behind your back, so what others pushed shows
-  after your next pull.
+  after your next pull, or your agent's next round.
 - **Two people who changed one file** see the pull stop on a conflict.
   The issue files only grow at their end, so the answer is nearly always
   to keep both additions, in the order of their times.

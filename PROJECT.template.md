@@ -25,7 +25,7 @@ checkout one is goes in `ME.md`, beside this file, which git ignores.
   `<by a SessionStart hook running its update.sh | by the Agent, once per
   session>`, as `SKILL.md` says. Its `issues.py` is run as `python3
   ~/.claude/skills/darais-issues-workflow/issues.py`.
-- **Workflow version:** `2.3.0`, the version of the skill whose changes
+- **Workflow version:** `2.4.0`, the version of the skill whose changes
   this project has applied (an Agent updates it, as `SKILL.md` says).
 - **The main branch:** `<main>`, pushed with `<git push origin main>`. An
   Agent merges an issue's branch into it only when a person has written

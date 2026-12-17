@@ -63,6 +63,20 @@ Issues and people:
         written in it. On someone else's issue: "Ready for Owner", and
         its `Owner Blocked On:` line removed. On my own: "Ready for
         Agent".
+    commit
+        Commit every change in the issues directory, whatever each file's
+        status: changed, new and deleted files, as `git status` shows them
+        (what .gitignore leaves out, such as TODO.md, ME.md and locks/,
+        stays out). The file of a locked issue is left out, even when it
+        is staged: an agent is writing it, and commits it itself. One
+        commit, its message naming whose changes and which files (an
+        issue by its name, another file by its path). It prints a line per
+        file committed, with what changed in it: `new`, `deleted`, `moved
+        from <path>`, its status as `Ready for Owner → Paused`, or
+        `changed`; then one per file left out, `locked, not committed`.
+        With nothing to commit, it says so. It neither pulls nor pushes.
+        An agent runs it first in a round, and `make issues-push` runs it
+        before the push.
     who
         Print who I am, and the people.
     list [--color] [--mine] [--reverse]
@@ -887,6 +901,137 @@ def who():
         print(f"{person.folder:<{width}}  {person.name}")
 
 
+# ---------------------------------------------------------------- commit
+
+# How many names a commit's message lists before it counts the rest.
+MESSAGE_NAMES = 6
+# `git status`'s codes for a file that a merge or a rebase left unmerged.
+UNMERGED = {"DD", "AU", "UD", "UA", "DU", "AA", "UU"}
+
+
+def issue_name(path):
+    """The issue a file is, by its bare name, from its path in the issues
+    directory (open/<folder>/<issue>.md, or closed/<issue>.md); None for any
+    other file."""
+    parts = path.split("/")
+    if (len(parts) == 3 and parts[0] == "open" or len(parts) == 2 and parts[0] == "closed") \
+            and parts[-1].endswith(".md") and NAME.fullmatch(parts[-1][:-3]):
+        return parts[-1][:-3]
+    return None
+
+
+def is_locked(path):
+    return path is not None and issue_name(path) is not None \
+        and os.path.exists(lock_file(issue_name(path)))
+
+
+def changes():
+    """What `git status` shows in the issues directory, as (code, path, old):
+    git's two letters, the path from the directory, and for a file that the
+    index has as renamed or copied, the path it came from. The untracked
+    files one by one, not their folder."""
+    what = "nothing is committed"
+    # The directory may be below the repository's root (git's paths are from
+    # the root), and nothing outside it is looked at.
+    prefix = git_or_exit(what, "rev-parse", "--show-prefix").stdout.strip()
+    out = git_or_exit(what, "status", "--porcelain", "-z", "--untracked-files=all",
+                      "--", ".").stdout
+    fields = out.split("\0")
+    found = []
+    i = 0
+    while i < len(fields) and fields[i]:
+        code, path = fields[i][:2], fields[i][3:]
+        # A rename or a copy: its new path, then the old one.
+        old = fields[i + 1] if code[0] in "RC" else None
+        i += 2 if old is not None else 1
+        found.append((code, path[len(prefix):],
+                      old[len(prefix):] if old is not None else None))
+    return found
+
+
+def status_at(lines):
+    """The label ticked in these lines' status block; None when there is no
+    block, or nothing is ticked."""
+    _, checked, seen = boxes(lines, LABELS)
+    return checked if seen == set(LABELS) else None
+
+
+def what_changed(code, path, old):
+    """How `commit` names a file's change: new, deleted, moved, an issue's
+    status that changed, or else just changed."""
+    if code == "??" or code[0] in "AC":
+        return "new"
+    if code[0] == "R":
+        return f"moved from {old}"
+    if "D" in code:
+        return "deleted"
+    if issue_name(path) is not None:
+        try:
+            before = git("show", f"HEAD:./{path}")
+        except UnicodeDecodeError:
+            return "changed"
+        was = status_at(before.stdout.split("\n")) if before.returncode == 0 else None
+        now = status_at(read_lines(in_issues(path)))
+        if was and now and was != now:
+            return f"{was} → {now}"
+    return "changed"
+
+
+def whose():
+    """My name, for a commit's message; None when ME.md or the people table
+    can't say (a commit doesn't need it)."""
+    try:
+        mine, _ = me_or_why(people())
+    except SystemExit:
+        return None
+    return mine.name if mine else None
+
+
+def commit():
+    found = changes()
+    unmerged = [path for code, path, _ in found if code in UNMERGED]
+    if unmerged:
+        sys.exit(f"{in_issues(unmerged[0])} is unmerged: a pull stopped on a conflict. "
+                 f"`git -C {ISSUES} rebase --abort` puts the directory back; nothing is "
+                 f"committed")
+    # A file staged as new and then deleted was never committed, and is gone:
+    # nothing to commit for it.
+    found = [(code, path, old) for code, path, old in found if code != "AD"]
+    # A locked issue's file is an agent's, which commits it at its hand-off.
+    left_out = sorted(path for code, path, old in found if is_locked(path) or is_locked(old))
+    files = sorted(((issue_name(path) or path, path, old, what_changed(code, path, old), code)
+                    for code, path, old in found if not (is_locked(path) or is_locked(old))))
+    names = list(dict.fromkeys(shown for shown, _, _, _, _ in files))
+    if not files:
+        for path in left_out:
+            print(f"{issue_name(path) or path}: locked, not committed")
+        print("nothing to commit")
+        return
+    name = whose()
+    message = (f"{name}'s changes: " if name else "Changes: ") \
+        + ", ".join(names[:MESSAGE_NAMES]) \
+        + (f" and {len(names) - MESSAGE_NAMES} more" if len(names) > MESSAGE_NAMES else "")
+    # By path, so that what is left out stays as it was, staged or not: the
+    # untracked files are added (git commits a path only once it knows it),
+    # and the commit takes the named paths as they are on the disk.
+    new = [path for _, path, _, _, code in files if code == "??"]
+    paths = sorted({p for _, path, old, _, _ in files for p in (path, old) if p is not None})
+    if new:
+        git_or_exit("nothing is committed", "--literal-pathspecs", "add", "--", *new)
+    result = git("--literal-pathspecs", "commit", "-q", "-m", message, "--", *paths)
+    if result.returncode != 0:
+        # The index as it was: the files just added were in it as nothing.
+        if new:
+            git("--literal-pathspecs", "rm", "-q", "--cached", "--", *new)
+        sys.exit(f"nothing is committed: `git commit` failed:\n"
+                 f"{(result.stderr or result.stdout).strip()}")
+    for shown, _, _, kind, _ in files:
+        print(f"{shown}: {kind}")
+    for path in left_out:
+        print(f"{issue_name(path) or path}: locked, not committed")
+    print(f"committed: {message}")
+
+
 # ---------------------------------------------------------------- list
 
 # `list --color`: each status in bold, in a dark color of the 8 standard ANSI ones (or, for
@@ -1188,6 +1333,8 @@ def command(args):
             return lambda: release(parsed[0][0], parsed[0][1], "--long-lines" in parsed[1])
     if name == "status" and not rest:
         return show_status
+    if name == "commit" and not rest:
+        return commit
     if name == "who" and not rest:
         return who
     if name == "ask" and len(rest) >= 3:

@@ -12,7 +12,7 @@ description:
 
 # The Darais Issues Workflow
 
-Version 2.3.0. `CHANGELOG.md`, beside this file, lists what changed
+Version 2.4.0. `CHANGELOG.md`, beside this file, lists what changed
 between versions.
 
 A way for people and their AI agents to work through a project's tasks
@@ -217,13 +217,17 @@ ignores the folder (`/issues/` in its `.gitignore`).
   and does nothing else. (The `SessionStart` hook's line says so too,
   where the project's remote has the branch and the checkout no clone.)
 - **The remote's `issues` branch is the one master copy of the issues.**
-  A round starts by pulling it, and every hand-off ends by pushing it
-  (see "A round"). Nothing else pulls or pushes it: `issues.py list` and
+  A round starts by committing its person's changes, pulling it and
+  pushing it, and every hand-off ends by pushing it (see "A round"); a
+  person does the same by hand with `make issues-pull` and `make
+  issues-push`. Nothing else pulls or pushes it: `issues.py list` and
   `make watch` read the local files only.
-- **Issue files are committed in the issues directory,** by name: `git -C
-  issues add <file>`, then `git -C issues commit`. A pull or a push there
-  is three commands for an Agent in a sandbox, each a command of its own,
-  since a sandbox lets only a plain `git pull` or `git push` through:
+- **Issue files are committed in the issues directory:** its person's
+  changes all together, by `issues.py commit` at the start of a round,
+  and the Agent's own by name: `git -C issues add <file>`, then `git -C
+  issues commit`. A pull or a push there is three commands for an Agent
+  in a sandbox, each a command of its own, since a sandbox lets only a
+  plain `git pull` or `git push` through:
 
       cd issues
       git pull --rebase --autostash origin issues
@@ -233,13 +237,17 @@ ignores the folder (`/issues/` in its `.gitignore`).
 - **A pull rebases, and nothing is ever pushed with force.** The pull
   moves only this checkout's own commits that aren't pushed yet, on top
   of what others pushed. `--autostash` sets aside what isn't committed
-  (the person's half-written answers) and puts it back. A push that is
-  refused means someone else pushed first: pull, and push again.
+  (the file of an issue an Agent holds, or what the person wrote since
+  the round's commit) and puts it back. A push that is refused means
+  someone else pushed first: pull, and push again.
 - **A pull that stops on a conflict** means two people changed one file,
   which the rules of "Assignment" make rare. The Agent puts the folder
   back as it was (`git -C issues rebase --abort`), changes nothing more,
-  and tells its person which file it is. (One conflict it settles
-  itself: its own assignment that lost a race, in "Assignment".)
+  and tells its person which file it is. The abort is sound because the
+  round committed its person's changes before it pulled: the conflict is
+  between two commits, and the abort leaves their text whole, in its
+  commit. (One conflict it settles itself: its own assignment that lost
+  a race, in "Assignment".)
 - **At the project's root, `issues` names the folder.** The project's
   own repository gets no local branch `issues`: git couldn't tell the
   two apart there (`git log issues` is refused). Where the branch must
@@ -429,8 +437,9 @@ it:
 3. **Handing back.** The person asked runs `issues.py answer <issue>`:
    it checks that the block has text, ticks "Ready for Owner" and removes
    the `Owner Blocked On:` line. Then the file is committed and pushed:
-   by them, or by their Agent when they ask, or at the start of its next
-   round (step 2 of "A round").
+   by them (`make issues-push`), or by their Agent when they ask, or at
+   the start of its next round (step 1 of "A round"), which publishes
+   everything they wrote.
 4. **The Owner goes on** from there, by hand or by ticking "Ready for
    Agent".
 
@@ -443,49 +452,66 @@ hand does the same.
 1. **Check this skill is current** (see "Keeping this skill current":
    nothing to run when the hook's line is in context, or after the
    session's first round), and read the project's `PROJECT.md` and, if
-   there is one, the issues directory's `README.md`. **Pull twice:** the
-   issues, so that the round sees what others assigned, moved and
-   answered, and then the code, so that work starts from what others
-   merged:
+   there is one, the issues directory's `README.md`. **Then commit its
+   person's changes, pull twice, and push,** each a plain command of its
+   own, from the project's root:
 
+       python3 <checkout>/issues.py commit
        cd issues
        git pull --rebase --autostash origin issues
+       git push origin issues
        cd ..
        git pull --ff-only origin <main branch>
 
-   each a plain command of its own ("Where the issues live" has the
-   first, and what to do when it stops on a conflict). The second is
-   always a fast-forward: the main checkout has no commits of its own. If
-   a pull fails for want of a network, the Agent says so and goes on.
-   Then **triage with `issues.py list --mine`**, before reading any
-   issue: only the files it shows as "Ready for Agent" (or an "Agent
-   Working" that may be stale, see "The script, and locks"), and not
-   marked "awaiting response", are this round's work, and only they are
-   read further. The rest ("Ready for Owner", "Owner Blocked", "Agent
-   Blocked", "Paused", and "awaiting response") aren't opened, beyond
-   checking a blocked issue's blockers, which the list also shows.
-   Issues assigned to other people, and unassigned ones, are no part of a
-   round.
-2. **Commit its person's changes** in the issues directory (their
-   responses, status boxes they set) before working on them, so that
-   their changes and the Agent's are separate commits. The box is the
-   signal that they're done: commit the changes of one of their issues
-   only once it's "Ready for Agent". One still "Ready for Owner" (or
-   "Owner Blocked", or "Paused") may be half written: leave its changes
-   uncommitted and untouched, and keep them out of the Agent's own
-   commits (stage files by name, never all of `open/` at once). So the
-   Owner ticks the box last. What its person wrote elsewhere is
-   committed when they say so: an issue they made that is unassigned or
-   someone else's, or an answer in someone else's issue. One case needs
-   no saying: an answer on which
-   they have run `issues.py answer` (the issue names them in its last
-   block, which has text, and is no longer "Owner Blocked") is committed
-   and pushed here. Among the issues of step 4, one whose response asks
-   for a merge comes first (see "Merging into the main branch"). The
-   commit of its person's changes is the one thing done with a ready
-   issue before it is taken (taking it changes its status box, which
-   would put the Agent's change in the Owner's commit); what the changes
-   ask for is thought about after the lock.
+   `issues.py commit` is the round's first act in the issues directory:
+   one commit of everything its person changed there (step 2), with a
+   line for each file. It comes before the pull so that the pull rebases
+   a real commit. A conflict with what others pushed then stops the
+   rebase, and `git -C issues rebase --abort` undoes it whole, with the
+   person's text safe in its commit ("Where the issues live" says what to
+   do). Left uncommitted, that text would be set aside by `--autostash`
+   and put back after the rebase had finished, and a conflict with it
+   would leave conflict markers in their file, with no rebase to abort
+   and a pull that reports success. `--autostash` stays for what
+   `commit` leaves out: the file of an issue that an Agent holds, perhaps
+   in another session. The pull of the issues lets the round see what
+   others assigned, moved and answered. The push publishes the commit:
+   it is run when `commit` made one, or when the folder is ahead of the
+   remote for another reason, such as an earlier push that failed (after
+   the pull, `git status -sb` there says `ahead`). The pull of
+   the code lets work start from what others merged, and is always a
+   fast-forward: the main checkout has no commits of its own. If a pull
+   or the push fails for want of a network, the Agent says so and goes
+   on.
+2. **Everything its person wrote is published** at the start of every
+   round, half written or not, in their own issues and in others': an
+   answer they are still writing, a box they ticked (a pause, say), an
+   issue they made, for themselves, for someone else or for no one. So
+   everyone in the project sees where each issue stands. **The status
+   box alone says what an Agent works on** (with the response block, see
+   "An issue"): what is written in an issue hands nothing over, and an
+   Agent never works on an issue that is "Ready for Owner", "Owner
+   Blocked" or "Paused", nor on one "awaiting response". A person hands
+   an issue to their Agent by ticking "Ready for Agent", or with
+   `issues.py answer`, once their answer is whole. Then **triage with
+   `issues.py list --mine`**, before reading any issue: only the files it
+   shows as "Ready for Agent" (or an "Agent Working" that may be stale,
+   see "The script, and locks"), and not marked "awaiting response", are
+   this round's work, and only they are read further. The rest ("Ready
+   for Owner", "Owner Blocked", "Agent Blocked", "Paused", and "awaiting
+   response") aren't opened, beyond checking a blocked issue's blockers,
+   which the list also shows. Issues assigned to other people, and
+   unassigned ones, are no part of a round. Among the issues of step 4,
+   one whose response asks for a merge comes first (see "Merging into
+   the main branch"). The commit of its person's changes is the one thing
+   done with a ready issue before it is taken (taking it changes its
+   status box, which would put the Agent's change in the Owner's commit);
+   what the changes ask for is thought about after the lock. **The
+   Agent's own commits stage files by name** (`git -C issues add
+   <file>`), never all of `open/` at once: its person may write in an
+   issue while the round goes on, and that is published by the next
+   round's commit (or their `make issues-push`), not slipped into one of
+   the Agent's.
 3. **`TODO.md` first,** if it's "Ready for Agent". Lock it before
    anything else, as any issue (`issues.py take TODO`, which checks
    "Agent Working"). Turn each of
@@ -532,8 +558,9 @@ hand does the same.
    its file is committed in the issues directory and the `issues` branch
    is pushed; if the issue's branch has new commits, that branch is
    pushed too (`git push origin issue/<issue>`). So is the file after an
-   `assign`, an `ask` or an `answer`. Nothing else is pushed: the main
-   branch only by a merge that a person asked for.
+   `assign`, an `ask` or an `answer`, and so is its person's commit of
+   step 1. Nothing else is pushed: the main branch only by a merge that a
+   person asked for.
 7. **New work found along the way** becomes a new issue, assigned to the
    same person, with `Parent:` naming the issue it came from
    (`issues.py new <issue> --status working --parent <issue>`): written
@@ -610,14 +637,15 @@ hand does the same.
 ## The script, and locks
 
 `issues.py`, beside this file, is how the Agent takes, releases, makes,
-assigns and lists issues. It finds the issues directory from `--dir
-DIR`, or the `ISSUES_DIR` environment variable, or else `issues/` in the
-working directory, and an issue by its bare name, in whichever folder of
-`open/` it is (`TODO` is `TODO.md`). Whenever it sets a status it writes
-the whole block, in its order. The git it runs is the issues directory's
-own (`git -C <issues directory>`). It never pulls or pushes, except with
-`assign --sync`, which is for a person: an Agent runs a pull or a push as
-a plain command of its own, since a sandbox lets only that through.
+assigns and lists issues, and commits its person's changes. It finds
+the issues directory from `--dir DIR`, or the `ISSUES_DIR` environment
+variable, or else `issues/` in the working directory, and an issue by
+its bare name, in whichever folder of `open/` it is (`TODO` is
+`TODO.md`). Whenever it sets a status it writes the whole block, in its
+order. The git it runs is the issues directory's own (`git -C <issues
+directory>`). It never pulls or pushes, except with `assign --sync`,
+which is for a person: an Agent runs a pull or a push as a plain
+command of its own, since a sandbox lets only that through.
 
 Several Agents of one person may work on their issues at once, each on
 the issues it has locked. (Assignment keeps people apart; locks keep one
@@ -669,11 +697,26 @@ person's Agents apart, and are local to one machine.)
   folder (its own person's by default; `unassigned` gives it up) and sets
   its `Assigned:` line, as one commit of just that when git tracks the
   file. It refuses a file with uncommitted changes, so that nobody's
-  half-written text is committed with the move. See "Assignment" for the
+  text is committed under the move's name (`issues.py commit` commits
+  it first, as its own). See "Assignment" for the
   pull before it and the push after it.
 - **`issues.py ask <issue> <person> <what for>`** and **`issues.py answer
   <issue>`** pass an issue between people: see "Passing an issue between
   people".
+- **`issues.py commit`** commits every change in the issues directory,
+  whatever each file's status: changed, new and deleted files, as `git
+  status` shows them (the directory's `.gitignore` keeps out `TODO.md`,
+  `ME.md` and `locks/`). It leaves out the file of a locked issue, even
+  one that is staged, since an Agent is writing it and commits it at its
+  hand-off. One commit, named for whose changes and which files
+  (`David's changes: coa-cards, demo-names, PROJECT.md`, the first six,
+  then how many more), with a line for each file: `new`, `deleted`,
+  `moved from <path>`, an issue's status when it changed (`Ready for
+  Owner → Paused`), or `changed`; and a line for each file left out,
+  `locked, not committed`. With nothing to commit it says so. It neither
+  pulls nor pushes. It is the first step of a round, and of `make
+  issues-push`. It stages only what it commits, by path, and a failure
+  of git leaves the index as it was.
 - **`issues.py who`** prints who this checkout's person is, and the
   people.
 - **`issues.py list`** prints one line per file, `TODO.md` and the open

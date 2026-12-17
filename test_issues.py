@@ -6,7 +6,7 @@ issues.py on it as a command, with --dir, as an agent or a person would.
 
 The tests that need a git repository (`assign` on tracked files, `assign
 --sync` against a bare "remote" with two clones, `migrate` with `git mv`,
-and issues-setup.sh, which makes the issues directory's clone)
+`commit`, and issues-setup.sh, which makes the issues directory's clone)
 skip themselves where no repository can be made: where `git init` fails in
 a temporary folder, as in a sandbox that may not write a repository's hooks
 and config, or where there is no git. Elsewhere they all run.
@@ -1568,6 +1568,214 @@ class MigrateTracked(GitCase):
 
 
 @needs_git
+class Commit(GitCase):
+    """`commit`: everything its person changed, in one commit, but a locked
+    issue's file. The issues directory here is below the repository's root;
+    `test_at_the_root` has it as the root, as in a project."""
+
+    def set_status(self, relative, status, more=""):
+        text = self.read(relative)
+        lines = text.split("\n")
+        self.write(relative, block(status) + "\n".join(lines[len(LABELS):]) + more)
+
+    def committed(self, *args, **options):
+        """Run commit; check that it made one commit, on the last, and
+        neither pulled nor pushed. Its output's lines."""
+        start = self.head(self.a)
+        remote = self.head(self.remote)
+        result = self.ok("commit", *args, **options)
+        self.assertEqual(self.git(self.a, "rev-parse", "HEAD~1").strip(), start)
+        self.assertEqual(self.head(self.remote), remote)
+        return result.stdout.splitlines()
+
+    def test_a_changed_status_alone(self):
+        self.set_status("open/david/y.md", "Paused")
+        self.assertEqual(self.committed(), ["y: Ready for Agent → Paused",
+                                            "committed: David's changes: y"])
+        self.assertEqual(self.subject(self.a), "David's changes: y")
+        self.assertEqual(self.changed(self.a), ["issues/open/david/y.md"])
+        self.assertEqual(self.dirty(self.a), "")
+
+    def test_a_half_written_answer_in_a_paused_issue_is_committed_whole(self):
+        self.set_status("open/unassigned/x.md", "Paused", response("DAVID", "Half of an"))
+        text = self.read("open/unassigned/x.md")
+        self.assertEqual(self.committed()[0], "x: Ready for Owner → Paused")
+        self.assertEqual(self.git(self.a, "show", "HEAD:issues/open/unassigned/x.md"), text)
+        # More of it, the status unchanged: just changed.
+        self.write("open/unassigned/x.md", text + "answer.\n")
+        self.assertEqual(self.committed()[0], "x: changed")
+        self.assertEqual(self.dirty(self.a), "")
+
+    def test_a_new_file_and_a_deleted_file(self):
+        # In a folder that didn't exist: the file, not its folder.
+        self.issue("z", "will", status="Ready for Owner")
+        os.remove(self.path("open/unassigned/x.md"))
+        self.assertEqual(self.committed(), ["x: deleted", "z: new",
+                                            "committed: David's changes: x, z"])
+        self.assertEqual(self.changed(self.a),
+                         ["issues/open/unassigned/x.md", "issues/open/will/z.md"])
+        self.assertEqual(self.dirty(self.a), "")
+
+    def test_a_staged_move(self):
+        os.makedirs(self.path("closed"))
+        self.git(self.a, "mv", "issues/open/unassigned/x.md", "issues/closed/x.md")
+        self.assertEqual(self.committed(), ["x: moved from open/unassigned/x.md",
+                                            "committed: David's changes: x"])
+        self.assertEqual(self.changed(self.a),
+                         ["issues/closed/x.md", "issues/open/unassigned/x.md"])
+        self.assertEqual(self.dirty(self.a), "")
+
+    def test_a_locked_issue_is_left_out(self):
+        self.ok("take", "y")
+        self.set_status("open/unassigned/x.md", "Paused")
+        self.assertEqual(self.committed(), ["x: Ready for Owner → Paused",
+                                            "y: locked, not committed",
+                                            "committed: David's changes: x"])
+        self.assertEqual(self.changed(self.a), ["issues/open/unassigned/x.md"])
+        self.assertEqual(self.dirty(self.a), " M issues/open/david/y.md\n")
+        self.assertEqual(self.status("open/david/y.md"), "Agent Working")
+
+    def test_a_new_issue_an_agent_is_writing_is_left_out(self):
+        self.ok("new", "z", "--status", "working")
+        self.assertEqual(self.ok("commit").stdout, "z: locked, not committed\nnothing to commit\n")
+        self.assertEqual(self.dirty(self.a), "?? issues/open/david/z.md\n")
+
+    def test_a_locked_issue_already_staged_is_not_committed(self):
+        self.write("open/david/y.md", issue_text("y") + "Staged.\n")
+        self.git(self.a, "add", "issues/open/david/y.md")
+        self.write("locks/y.lock", "pid 1 2026-12-17T10:00:00\n")
+        os.remove(self.path("open/unassigned/x.md"))
+        self.assertEqual(self.committed()[:2], ["x: deleted", "y: locked, not committed"])
+        self.assertEqual(self.changed(self.a), ["issues/open/unassigned/x.md"])
+        # Still staged, as it was.
+        self.assertEqual(self.dirty(self.a), "M  issues/open/david/y.md\n")
+
+    def test_nothing_to_commit(self):
+        start = self.head(self.a)
+        self.assertEqual(self.ok("commit").stdout, "nothing to commit\n")
+        # Nor when the only change is a locked issue's.
+        self.ok("take", "y")
+        self.assertEqual(self.ok("commit").stdout, "y: locked, not committed\nnothing to commit\n")
+        self.assertEqual(self.head(self.a), start)
+
+    def test_the_message_with_several_and_with_more_than_six(self):
+        for name in ["b", "c"]:
+            self.issue(name, status="Ready for Owner")
+        self.committed()
+        self.assertEqual(self.subject(self.a), "David's changes: b, c")
+        for name in ["d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8"]:
+            self.issue(name, status="Ready for Owner")
+        self.assertEqual(len(self.committed()), 9)
+        self.assertEqual(self.subject(self.a),
+                         "David's changes: d1, d2, d3, d4, d5, d6 and 2 more")
+
+    def test_an_issue_in_two_places_is_named_once(self):
+        os.remove(self.path("open/david/y.md"))
+        self.issue("y", "will", status="Ready for Owner")
+        self.assertEqual(self.committed()[:2], ["y: deleted", "y: new"])
+        self.assertEqual(self.subject(self.a), "David's changes: y")
+
+    def test_without_me(self):
+        os.remove(self.path("ME.md"))
+        self.set_status("open/david/y.md", "Paused")
+        self.committed()
+        self.assertEqual(self.subject(self.a), "Changes: y")
+        self.i_am("nobody")
+        self.set_status("open/david/y.md", "Ready for Owner")
+        self.committed()
+        self.assertEqual(self.subject(self.a), "Changes: y")
+
+    def test_someone_else_commits_under_their_name(self):
+        self.ok("assign", "x", "will")
+        # Will's checkout, as `a` stands in for it.
+        self.i_am("will")
+        self.write("open/will/x.md", self.read("open/will/x.md") + "Another.\n")
+        self.committed()
+        self.assertEqual(self.subject(self.a), "Will's changes: x")
+
+    def test_todo_me_and_locks_are_never_committed(self):
+        self.write("TODO.md", block("Ready for Agent") + "\n- a request\n")
+        self.write("ME.md", "david\n\n")
+        self.write("locks/gone.lock", "pid 1\n")
+        self.assertEqual(self.ok("commit").stdout, "nothing to commit\n")
+        self.set_status("open/david/y.md", "Paused")
+        self.committed()
+        self.assertEqual(self.changed(self.a), ["issues/open/david/y.md"])
+        self.assertEqual(self.dirty(self.a), "")
+        self.assertTrue(self.exists("TODO.md"))
+
+    def test_files_outside_open(self):
+        self.write("PROJECT.md", PROJECT + "- **More:** nothing.\n")
+        os.makedirs(self.path("mocks/x"))
+        with open(self.path("mocks/x/y.png"), "wb") as f:
+            f.write(b"\x89PNG\r\n\x1a\n\xff\x00")
+        self.assertEqual(self.committed(), ["PROJECT.md: changed", "mocks/x/y.png: new",
+                                            "committed: David's changes: PROJECT.md, "
+                                            "mocks/x/y.png"])
+        self.assertEqual(self.changed(self.a), ["issues/PROJECT.md", "issues/mocks/x/y.png"])
+
+    def test_nothing_outside_the_issues_directory(self):
+        self.write("README.md", "the project\n", directory=self.a)
+        self.assertEqual(self.ok("commit").stdout, "nothing to commit\n")
+        self.assertEqual(self.dirty(self.a), "?? README.md\n")
+
+    def test_a_failure_of_git_leaves_everything_as_it_was(self):
+        hook = os.path.join(self.a, ".git", "hooks", "pre-commit")
+        os.makedirs(os.path.dirname(hook), exist_ok=True)
+        with open(hook, "w") as f:
+            f.write("#!/bin/sh\necho 'the hook says no' >&2\nexit 1\n")
+        os.chmod(hook, 0o755)
+        self.issue("z", status="Ready for Owner")
+        self.set_status("open/david/y.md", "Paused")
+        self.git(self.a, "add", "issues/open/david/y.md")
+        start, before = self.head(self.a), self.dirty(self.a)
+        result = self.fails("commit", saying="the hook says no")
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(self.head(self.a), start)
+        self.assertEqual(self.dirty(self.a), before)
+        self.assertEqual(before, "M  issues/open/david/y.md\n?? issues/open/david/z.md\n")
+
+    def test_refuses_an_unmerged_file(self):
+        self.set_status("open/david/y.md", "Paused")
+        self.git(self.a, "commit", "-q", "-am", "mine")
+        self.write("open/david/y.md", issue_text("y", status="Agent Blocked"),
+                   directory=self.b_dir)
+        self.git(self.b, "commit", "-q", "-am", "theirs")
+        self.git(self.b, "push", "-q", "origin", "main")
+        result = subprocess.run(["git", "-C", self.a, "pull", "-q", "--rebase", "origin", "main"],
+                                capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        start = self.head(self.a)
+        self.fails("commit", saying="rebase --abort")
+        self.assertEqual(self.head(self.a), start)
+
+    def test_needs_a_repository(self):
+        directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, directory, True)
+        self.write("PROJECT.md", PROJECT, directory=directory)
+        self.fails("commit", saying="nothing is committed", directory=directory)
+
+    def test_at_the_root(self):
+        # As in a project: the issues directory is a clone of its own.
+        issues = os.path.join(self.root, "issues")
+        self.git(self.root, "init", "-q", "-b", "issues", issues)
+        self.settings(issues)
+        self.write(".gitignore", "/ME.md\n/TODO.md\n/locks/\n", directory=issues)
+        self.write("PROJECT.md", PROJECT, directory=issues)
+        self.write("open/david/y.md", issue_text("y"), directory=issues)
+        self.git(issues, "add", "-A")
+        self.git(issues, "commit", "-q", "-m", "start")
+        self.write("ME.md", "david\n", directory=issues)
+        self.write("open/david/y.md", issue_text("y", status="Paused"), directory=issues)
+        self.write("open/will/z.md", issue_text("z", assigned="Will"), directory=issues)
+        result = self.ok("commit", directory=issues)
+        self.assertEqual(result.stdout.splitlines(),
+                         ["y: Ready for Agent → Paused", "z: new",
+                          "committed: David's changes: y, z"])
+        self.assertEqual(self.git(issues, "status", "--porcelain"), "")
+
+
+@needs_git
 class Setup(unittest.TestCase):
     """issues-setup.sh: a bare "remote" of a project whose main branch ignores
     issues/ and whose `issues` branch holds the issues directory, and
@@ -1991,6 +2199,25 @@ class Watch(Case):
         self.assertIn("\nISSUES_PY = python3 $(ISSUES_SKILL)/issues.py\n", text)
         self.assertIn("\nwatch:\n\t@sh $(ISSUES_SKILL)/watch.sh\n\n", text)
 
+
+@unittest.skipUnless(shutil.which("make"), "no make")
+class MakeIssues(unittest.TestCase):
+    """The Makefile's pull and push of the issues, as `make -n` shows them."""
+
+    def commands(self, target):
+        result = subprocess.run(["make", "-s", "-n", "-f", MAKEFILE, target],
+                                capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result.stdout.splitlines()
+
+    def test_issues_push_commits_everything_then_pushes(self):
+        self.assertEqual(self.commands("issues-push"),
+                         ["python3 ~/.claude/skills/darais-issues-workflow/issues.py commit",
+                          "git -C issues push origin issues"])
+
+    def test_issues_pull(self):
+        self.assertEqual(self.commands("issues-pull"),
+                         ["git -C issues pull --rebase --autostash origin issues"])
 
 
 if __name__ == "__main__":

@@ -20,10 +20,15 @@ watch:
 
 # The pull and the push of the issues, for a person: the issues directory is
 # a clone of the project's `issues` branch (SKILL.md, "Where the issues
-# live"). The pull sets aside what isn't committed and puts it back. (An
-# agent in a sandbox runs these as plain commands of its own instead.)
+# live"). The pull sets aside what isn't committed and puts it back. The push
+# first commits everything you changed in the issues directory, whatever each
+# issue's status (all but the file of an issue an agent has locked, which it
+# commits itself), then pushes: so a pause, or a half-written answer, is
+# published without waiting for your agent's next round, which starts the
+# same way. (An agent in a sandbox runs these as plain commands of its own.)
 .PHONY: issues-pull issues-push
 issues-pull:
 	@git -C issues pull --rebase --autostash origin issues
 issues-push:
+	@$(ISSUES_PY) commit
 	@git -C issues push origin issues

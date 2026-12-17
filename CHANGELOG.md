@@ -5,6 +5,64 @@ Each version, newest first: what changed in `SKILL.md` and `issues.py`
 what to do differently after updating, and how to migrate its issues
 directory when it must.
 
+## 2.4.0 (2026-12-17)
+
+A round begins by committing everything its person changed in the
+issues directory, whatever each file's status, and pushing it. Until
+now a round committed its person's changes only in their issues that
+were "Ready for Agent", and left the rest uncommitted, since they "may
+be half written". So when a person ticked "Paused" on an issue, that
+never reached the branch, and the people they work with never saw it;
+an answer still being written stayed out of sight too. David's
+decision: everyone should be up to date on what is going on in every
+issue, a half-written response to something paused included, so commit
+all changes to the issues first (in David's simulator project,
+2026-12-17).
+
+- **`issues.py commit`,** new: one commit of every change in the issues
+  directory (changed, new and deleted files, as `git status` shows them;
+  `.gitignore` keeps `TODO.md`, `ME.md` and `locks/` out), but the file
+  of a locked issue, which an Agent is writing and commits itself. Its
+  message names whose changes and which files: `David's changes:
+  coa-cards, demo-names, model-rules` (`Changes: ...` without `ME.md`;
+  the first six names, then `and 4 more`). It prints a line per file,
+  with what changed (`new`, `deleted`, `moved from <path>`, the status
+  as `Ready for Owner → Paused`, or `changed`), and one per file left
+  out, `locked, not committed`. It stages only what it commits, by path,
+  so a locked file stays as it was, staged or not, and a failure of git
+  leaves the index as it was. It neither pulls nor pushes.
+- **A round's steps 1 and 2** (`SKILL.md`, "A round"): `issues.py
+  commit`, from the project's root, is the round's first act in the
+  issues directory, before the pull, so that the pull rebases a real
+  commit, and a conflict is a rebase's, which `git -C issues rebase
+  --abort` undoes whole. (Text left to `--autostash` met a conflict only
+  after the rebase, as conflict markers in the person's file, from a pull
+  that reported success.) Then the two pulls, as before, and `git push
+  origin issues` in the folder. Everything its person wrote is
+  published, half written or not, in their own issues and in others';
+  the status box alone says what an Agent works on, and an Agent still
+  never works on an issue that is "Ready for Owner", "Owner Blocked" or
+  "Paused", nor on one "awaiting response". The Agent's own commits still
+  stage files by name.
+- **`make issues-push`** runs `issues.py commit`, then the push, so that
+  a person can publish a pause without a round.
+
+What a project does, on its main branch, so after its person's yes:
+replace its `Makefile`'s `issues-push` target, and the comment above
+the two issue targets, with the skill's (and the skill's version in the
+header comment, where the project's copy names it):
+
+    issues-push:
+    	@$(ISSUES_PY) commit
+    	@git -C issues push origin issues
+
+and bring part one of its `COLLABORATION.md` up to date: it now says
+that what a person writes in `issues/` is shared at their agent's next
+round, finished or not, and how to share without a round. Then set the
+workflow version in `PROJECT.md`. The first round after the update
+publishes whatever was held back until then: every change its person
+made in the issues directory, in any issue, finished or not.
+
 ## 2.3.0 (2026-12-17)
 
 `make watch`'s loop is the skill's own script, `watch.sh`, and the

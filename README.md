@@ -15,7 +15,7 @@ people setting it up.
 | File                        | What it is                                                    |
 |-----------------------------|---------------------------------------------------------------|
 | `SKILL.md`                  | the workflow, with the skill's front matter                   |
-| `issues.py`                 | takes, releases, makes, assigns and lists issues              |
+| `issues.py`                 | takes, releases, makes, assigns, lists and commits issues     |
 | `issues-setup.sh`           | makes a checkout's `issues/`: a clone of the `issues` branch  |
 | `test_issues.py`            | the tests of both: `python3 test_issues.py`                   |
 | `PROJECT.template.md`       | the settings each project fills in, as its `issues/PROJECT.md`|
@@ -154,9 +154,15 @@ standing for `python3 ~/.claude/skills/darais-issues-workflow/issues.py`:
 - **Write only in your own issues,** and in someone else's only when they
   asked you: `issues.py ask <issue> <person> <what for>` leaves a block
   for the person, who writes in it and runs `issues.py answer <issue>`.
-- **Pull before you start and push when you hand over:** `make
-  issues-pull` and `make issues-push`, which run git in `issues/`. An
-  Agent does both in its rounds; nothing does them behind your back.
+- **What you write in `issues/` is published at your Agent's next
+  round,** finished or not: a round starts by committing everything you
+  changed there, whatever each issue's status (`issues.py commit`, which
+  leaves out only an issue an Agent is writing), then pulls and pushes.
+  Your Agent still works only on what you've ticked "Ready for Agent",
+  so a half-written answer is seen, not acted on. To publish without a
+  round, a pause say, `make issues-push` commits the same way and
+  pushes; `make issues-pull` pulls. Nothing does them behind your back:
+  only a round you started, or the targets you ran.
 - **Work reaches the main branch when you write "merge"** in the issue,
   in answer to your Agent's merge request. It never merges unasked.
 
