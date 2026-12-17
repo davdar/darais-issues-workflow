@@ -5,6 +5,36 @@ Each version, newest first: what changed in `SKILL.md` and `issues.py`
 what to do differently after updating, and how to migrate its issues
 directory when it must.
 
+## 2.2.0 (2026-12-17)
+
+An issue is "Ready for Owner" only once its Agent is done with it: a new
+issue is no longer in the Owner's list as ready while it is still being
+written, and an issue's long lines are found before it is handed over,
+not after (in David's simulator project, issue `ready-for-owner-last`).
+
+- **`issues.py new <issue> --status working`** makes an issue "Agent
+  Working", locked and read-only, as if `take` had been run on it in the
+  same instant. An Agent makes its issues this way (`SKILL.md`, "A
+  round", steps 3 and 7), writes the first section, and releases the
+  issue as any other. Until now `new` could start an issue only "Ready
+  for Owner" or "Ready for Agent", so an Agent's new issue said it was
+  ready for someone for as long as its writing took. It is refused with
+  `--for` and `--unassigned`.
+- **`issues.py release <issue> owner` refuses long lines:** while a line
+  of what the Agent wrote (the text after the last response block that
+  was answered, or the whole file when none was) is over 100 characters,
+  it lists those lines and leaves the issue locked. `--long-lines`
+  releases all the same, for a line that can't be shorter. It doesn't
+  check `TODO.md`, nor that tables are aligned.
+- **"Ready for Owner" is the last thing an Agent does with an issue**
+  (`SKILL.md`, "An issue"): the text is complete and checked, and only
+  then is it released. An Agent that finds a mistake in an issue it has
+  released says so in its reply, and fixes it when the issue next comes
+  back.
+
+It changes how an Agent makes and releases an issue, and no file of a
+project beyond its workflow version.
+
 ## 2.1.1 (2026-12-16)
 
 - **A "Merge request" section only when an issue's work looks finished**

@@ -296,6 +296,77 @@ class Locks(Case):
             self.ok("release", "a", "owner")
             self.assertEqual(self.status("open/david/a.md"), "Ready for Owner")
 
+    def test_release_owner_refuses_long_lines_in_what_the_agent_wrote(self):
+        path = self.issue("a", body="x" * 100 + "\n\n" + "y" * 101 + "\n" + "z" * 120 + "\n")
+        lines = self.read("open/david/a.md").split("\n")
+        first, second = lines.index("y" * 101) + 1, lines.index("z" * 120) + 1
+        self.ok("take", "a")
+        result = self.fails("release", "a", "owner",
+                            saying=f"a: 2 of its new lines are over 100 characters "
+                                   f"(lines {first}, {second})")
+        self.assertIn("issues.py release a owner --long-lines", result.stderr)
+        self.assertTrue(self.exists("locks/a.lock"))
+        self.assertEqual(self.status("open/david/a.md"), "Agent Working")
+        self.assertFalse(os.stat(path).st_mode & stat.S_IWUSR)
+        self.ok("release", "a", "owner", "--long-lines")
+        self.assertEqual(self.status("open/david/a.md"), "Ready for Owner")
+        self.assertFalse(self.exists("locks/a.lock"))
+
+    def test_release_owner_says_one_long_line_and_cuts_a_long_list(self):
+        self.issue("a", body="y" * 101 + "\n")
+        self.ok("take", "a")
+        self.fails("release", "a", "owner",
+                   saying="a: 1 of its new lines is over 100 characters (line 13)")
+        self.ok("release", "--long-lines", "a", "owner")
+        self.issue("b", body=("y" * 101 + "\n") * 12)
+        self.ok("take", "b")
+        result = self.fails("release", "b", "owner", saying="12 of its new lines are over")
+        self.assertIn("(lines 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, ...)", result.stderr)
+
+    def test_release_owner_counts_characters_not_bytes(self):
+        self.issue("a", body="é" * 100 + "\n" + "x" * 100 + "\r\n")
+        self.ok("take", "a")
+        self.ok("release", "a", "owner")
+
+    def test_release_owner_checks_only_what_follows_the_last_answered_block(self):
+        # Long lines before an answered block, and in it, were handed over in
+        # an earlier round; an empty block after them changes nothing.
+        old = "o" * 150 + "\n" + response("DAVID", "d" * 150 + "\n")
+        for body, refused in [(old, False),
+                              (old + "\nShort.\n" + response("DAVID"), False),
+                              (old + "\n" + "n" * 101 + "\n", True),
+                              (old + "\n" + "n" * 101 + "\n" + response("DAVID"), True),
+                              ("o" * 150 + "\n" + response(None, "fine\n"), False),
+                              # No block was answered: the whole file is the agent's.
+                              ("o" * 150 + "\n" + response("DAVID"), True)]:
+            # Released without a lock: `take` refuses an empty last block.
+            self.issue("a", body=body)
+            if refused:
+                self.fails("release", "a", "owner", saying="over 100 characters")
+                self.assertEqual(self.status("open/david/a.md"), "Ready for Agent")
+                self.ok("release", "a", "owner", "--long-lines")
+            else:
+                self.ok("release", "a", "owner")
+            self.assertEqual(self.status("open/david/a.md"), "Ready for Owner")
+
+    def test_release_checks_long_lines_only_for_owner_and_not_in_todo(self):
+        for word, label in [("blocked", "Agent Blocked"), ("working", "Agent Working"),
+                            ("agent", "Ready for Agent")]:
+            self.issue("a", body="y" * 101 + "\n")
+            self.ok("take", "a")
+            self.ok("release", "a", word)
+            self.assertEqual(self.status("open/david/a.md"), label)
+        self.write("TODO.md", block("Ready for Agent") + "\n- " + "y" * 101 + "\n")
+        self.ok("take", "TODO")
+        self.ok("release", "TODO", "owner")
+        self.assertEqual(self.status("TODO.md"), "Ready for Owner")
+
+    def test_release_refuses_other_options(self):
+        self.issue("a")
+        self.fails("release", "a", "owner", "--short-lines",
+                   saying="issues.py [--dir DIR] <command>")
+        self.fails("release", "a", saying="issues.py [--dir DIR] <command>")
+
     def test_unblock(self):
         self.issue("a", status="Agent Blocked", header=["Agent Blocked On: b, c", "Parent: p"],
                    body="Agent Blocked On: this line is text\n")
@@ -458,6 +529,56 @@ class New(Case):
                    saying="`--status agent` is for an issue of your own")
         self.assertFalse(self.exists("open"))
         self.ok("new", "a", "--for", "will", "--status", "owner")
+
+    def test_status_working_makes_it_taken(self):
+        result = self.ok("new", "a", "--status", "working", "--parent", "p")
+        path = self.path("open/david/a.md")
+        self.assertEqual(result.stdout, path + "\n")
+        self.assertIn("a locked; its file is read-only", result.stderr)
+        self.assertEqual(self.read("open/david/a.md"), block("Agent Working")
+                         + "\nAssigned: David\nParent: p\n\n# a: \n")
+        self.assertTrue(self.exists("locks/a.lock"))
+        self.assertFalse(os.stat(path).st_mode & stat.S_IWUSR)
+        self.assertIn("a", self.ok("status").stdout)
+        self.assertIn("locked", self.ok("list").stdout)
+        # It is held as a taken issue is: written, then released.
+        self.fails("take", "a", saying="a is locked")
+        self.ok("open", "a")
+        with open(path, "a") as f:
+            f.write("\nThe analysis.\n")
+        self.ok("release", "a", "owner")
+        self.assertEqual(self.status("open/david/a.md"), "Ready for Owner")
+        self.assertFalse(self.exists("locks/a.lock"))
+        self.assertTrue(os.stat(path).st_mode & stat.S_IWUSR)
+
+    def test_status_working_is_for_an_issue_of_my_own(self):
+        self.fails("new", "a", "--for", "will", "--status", "working",
+                   saying="`--status working` is for an issue of your own")
+        self.fails("new", "a", "--unassigned", "--status", "working",
+                   saying="nobody's agent works on an unassigned issue")
+        self.assertFalse(self.exists("open"))
+        self.assertFalse(self.exists("locks"))
+
+    def test_status_working_refuses_a_lock_left_behind(self):
+        self.write("locks/a.lock", "someone\n")
+        self.fails("new", "a", "--status", "working",
+                   saying="a is locked, though no such issue exists: someone")
+        self.assertFalse(self.exists("open"))
+        self.ok("drop", "a")
+        self.ok("new", "a", "--status", "working")
+        self.assertEqual(self.status("open/david/a.md"), "Agent Working")
+
+    def test_status_working_leaves_no_lock_when_the_name_is_refused(self):
+        self.issue("a", "will")
+        self.fails("new", "a", "--status", "working", saying="a exists already")
+        self.fails("new", "a b", "--status", "working", saying="can't name an issue")
+        self.assertFalse(self.exists("locks/a.lock"))
+        self.assertFalse(self.exists("locks/a b.lock"))
+
+    def test_refuses_a_status_that_is_not_one(self):
+        for word in ["blocked", "paused", "done"]:
+            self.fails("new", "a", "--status", word, saying="issues.py [--dir DIR] <command>")
+        self.assertFalse(self.exists("open"))
 
     def test_refuses_a_name_that_exists_open_or_closed(self):
         self.issue("a", "will")

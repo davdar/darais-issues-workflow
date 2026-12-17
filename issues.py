@@ -15,10 +15,13 @@ Locks, for an agent:
         Make a held issue's file writable (to append to it).
     shut <issue>
         Make it read-only again.
-    release <issue> owner|agent|blocked|working
+    release <issue> owner|agent|blocked|working [--long-lines]
         Set the status ("Ready for Owner", "Ready for Agent", "Agent
         Blocked" or "Agent Working"), make the file writable, remove the
         lock. `agent` is refused when the last response block is empty.
+        `owner` is refused while a line of what the agent wrote (the text
+        after the last response block that was answered) is over 100
+        characters: it lists them. --long-lines releases all the same.
     unblock <issue>
         For an "Agent Blocked" issue whose blockers have all closed:
         "Ready for Agent", and its `Agent Blocked On:` line removed. If
@@ -34,12 +37,15 @@ Locks, for an agent:
 Issues and people:
 
     new <issue> [--unassigned | --for <person>] [--parent <issue>]
-            [--status owner|agent]
+            [--status owner|agent|working]
         Make an issue's file, with its status block, `Assigned:` line and
         title line, in my folder (or unassigned/, or the person's), and
         print its path. It starts "Ready for Owner"; `--status agent`
-        starts it "Ready for Agent", which is refused with --for. Refused
-        when the name exists, open or closed.
+        starts it "Ready for Agent", which is refused with --for.
+        `--status working` is for an agent, which writes the issue next:
+        it starts "Agent Working", locked and read-only, as if taken in
+        the same instant, and is refused with --for and --unassigned.
+        Refused when the name exists, open or closed.
     assign <issue> [<person>] [--sync]
         Move the issue to the person's folder (mine by default;
         `unassigned` gives it up) and set its `Assigned:` line. A file
@@ -583,12 +589,48 @@ def take(issue):
     print(f"{issue} locked; its file is read-only: `issues.py open {issue}` before editing it")
 
 
-def release(issue, status):
+# The most characters a line of an issue has (SKILL.md, "Markdown style").
+WIDTH = 100
+
+
+def long_lines(lines):
+    """The numbers, from 1, of the lines over WIDTH characters in what the
+    agent wrote last: the text after the last response block that has text
+    in it, or the whole file when no block was answered. That block ends at
+    the first rule after its marker. What comes before it was handed over in
+    an earlier round, and isn't the agent's to change now."""
+    start = 0
+    for i, line in enumerate(lines):
+        if MARKER.fullmatch(line.rstrip()) or line.rstrip() == "REVIEWER RESPONSE":
+            rest = lines[i + 1:]
+            text = next((j for j, after in enumerate(rest) if after.strip()), None)
+            if text is not None and set(rest[text].strip()) != {"-"}:
+                end = next((j for j, after in enumerate(rest) if after.rstrip() == RULE),
+                           len(rest))
+                start = i + 1 + end
+    return [i + 1 for i, line in enumerate(lines)
+            if i >= start and len(line.rstrip("\r")) > WIDTH]
+
+
+def release(issue, status, allow_long_lines=False):
     path = issue_file(issue)
-    response = last_response(read_status(path)[0])
+    lines = read_status(path)[0]
+    response = last_response(lines)
     if status == "agent" and is_empty(response):
         sys.exit(f"{issue}: {awaiting(response)}. Release it as `owner`; or, if the agent "
                  f"has nothing to ask, remove the empty block first")
+    # "Ready for Owner" is the last thing an agent does with an issue: once
+    # it is the owner's, the agent no longer changes it, so its text is
+    # checked here, before. TODO.md's text is its owner's.
+    if status == "owner" and issue != "TODO" and not allow_long_lines:
+        long = long_lines(lines)
+        if long:
+            sys.exit(f"{issue}: {len(long)} of its new lines "
+                     f"{'is' if len(long) == 1 else 'are'} over {WIDTH} characters "
+                     f"({'line' if len(long) == 1 else 'lines'} "
+                     f"{', '.join(map(str, long[:10]))}{', ...' if len(long) > 10 else ''}). "
+                     f"Rewrap, then release; or `issues.py release {issue} owner "
+                     f"--long-lines` for a line that can't be shorter")
     set_writable(path, True)
     set_status(path, STATUSES[status])
     if os.path.exists(lock_file(issue)):
@@ -648,9 +690,13 @@ def show_status():
 
 def new(issue, options):
     table = people()
-    if "--for" in options and options.get("--status") == ["agent"]:
-        sys.exit("`--status agent` is for an issue of your own: someone else decides when "
-                 "theirs is ready for their agent")
+    status = options.get("--status", ["owner"])[0]
+    if "--for" in options and status in ("agent", "working"):
+        sys.exit(f"`--status {status}` is for an issue of your own: someone else decides "
+                 f"when theirs is ready for their agent")
+    if "--unassigned" in options and status == "working":
+        sys.exit("`--status working` is for an issue of your own: nobody's agent works on "
+                 "an unassigned issue")
     if "--unassigned" in options:
         owner = NOBODY
     elif "--for" in options:
@@ -670,9 +716,24 @@ def new(issue, options):
     if "--parent" in options:
         fields["Parent"] = options["--parent"][0]
     path = in_issues("open", owner.folder, issue + ".md")
+    # An agent's new issue is born taken: locked before its file exists, so
+    # that it is never in the list as ready for anyone while it is written.
+    if status == "working":
+        os.makedirs(in_issues("locks"), exist_ok=True)
+        try:
+            fd = os.open(lock_file(issue), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+        except FileExistsError:
+            with open(lock_file(issue)) as f:
+                sys.exit(f"{issue} is locked, though no such issue exists: "
+                         f"{f.read().strip()}. `issues.py drop {issue}` removes the lock")
+        with os.fdopen(fd, "w") as f:
+            f.write(holder() + "\n")
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    label = STATUSES[options.get("--status", ["owner"])[0]]
-    write_lines(path, compose(label, fields, [f"# {issue}: ", ""]))
+    write_lines(path, compose(STATUSES[status], fields, [f"# {issue}: ", ""]))
+    if status == "working":
+        set_writable(path, False)
+        print(f"{issue} locked; its file is read-only: `issues.py open {issue}` before "
+              f"editing it", file=sys.stderr)
     print(path)
 
 
@@ -1121,8 +1182,10 @@ def command(args):
             "drop": lambda: drop(rest[0]),
             "answer": lambda: answer(rest[0]),
         }[name]
-    if name == "release" and len(rest) == 2 and rest[1] in STATUSES:
-        return lambda: release(rest[0], rest[1])
+    if name == "release":
+        parsed = split_options(rest, flags=("--long-lines",))
+        if parsed and len(parsed[0]) == 2 and parsed[0][1] in STATUSES:
+            return lambda: release(parsed[0][0], parsed[0][1], "--long-lines" in parsed[1])
     if name == "status" and not rest:
         return show_status
     if name == "who" and not rest:
@@ -1139,7 +1202,7 @@ def command(args):
         if parsed and len(parsed[0]) == 1 and all(v is True or len(v) == 1
                                                   for v in parsed[1].values()) \
                 and not ("--unassigned" in parsed[1] and "--for" in parsed[1]) \
-                and parsed[1].get("--status", ["owner"])[0] in ("owner", "agent"):
+                and parsed[1].get("--status", ["owner"])[0] in ("owner", "agent", "working"):
             return lambda: new(parsed[0][0], parsed[1])
     if name == "assign":
         parsed = split_options(rest, flags=("--sync",))

@@ -12,7 +12,7 @@ description:
 
 # The Darais Issues Workflow
 
-Version 2.1.1. `CHANGELOG.md`, beside this file, lists what changed
+Version 2.2.0. `CHANGELOG.md`, beside this file, lists what changed
 between versions.
 
 A way for people and their AI agents to work through a project's tasks
@@ -339,7 +339,11 @@ with exactly one box checked, in that order (`issues.py list` sorts by
 it).
 
 - **Ready for Owner:** waiting for the Owner. The Agent never changes an
-  issue in this state.
+  issue in this state. So it is the last thing the Agent does with an
+  issue: the text is complete, its lines and tables are checked, and
+  only then is it released. An Agent that finds a mistake in an issue
+  it has released says so in its reply, and fixes it when the issue
+  next comes back.
 - **Ready for Agent:** the Owner's Agent may work on it, unless its last
   response block is empty (above).
 - **Agent Working:** the Agent is working on it, and holds its lock.
@@ -486,14 +490,20 @@ hand does the same.
    anything else, as any issue (`issues.py take TODO`, which checks
    "Agent Working"). Turn each of
    its items into an open issue assigned to its person (`issues.py new
-   <issue>`; small related items may share one), quoting the item in it,
-   since `TODO.md` isn't kept in git, and delete it from `TODO.md`.
+   <issue> --status working`; small related items may share one),
+   quoting the item in it, since `TODO.md` isn't kept in git, and delete
+   it from `TODO.md`. **An Agent's new issue starts "Agent Working", and
+   is released when its first section is complete:** it is never "Ready
+   for Owner" while it is being written, nor "Ready for Agent" while it
+   waits for its first section. (So the Agent holds two locks for that
+   long, `TODO.md`'s and the new issue's, one new issue at a time.)
    Analyze each new issue: if it needs no decision from the Owner, it's
-   ready to work on ("Ready for Agent", with no response block);
-   otherwise ask, ending with a response block, and leave it "Ready for
-   Owner". An issue with questions isn't worked on in the round that
-   asked them, even on what the questions don't affect: the Owner may
-   answer that the work should go differently. Then release `TODO.md`,
+   ready to work on (released "Ready for Agent", with no response
+   block); otherwise ask, ending with a response block, and release it
+   "Ready for Owner". An issue with questions isn't worked on in the
+   round that asked them, even on what the questions don't affect: the
+   Owner may answer that the work should go differently. Then release
+   `TODO.md`,
    empty, as "Ready for Owner" (`issues.py release TODO owner`): the
    Owner adds the next requests and ticks "Ready for Agent".
 4. **Then its person's open issues** marked "Ready for Agent" (and only
@@ -525,7 +535,9 @@ hand does the same.
    `assign`, an `ask` or an `answer`. Nothing else is pushed: the main
    branch only by a merge that a person asked for.
 7. **New work found along the way** becomes a new issue, assigned to the
-   same person, with `Parent:` naming the issue it came from.
+   same person, with `Parent:` naming the issue it came from
+   (`issues.py new <issue> --status working --parent <issue>`): written
+   while "Agent Working", then released, as in step 3.
 
 ## Branches and worktrees
 
@@ -625,7 +637,13 @@ person's Agents apart, and are local to one machine.)
   `owner`, `blocked` or `working`), makes the file writable, and removes
   the lock. `blocked` is "Agent Blocked": the Agent adds the `Agent
   Blocked On:` line itself, before releasing. `agent` is refused when the
-  last response block is empty: release as `owner`.
+  last response block is empty: release as `owner`. `owner` is refused
+  while a line of what the Agent wrote is over 100 characters (see
+  "Markdown style"): it lists the lines, of the text after the last
+  response block that was answered, so that they are rewrapped before
+  the issue is its Owner's, not after. `--long-lines` releases all the
+  same, for a line that can't be shorter (a link, say). It doesn't check
+  that tables are aligned, nor `TODO.md`, whose text is its Owner's.
 - **`issues.py unblock <issue>`** is for an "Agent Blocked" issue whose
   blockers have all closed: it checks "Ready for Agent" and removes the
   `Agent Blocked On:` line (no lock needed). If its last response block
@@ -642,8 +660,11 @@ person's Agents apart, and are local to one machine.)
   prints its path. `--unassigned` puts it in `open/unassigned/`, `--for
   <person>` in someone else's folder, and `--parent <issue>` adds the
   `Parent:` line. It starts "Ready for Owner"; `--status agent` starts it
-  "Ready for Agent" (refused with `--for`). It refuses a name that exists
-  anywhere, open or closed.
+  "Ready for Agent" (refused with `--for`). `--status working` is how an
+  Agent makes an issue: it starts "Agent Working", locked and read-only,
+  as if `take` had been run on it in the same instant (refused with
+  `--for` and `--unassigned`), and the Agent writes it (`open`), then
+  releases it. It refuses a name that exists anywhere, open or closed.
 - **`issues.py assign <issue> [<person>]`** moves an issue to a person's
   folder (its own person's by default; `unassigned` gives it up) and sets
   its `Assigned:` line, as one commit of just that when git tracks the
