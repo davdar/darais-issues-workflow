@@ -1,4 +1,4 @@
-<!-- Darais Issues Workflow 2.4.0: part one is copied from its COLLABORATION.template.md -->
+<!-- Darais Issues Workflow 2.5.0: part one is copied from its COLLABORATION.template.md -->
 
 # Working together on this project
 
@@ -73,7 +73,9 @@ status` shows the issues. In `issues/`:
 - **Tell your agent "make progress on issues".** It commits and pushes
   everything you changed in `issues/`, pulls the issues and the code,
   works on every issue of yours that is "Ready for Agent", and pushes
-  what it hands back.
+  what it hands back. Before it stops it looks once more: an issue you
+  answered and ticked while it was working is picked up in the same
+  round, without your asking again.
 - **Answer in the block** your agent leaves at the end of an issue, which
   has your name where this one has `<PERSON>`:
 

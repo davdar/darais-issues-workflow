@@ -12,7 +12,7 @@ description:
 
 # The Darais Issues Workflow
 
-Version 2.4.0. `CHANGELOG.md`, beside this file, lists what changed
+Version 2.5.0. `CHANGELOG.md`, beside this file, lists what changed
 between versions.
 
 A way for people and their AI agents to work through a project's tasks
@@ -565,6 +565,21 @@ hand does the same.
    same person, with `Parent:` naming the issue it came from
    (`issues.py new <issue> --status working --parent <issue>`): written
    while "Agent Working", then released, as in step 3.
+8. **Before it reports, the round looks again.** A round takes a while,
+   and its person answers in the meantime: an issue handed to them early
+   in the round may be "Ready for Agent" again before the round's last
+   issue is done. So when everything the round took is handed off, and
+   none of its subagents is still working, the Agent runs step 1's
+   commands again (the commit, the pulls and the push) and the triage of
+   step 2. If `TODO.md` or an issue of its person's is ready, the round
+   goes on with it, as steps 3 to 7 say, and then looks again. The round
+   ends when a look finds nothing ready. The Agent doesn't wait for its
+   person: it looks once when its work is done, and doesn't poll. A look
+   is also due when the Agent has nothing to do but wait for a subagent:
+   an issue that became ready is taken then, if its work can go on
+   beside the subagent's. The Agent reports once, at the end, on all
+   that the round did, and says in a line what it picked up along the
+   way.
 
 ## Branches and worktrees
 

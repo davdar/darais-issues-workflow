@@ -5,6 +5,33 @@ Each version, newest first: what changed in `SKILL.md` and `issues.py`
 what to do differently after updating, and how to migrate its issues
 directory when it must.
 
+## 2.5.0 (2026-12-17)
+
+A round looks again before it ends. Until now a round worked on what
+was "Ready for Agent" when it started, and stopped. A person who
+answered an issue while their Agent was still busy with another had to
+say "make progress on issues" once more to have the answer picked up.
+David's request (in his simulator project's `TODO.md`, 2026-12-17): when
+a round's work is done, loop back, look for issues marked "Ready for
+Agent", and go on with them unprompted.
+
+- **A round's step 8,** new (`SKILL.md`, "A round"): when everything the
+  round took is handed off and none of its subagents is still working,
+  the Agent runs step 1's commands again (the commit, the pulls and the
+  push) and the triage of step 2, and goes on with `TODO.md` and the
+  issues that are ready, then looks again. The round ends when a look
+  finds nothing ready. It looks once each time, and never waits or polls
+  for its person. It also looks when it has nothing to do but wait for a
+  subagent. It reports once, at the end.
+- **The collaboration guide's template,** part one: "Tell your agent
+  'make progress on issues'" says that an issue answered and ticked
+  while the agent was working is picked up in the same round.
+
+What a project does: copy part one of its `COLLABORATION.md` again from
+the template (on its main branch, so after its person's yes), and set
+the workflow version in `PROJECT.md`. Nothing in the issues directory
+changes, and no script changed.
+
 ## 2.4.0 (2026-12-17)
 
 A round begins by committing everything its person changed in the
