@@ -58,6 +58,15 @@ ahead and fold this into this issue's work."
   blocks it, or `issues.py unblock <name>`. It refuses `TODO`, an issue
   that isn't open, one whose `closed/<issue>.md` exists, and a directory
   outside git, and neither pulls nor pushes.
+- **`issues.py assign`** on an issue whose file is staged but was never
+  committed says so: `has never been committed: commit it first
+  (issues.py commit)`, where it said the file `has uncommitted changes:
+  commit them (or put them aside) first`, as if it had been committed
+  and changed since. It still refuses, before it changes anything, and
+  doesn't commit the file whole as `close` does: its whole text is
+  uncommitted, and `assign` commits nobody's text under the move's name.
+  An untracked file, as `issues.py new` leaves it, is moved as before,
+  and nothing committed.
 - **"Closing an issue"** (`SKILL.md`): step 2 is `issues.py close
   <issue>` after the final notes, then the push of the `issues` branch;
   step 3 no longer removes `mocks/<issue>` by hand, and says that

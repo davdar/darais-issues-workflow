@@ -844,8 +844,12 @@ def assign(issue, word, sync):
         print(f"{issue} is already {whose}: nothing to do")
         return
     tracked = is_tracked(path)
-    # So that nobody's half-written text is committed with the move.
+    # So that nobody's half-written text is committed with the move. A file staged but never
+    # committed is refused too, its whole text being uncommitted: so the last commit has the
+    # old path, and the commit below can name it.
     if tracked and git_or_exit(issue, "status", "--porcelain", "--", relative(path)).stdout:
+        if git("cat-file", "-e", f"HEAD:./{relative(path)}").returncode != 0:
+            sys.exit(f"{path} has never been committed: commit it first (`issues.py commit`)")
         sys.exit(f"{path} has uncommitted changes: commit them (or put them aside) first")
     if path != new_path:
         move(path, new_path)

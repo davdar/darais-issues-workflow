@@ -1452,6 +1452,38 @@ class AssignTracked(GitCase):
             self.assertFalse(self.exists("open/david/x.md"))
             self.assertEqual(self.head(self.a), start)
 
+    def test_refuses_an_issue_never_committed(self):
+        # Staged by hand (`new` leaves it untracked), and then changed too: its whole text is
+        # uncommitted, and isn't committed under the move's name.
+        start = self.head(self.a)
+        for change in [False, True]:
+            self.issue("new", "unassigned")
+            self.git(self.a, "add", "issues/open/unassigned/new.md")
+            if change:
+                self.write("open/unassigned/new.md", issue_text("new", assigned="") + "Half\n")
+            text, status = self.read("open/unassigned/new.md"), self.dirty(self.a)
+            result = self.fails("assign", "new", saying=f"{self.path('open/unassigned/new.md')} "
+                                "has never been committed: commit it first")
+            self.assertNotIn("uncommitted changes", result.stderr)
+            self.assertEqual(status, ("AM" if change else "A ")
+                             + " issues/open/unassigned/new.md\n")
+            self.assertEqual(self.dirty(self.a), status)
+            self.assertEqual(self.read("open/unassigned/new.md"), text)
+            self.assertFalse(self.exists("open/david/new.md"))
+            self.assertEqual(self.head(self.a), start)
+
+    def test_an_issue_never_committed_is_assigned_once_it_is(self):
+        self.issue("new", "unassigned")
+        self.git(self.a, "add", "issues/open/unassigned/new.md")
+        self.fails("assign", "new", saying="has never been committed")
+        self.ok("commit")
+        self.ok("assign", "new")
+        self.assertEqual(self.read("open/david/new.md"), issue_text("new"))
+        self.assertEqual(self.subject(self.a), "new: assigned to David")
+        self.assertEqual(self.changed(self.a),
+                         ["issues/open/david/new.md", "issues/open/unassigned/new.md"])
+        self.assertEqual(self.dirty(self.a), "")
+
     def test_already_there_commits_nothing(self):
         start = self.head(self.a)
         self.assertIn("already assigned to David", self.ok("assign", "y").stdout)
@@ -1499,6 +1531,28 @@ class AssignSync(GitCase):
         self.assertEqual(self.head(self.remote), self.head(self.a))
         self.assertEqual(self.read("open/david/y.md"), issue_text("y") + "Half written.\n")
         self.assertEqual(self.dirty(self.a), " M issues/open/david/y.md\n")
+
+    def test_an_issue_never_committed_is_refused_after_the_pull(self):
+        self.git(self.b, "commit", "-q", "--allow-empty", "-m", "something else")
+        self.git(self.b, "push", "-q", "origin", "main")
+        self.issue("new", "unassigned")
+        self.git(self.a, "add", "issues/open/unassigned/new.md")
+        self.fails("assign", "new", "--sync", saying="has never been committed")
+        # Pulled, and the file is as it was, still staged: nothing committed, nothing pushed.
+        self.assertEqual(self.head(self.a), self.head(self.b))
+        self.assertEqual(self.head(self.remote), self.head(self.b))
+        self.assertEqual(self.read("open/unassigned/new.md"), issue_text("new", assigned=""))
+        self.assertEqual(self.dirty(self.a), "A  issues/open/unassigned/new.md\n")
+
+    def test_an_untracked_issue_is_only_moved(self):
+        start = self.head(self.a)
+        self.issue("new", "unassigned")
+        result = self.ok("assign", "new", "--sync")
+        self.assertIn("nothing was committed", result.stderr)
+        self.assertEqual(self.read("open/david/new.md"), issue_text("new"))
+        self.assertEqual(self.head(self.a), start)
+        self.assertEqual(self.head(self.remote), start)
+        self.assertEqual(self.dirty(self.a), "?? issues/open/david/new.md\n")
 
     def test_a_push_that_loses_to_an_unrelated_commit_is_done_again(self):
         self.write("open/david/y.md", issue_text("y") + "More.\n", directory=self.b_dir)
