@@ -66,7 +66,7 @@ people setting it up.
        sh ~/.claude/skills/darais-issues-workflow/issues-setup.sh --new
 
    It starts the branch in `issues/`, with a `.gitignore` (`/ME.md`,
-   `/TODO.md` and `/locks/`, each person's own), `PROJECT.md` from the
+   `/TODO.md`, `/locks/` and `/mocks/`, each person's own), `PROJECT.md` from the
    template, `checks.sh`, `open/unassigned/` and `closed/`, and pushes
    it. Then fill in, commit and push, in `issues/`:
    - `PROJECT.md`: the skill's settings for the project, and only those,

@@ -5,6 +5,54 @@ Each version, newest first: what changed in `SKILL.md` and `issues.py`
 what to do differently after updating, and how to migrate its issues
 directory when it must.
 
+## 2.6.0 (2026-12-18)
+
+An Agent puts copies of what its person will want to look at in
+`mocks/<issue>/`, which git now ignores. Until now a hand-off told the
+person to switch to the issue's branch to look at a file there. David's
+request (in his simulator project's `TODO.md`, 2026-12-18): "Currently
+you tend to suggest that I switch to the issues branch manually and then
+look at the files there. It's annoying for me to have to do that
+locally." What goes there, in his words: "if there is a 'standalone'
+artifact (a documentation file, model file, gui/application file, etc),
+that you think I will want to review, that should go in there, and in
+general if I ask to see something (e.g., a datatype or function
+definition), then you can put that file in there too". His decisions
+(issue `mocks-for-review`, 2026-12-18): the folder is ignored by git, so
+that nothing in it is ever committed and the copies are each checkout's
+own; an issue's folder is removed when it closes; a short piece he asked
+to see is also quoted in the issue.
+
+- **A new section, "Copies for review"** (`SKILL.md`): what is copied,
+  that a copy is of a commit of the branch, that the hand-off lists the
+  copies under "To look at it" and doesn't tell the person to switch
+  branches, that the folder holds what the last hand-off describes, that
+  the branch stays the truth, that the copies are never committed, and
+  that the folder is removed at closing.
+- **`mocks/` is ignored by git:** the issues directory's `.gitignore`
+  has `/mocks/`, beside `/ME.md`, `/TODO.md` and `/locks/`.
+  `issues-setup.sh --new` writes it so. A mock made to ask a question is
+  in the same folder, and is local too.
+- **"Files", "Where the issues live", "A round" (step 6), "Merging into
+  the main branch" and "Closing an issue"** say the same: a hand-off's
+  "how to read it" names the copies first, and closing an issue deletes
+  `issues/mocks/<issue>`.
+- **The collaboration guide's template,** part one: "Where things are"
+  has the folder, and "Branches and merging" says what an agent copies
+  there.
+- `issues.py` changed in its help text only.
+
+What a project does:
+
+1. In the issues directory, add the line `/mocks/` to `.gitignore`.
+2. If `mocks/` has files that git tracks, stop tracking them and keep
+   them on disk: `git -C issues rm -r --cached mocks`. They stay in this
+   checkout, and are removed from other people's at their next pull.
+3. Commit both, and push the `issues` branch.
+4. Copy part one of its `COLLABORATION.md` again from the template (on
+   its main branch, so after its person's yes), and set the workflow
+   version in `PROJECT.md`.
+
 ## 2.5.0 (2026-12-17)
 
 A round looks again before it ends. Until now a round worked on what

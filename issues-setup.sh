@@ -70,7 +70,7 @@ if [ $new = 1 ]; then
   mkdir -p "$dir/open/unassigned" "$dir/closed"
   git init -q -b "$branch" "$dir"
   git -C "$dir" remote add origin "$url"
-  [ -e "$dir/.gitignore" ] || printf '/ME.md\n/TODO.md\n/locks/\n' > "$dir/.gitignore"
+  [ -e "$dir/.gitignore" ] || printf '/ME.md\n/TODO.md\n/locks/\n/mocks/\n' > "$dir/.gitignore"
   [ -e "$dir/PROJECT.md" ] || cp "$here/PROJECT.template.md" "$dir/PROJECT.md"
   [ -e "$dir/checks.sh" ] || printf '%s\n' \
     "# The project's full checks, one step per line (full-checks.sh runs them):" \

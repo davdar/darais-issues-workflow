@@ -1,4 +1,4 @@
-<!-- Darais Issues Workflow 2.5.0: part one is copied from its COLLABORATION.template.md -->
+<!-- Darais Issues Workflow 2.6.0: part one is copied from its COLLABORATION.template.md -->
 
 # Working together on this project
 
@@ -34,6 +34,7 @@ uses the workflow, and isn't edited here. Part two is this project's own.
 | the work on one issue         | a branch `issue/<name>`, made by an agent    |
 | your requests, not yet issues | `issues/TODO.md`, which git ignores          |
 | who you are                   | `issues/ME.md`, which git ignores            |
+| files for you to look at      | `issues/mocks/<name>/`, which git ignores    |
 
 The folder `issues/` is a second, ordinary git clone inside your
 checkout, of the one branch `issues`. The main branch ignores the folder.
@@ -160,6 +161,12 @@ project's root.
   the main branch and worked on by the owner's agent. You stay on the
   main branch. Agents push these branches, so you can read one on the
   remote, or with `git diff <main branch>...origin/issue/<name>`.
+- **What your agent wants you to look at, it copies into
+  `issues/mocks/<name>/`:** a document, a page to open, a file you asked
+  to see, as it is on the issue's branch. Its hand-off lists the copies,
+  so you needn't switch branches. git ignores the folder: the copies are
+  on your machine alone, they are removed when the issue closes, and
+  changing one changes nothing. Say what should change in the issue.
 - **Branches are never rebased, and nothing is pushed with force.** To
   catch up, the main branch is merged into the issue's branch.
 - **An agent merges into the main branch only when a person has written

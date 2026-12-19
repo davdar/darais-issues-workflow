@@ -1325,7 +1325,7 @@ class GitCase(Case):
 
     START = {
         "issues/PROJECT.md": PROJECT,
-        "issues/.gitignore": "ME.md\nTODO.md\nlocks/\n",
+        "issues/.gitignore": "ME.md\nTODO.md\nlocks/\nmocks/\n",
         "issues/open/unassigned/x.md": issue_text("x", assigned="", status="Ready for Owner"),
         "issues/open/david/y.md": issue_text("y"),
     }
@@ -1693,10 +1693,12 @@ class Commit(GitCase):
         self.committed()
         self.assertEqual(self.subject(self.a), "Will's changes: x")
 
-    def test_todo_me_and_locks_are_never_committed(self):
+    def test_todo_me_locks_and_mocks_are_never_committed(self):
         self.write("TODO.md", block("Ready for Agent") + "\n- a request\n")
         self.write("ME.md", "david\n\n")
         self.write("locks/gone.lock", "pid 1\n")
+        os.makedirs(self.path("mocks/x"))
+        self.write("mocks/x/page.html", "<p>a copy for review</p>\n")
         self.assertEqual(self.ok("commit").stdout, "nothing to commit\n")
         self.set_status("open/david/y.md", "Paused")
         self.committed()
@@ -1706,13 +1708,13 @@ class Commit(GitCase):
 
     def test_files_outside_open(self):
         self.write("PROJECT.md", PROJECT + "- **More:** nothing.\n")
-        os.makedirs(self.path("mocks/x"))
-        with open(self.path("mocks/x/y.png"), "wb") as f:
+        os.makedirs(self.path("notes/x"))
+        with open(self.path("notes/x/y.png"), "wb") as f:
             f.write(b"\x89PNG\r\n\x1a\n\xff\x00")
-        self.assertEqual(self.committed(), ["PROJECT.md: changed", "mocks/x/y.png: new",
+        self.assertEqual(self.committed(), ["PROJECT.md: changed", "notes/x/y.png: new",
                                             "committed: David's changes: PROJECT.md, "
-                                            "mocks/x/y.png"])
-        self.assertEqual(self.changed(self.a), ["issues/PROJECT.md", "issues/mocks/x/y.png"])
+                                            "notes/x/y.png"])
+        self.assertEqual(self.changed(self.a), ["issues/PROJECT.md", "issues/notes/x/y.png"])
 
     def test_nothing_outside_the_issues_directory(self):
         self.write("README.md", "the project\n", directory=self.a)
@@ -1760,7 +1762,7 @@ class Commit(GitCase):
         issues = os.path.join(self.root, "issues")
         self.git(self.root, "init", "-q", "-b", "issues", issues)
         self.settings(issues)
-        self.write(".gitignore", "/ME.md\n/TODO.md\n/locks/\n", directory=issues)
+        self.write(".gitignore", "/ME.md\n/TODO.md\n/locks/\n/mocks/\n", directory=issues)
         self.write("PROJECT.md", PROJECT, directory=issues)
         self.write("open/david/y.md", issue_text("y"), directory=issues)
         self.git(issues, "add", "-A")
@@ -1782,7 +1784,7 @@ class Setup(unittest.TestCase):
     checkouts of its main branch, where the script is run."""
 
     ISSUES = {
-        ".gitignore": "/ME.md\n/TODO.md\n/locks/\n",
+        ".gitignore": "/ME.md\n/TODO.md\n/locks/\n/mocks/\n",
         "PROJECT.md": PROJECT,
         "open/unassigned/x.md": issue_text("x", assigned="", status="Ready for Owner"),
         "open/david/y.md": issue_text("y"),
@@ -1985,7 +1987,7 @@ class Setup(unittest.TestCase):
         self.assertEqual(sorted(self.git(issues, "ls-files").split()),
                          [".gitignore", "PROJECT.md", "checks.sh", "closed/.gitkeep",
                           "open/unassigned/.gitkeep"])
-        self.assertEqual(self.get(issues, ".gitignore"), "/ME.md\n/TODO.md\n/locks/\n")
+        self.assertEqual(self.get(issues, ".gitignore"), "/ME.md\n/TODO.md\n/locks/\n/mocks/\n")
         with open(TEMPLATE) as f:
             self.assertEqual(self.get(issues, "PROJECT.md"), f.read())
         self.assertEqual(self.git(self.remote, "rev-parse", "issues"),

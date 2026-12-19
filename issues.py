@@ -66,8 +66,8 @@ Issues and people:
     commit
         Commit every change in the issues directory, whatever each file's
         status: changed, new and deleted files, as `git status` shows them
-        (what .gitignore leaves out, such as TODO.md, ME.md and locks/,
-        stays out). The file of a locked issue is left out, even when it
+        (what .gitignore leaves out, such as TODO.md, ME.md, locks/ and
+        mocks/, stays out). The file of a locked issue is left out, even when it
         is staged: an agent is writing it, and commits it itself. One
         commit, its message naming whose changes and which files (an
         issue by its name, another file by its path). It prints a line per

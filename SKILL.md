@@ -12,7 +12,7 @@ description:
 
 # The Darais Issues Workflow
 
-Version 2.5.0. `CHANGELOG.md`, beside this file, lists what changed
+Version 2.6.0. `CHANGELOG.md`, beside this file, lists what changed
 between versions.
 
 A way for people and their AI agents to work through a project's tasks
@@ -154,8 +154,8 @@ hasn't applied yet.
 
 In the issues directory:
 
-- `.gitignore`: `/ME.md`, `/TODO.md` and `/locks/`, which are each
-  checkout's own.
+- `.gitignore`: `/ME.md`, `/TODO.md`, `/locks/` and `/mocks/`, which are
+  each checkout's own.
 - `PROJECT.md`: the project's settings for this skill, and nothing else.
 - `README.md` (optional): for people reading the repository, what the
   directory is (pointing to this skill and to `PROJECT.md`), and what the
@@ -171,8 +171,9 @@ In the issues directory:
 - `open/unassigned/<issue>.md`: an open issue assigned to no one.
 - `closed/<issue>.md`: a closed one.
 - `locks/`: the locks held, one file each (ignored by git).
-- `mocks/<issue>/`, ...: files an issue needs, such as mock outputs for
-  others to review.
+- `mocks/<issue>/`: files for an issue's Owner to look at: copies of its
+  branch's files, and mocks made to ask a question (ignored by git: see
+  "Copies for review").
 
 An issue's name is unique across all of these folders, open and closed:
 its branch, its lock, and other issues' `Parent:` and `Agent Blocked On:`
@@ -198,7 +199,7 @@ ignores the folder (`/issues/` in its `.gitignore`).
         .gitignore      has the line /issues/
         issues/         a clone of the branch `issues`, always on it
           .git/
-          .gitignore    has /ME.md, /TODO.md and /locks/
+          .gitignore    has /ME.md, /TODO.md, /locks/ and /mocks/
           PROJECT.md  README.md  checks.sh  open/  closed/
 
   So git at the project's root never sees an issue file, and git in the
@@ -546,7 +547,9 @@ hand does the same.
    its work starts, not all of a round's issues at once: "Agent Working"
    on an issue that nobody is working on yet would say something false.
    Then read its last response, do what's ready, and append what was
-   done, with results and evidence, and any questions. Then release it,
+   done, with results and evidence, and any questions. What the Owner
+   will want to look at is copied to `mocks/<issue>/` before the hand-off
+   (see "Copies for review"). Then release it,
    with the status it's left in: "Ready for Owner" whenever the Agent is
    done with it for now (finished, or waiting on a question), and "Ready
    for Agent" only when work is left that an Agent can do without the
@@ -649,6 +652,52 @@ hand does the same.
   instead (`git worktree add <folder>/<issue> -b issue/<issue> <main
   branch>`), and run the full checks there; its `PROJECT.md` says so.
 
+## Copies for review
+
+An issue's work is on its branch, and its Owner reads the issue in the
+main checkout, which stays on the main branch. So that the Owner can look
+at what was made without switching branches, **the Agent puts a copy of
+what the Owner will want to look at in `mocks/<issue>/`,** in the issues
+directory, at each hand-off.
+
+- **What is copied:** a file that stands by itself and that the Owner is
+  likely to review whole: a document, a model or a specification, a page
+  or a program that a person opens, a picture, a sample of what a program
+  prints. Not the code at large, which is read on the branch (`git diff
+  <main branch>...issue/<issue>`). When the Agent can't tell whether the
+  Owner would open a file, it copies it: an unwanted copy costs little,
+  and a missing one costs the Owner a switch of branches.
+- **What the Owner asked to see** is copied too: when they ask for a
+  datatype or a function, the file that has it. A piece of under about 40
+  lines is also quoted in the issue itself, so that the question and its
+  answer are in one place.
+- **A copy is of a commit.** It is made from the branch's committed file
+  (`git show issue/<issue>:<path> > issues/mocks/<issue>/<name>`), never
+  from a working file, under the file's own name, with its folders when
+  two files share a name. A file that the branch doesn't keep (something
+  built) is built from a commit, in the checks checkout, and copied.
+- **The hand-off lists the copies,** under a heading "To look at it":
+  each copy's path, the file on the branch that it is a copy of, and the
+  commit. It doesn't tell the Owner to switch branches.
+- **The folder holds what the last hand-off describes.** At each hand-off
+  the Agent replaces the copies that changed and removes those that no
+  longer apply.
+- **The branch stays the truth.** A copy is never edited to change the
+  work, and never copied back: the Owner answers in the issue, and the
+  change is made on the branch.
+- **The copies are never committed:** the issues directory's `.gitignore`
+  has `/mocks/`. A page or a built program can be megabytes, and each
+  copy committed would stay in the history of the `issues` branch, which
+  everyone clones. So the folder is each checkout's own: the copies are
+  on the Owner's machine, made there by their Agent, and nobody else has
+  them. Another person reads the branch, or has their own Agent make the
+  copies. A mock made to ask a question (a picture of a screen that
+  doesn't exist yet) is in the same folder, and is local too: what
+  everyone must see of it is said in the issue's text.
+- **When the issue closes, its folder is removed** (see "Closing an
+  issue"): the main branch has the files now, and a copy left behind
+  looks like the real file.
+
 ## The script, and locks
 
 `issues.py`, beside this file, is how the Agent takes, releases, makes,
@@ -721,7 +770,7 @@ person's Agents apart, and are local to one machine.)
 - **`issues.py commit`** commits every change in the issues directory,
   whatever each file's status: changed, new and deleted files, as `git
   status` shows them (the directory's `.gitignore` keeps out `TODO.md`,
-  `ME.md` and `locks/`). It leaves out the file of a locked issue, even
+  `ME.md`, `locks/` and `mocks/`). It leaves out the file of a locked issue, even
   one that is staged, since an Agent is writing it and commits it at its
   hand-off. One commit, named for whose changes and which files
   (`David's changes: coa-cards, demo-names, PROJECT.md`, the first six,
@@ -797,7 +846,8 @@ it, need no asking; the main branch is everyone's.
     <main branch>..issue/<issue>`), and its files with their line counts
     (`git diff --stat <main branch>...issue/<issue>`);
   - the results of the full checks, and the commit they ran on;
-  - how to read it: the branch's name, and `git diff <main
+  - how to read it: the copies in `mocks/<issue>/` (see "Copies for
+    review"), then the branch's name, and `git diff <main
     branch>...issue/<issue>`;
   - the response block, for the person who approves: the issue's Owner,
     or another person when the Owner wants their review (`issues.py ask
@@ -805,8 +855,8 @@ it, need no asking; the main branch is everyone's.
 - **A hand-off before that has no such section,** and doesn't ask about
   merging. It says what was built, with the full checks' result in a
   line (and the commit they ran on) when the branch changed, and the
-  branch is pushed, so that the Owner can read it (`git diff <main
-  branch>...issue/<issue>`). The Owner can ask for the merge at any time
+  branch is pushed, so that the Owner can read it (the copies in
+  `mocks/<issue>/`, and `git diff <main branch>...issue/<issue>`). The Owner can ask for the merge at any time
   all the same: "merge" in a response is enough, and the next round does
   what a merge request would have (the main branch merged in, the full
   checks, then the merge).
@@ -855,7 +905,8 @@ ready):
    `.worktrees/<issue>-checks`, `.worktrees/<issue>-checks.index` and
    `.worktrees/<issue>-checks.logs`, by its literal path, each as its own
    command. (With a long-lived worktree instead: `git worktree remove
-   <folder>/<issue>` first.)
+   <folder>/<issue>` first.) And delete the issue's copies for review,
+   the same way: `rm -rf issues/mocks/<issue>`.
 4. Issues blocked on it, once all their blockers are closed, become ready
    (`issues.py unblock`), and the main branch is merged into the branches
    stacked on it.
