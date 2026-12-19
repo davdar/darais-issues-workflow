@@ -856,10 +856,10 @@ it, need no asking; the main branch is everyone's.
   merging. It says what was built, with the full checks' result in a
   line (and the commit they ran on) when the branch changed, and the
   branch is pushed, so that the Owner can read it (the copies in
-  `mocks/<issue>/`, and `git diff <main branch>...issue/<issue>`). The Owner can ask for the merge at any time
-  all the same: "merge" in a response is enough, and the next round does
-  what a merge request would have (the main branch merged in, the full
-  checks, then the merge).
+  `mocks/<issue>/`, and `git diff <main branch>...issue/<issue>`). The
+  Owner can ask for the merge at any time all the same: "merge" in a
+  response is enough, and the next round does what a merge request would
+  have (the main branch merged in, the full checks, then the merge).
 - **The person answers "merge",** or says what should change first.
   "Close" is also a request to merge, when the branch has work that the
   main branch lacks.
