@@ -18,6 +18,14 @@ status:
 watch:
 	@sh $(ISSUES_SKILL)/watch.sh
 
+# The issues opened and closed, newest first, one line each, with their titles:
+# for finding a past issue whose name you've forgotten. Made from the history
+# of the issues directory's git repository, so an issue shows once its file is
+# committed. Shown in $PAGER, or less.
+.PHONY: issues-log
+issues-log:
+	@$(ISSUES_PY) log --color
+
 # The pull and the push of the issues, for a person: the issues directory is
 # a clone of the project's `issues` branch (SKILL.md, "Where the issues
 # live"). The pull sets aside what isn't committed and puts it back. The push

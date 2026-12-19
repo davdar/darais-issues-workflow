@@ -6,12 +6,15 @@ issues.py on it as a command, with --dir, as an agent or a person would.
 
 The tests that need a git repository (`assign` on tracked files, `assign
 --sync` against a bare "remote" with two clones, `migrate` with `git mv`,
-`commit`, and issues-setup.sh, which makes the issues directory's clone)
-skip themselves where no repository can be made: where `git init` fails in
-a temporary folder, as in a sandbox that may not write a repository's hooks
-and config, or where there is no git. Elsewhere they all run.
+`commit`, `log`, `close`, and issues-setup.sh, which makes the issues
+directory's clone) skip themselves where no repository can be made: where
+`git init` fails in a temporary folder, as in a sandbox that may not write a
+repository's hooks and config, or where there is no git. Elsewhere they all
+run. The test of `log` to a terminal skips itself where no pseudo-terminal
+can be made, as in a sandbox.
 """
 
+import importlib.util
 import os
 import re
 import shlex
@@ -125,11 +128,13 @@ class Case(unittest.TestCase):
     def i_am(self, folder):
         self.write("ME.md", folder + "\n")
 
-    def run_issues(self, *args, columns=None, directory=None):
-        # The caller's environment, but for the two variables issues.py reads.
+    def run_issues(self, *args, columns=None, directory=None, environment=None):
+        # The caller's environment, but for the two variables issues.py reads, and with what
+        # the test adds.
         env = {k: v for k, v in os.environ.items() if k not in ("COLUMNS", "ISSUES_DIR")}
         if columns is not None:
             env["COLUMNS"] = str(columns)
+        env.update(environment or {})
         return subprocess.run([sys.executable, SCRIPT, "--dir", directory or self.dir, *args],
                               capture_output=True, text=True, env=env)
 
@@ -452,7 +457,8 @@ class Locks(Case):
         for args in [(), ("nonsense",), ("take",), ("take", "a", "b"), ("list", "--nope"),
                      ("list", "x"), ("who", "x"), ("ask", "a", "will"), ("new",),
                      ("new", "a", "--status", "paused"), ("new", "a", "--for"),
-                     ("new", "a", "--unassigned", "--for", "will"), ("migrate", "x")]:
+                     ("new", "a", "--unassigned", "--for", "will"), ("migrate", "x"),
+                     ("log", "x"), ("log", "--mine"), ("close",), ("close", "a", "b")]:
             result = self.fails(*args, saying="issues.py [--dir DIR] <command>")
             self.assertIn("migrate --assign <person>", result.stderr)
 
@@ -1777,6 +1783,386 @@ class Commit(GitCase):
         self.assertEqual(self.git(issues, "status", "--porcelain"), "")
 
 
+def load_issues():
+    """issues.py as a module, for what is tested by calling it: what `log` shows its lines in."""
+    spec = importlib.util.spec_from_file_location("issues_under_test", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@needs_git
+class Log(GitCase):
+    """`log`, from the history of an issues directory below the repository's root, in a time
+    zone of the test's own, so that the times don't depend on the machine's."""
+
+    START = {"issues/PROJECT.md": PROJECT,
+             "issues/.gitignore": "ME.md\nTODO.md\nlocks/\nmocks/\n"}
+
+    def commit_at(self, moment, committed=None):
+        """Commit everything in the issues directory, at that time (ISO 8601, UTC) as its
+        author's, and at `committed` as its committer's, or the same."""
+        env = dict(os.environ, GIT_AUTHOR_DATE=moment + "+0000",
+                   GIT_COMMITTER_DATE=(committed or moment) + "+0000")
+        for args in (["add", "-A", "issues"], ["commit", "-q", "-m", "at " + moment]):
+            result = subprocess.run(["git", "-C", self.a, *args], capture_output=True, text=True,
+                                    env=env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    def move(self, old, new):
+        os.makedirs(os.path.dirname(self.path(new)), exist_ok=True)
+        self.git(self.a, "mv", "issues/" + old, "issues/" + new)
+
+    def log(self, *args, zone="UTC", **options):
+        return self.ok("log", *args, environment={"TZ": zone}, **options).stdout.splitlines()
+
+    def test_opened_and_closed_newest_first(self):
+        self.issue("a")
+        self.commit_at("2026-12-18T09:57:00")
+        self.issue("bravo", "will", status="Ready for Owner")
+        self.commit_at("2026-12-18T12:00:00")
+        self.move("open/david/a.md", "closed/a.md")
+        self.commit_at("2026-12-18T22:41:00")
+        self.assertEqual(self.log(), [
+            "2026-12-18 10:41pm  closed  a      a title",
+            "2026-12-18 12:00pm  opened  bravo  a title",
+            "2026-12-18  9:57am  opened  a      a title"])
+
+    def test_the_twelve_hour_clock_in_the_local_time_zone(self):
+        # The commits are at 05:05, 14:57, 17:00 and 03:41 the next day, in UTC; five hours
+        # west, they are at 00:05, 09:57, 12:00 and 22:41.
+        for name, moment in [("a", "2026-12-18T05:05:00"), ("b", "2026-12-18T14:57:00"),
+                             ("c", "2026-12-18T17:00:00"), ("d", "2026-12-19T03:41:00")]:
+            self.issue(name)
+            self.commit_at(moment)
+        self.assertEqual([line[:18] for line in self.log(zone="EST5")],
+                         ["2026-12-18 10:41pm", "2026-12-18 12:00pm", "2026-12-18  9:57am",
+                          "2026-12-18 12:05am"])
+        self.assertEqual(self.log()[0][:18], "2026-12-19  3:41am")
+
+    def test_the_time_is_the_authors(self):
+        self.issue("a")
+        self.commit_at("2026-12-18T09:57:00", committed="2026-12-18T23:00:00")
+        self.assertEqual(self.log(), ["2026-12-18  9:57am  opened  a  a title"])
+
+    def test_a_move_between_folders_is_no_event(self):
+        self.issue("a", "unassigned", assigned="")
+        self.commit_at("2026-12-18T09:00:00")
+        self.move("open/unassigned/a.md", "open/david/a.md")
+        self.commit_at("2026-12-18T10:00:00")
+        self.move("open/david/a.md", "open/will/a.md")
+        self.commit_at("2026-12-18T11:00:00")
+        self.assertEqual(self.log(), ["2026-12-18  9:00am  opened  a  a title"])
+
+    def test_an_issue_closed_and_opened_again(self):
+        self.issue("a")
+        self.commit_at("2026-12-18T09:00:00")
+        self.move("open/david/a.md", "closed/a.md")
+        self.commit_at("2026-12-18T10:00:00")
+        self.move("closed/a.md", "open/will/a.md")
+        self.commit_at("2026-12-18T11:00:00")
+        self.assertEqual([line[20:26] for line in self.log()], ["opened", "closed", "opened"])
+
+    def test_an_issue_of_the_1x_layout_moved_to_a_folder(self):
+        self.write("open/a.md", issue_text("a"))
+        self.commit_at("2026-12-18T09:00:00")
+        self.move("open/a.md", "open/david/a.md")
+        self.commit_at("2026-12-18T10:00:00")
+        self.assertEqual(self.log(), ["2026-12-18  9:00am  opened  a  a title"])
+
+    def test_other_files_are_no_events(self):
+        for relative in ["closed/.gitkeep", "open/unassigned/.gitkeep", "open/david/notes.txt",
+                         "open/david/deeper/b.md", "closed/deeper/c.md", "README.md",
+                         "checks.sh", "open/david/not a name.md"]:
+            self.write(relative, "text\n")
+        self.commit_at("2026-12-18T09:00:00")
+        self.assertEqual(self.log(), [])
+
+    def test_the_title_from_where_the_file_is_now_or_none(self):
+        for name in ["kept", "gone", "bare", "plain", "untitled", "moved"]:
+            self.issue(name)
+        self.write("open/david/bare.md", issue_text("bare").replace("# bare: a title", "# bare"))
+        self.write("open/david/plain.md",
+                   issue_text("plain").replace("# plain: a title", "# Another heading"))
+        self.write("open/david/untitled.md", block("Ready for Owner") + "\nAssigned: David\n")
+        self.commit_at("2026-12-18T09:00:00")
+        self.git(self.a, "rm", "-q", "issues/open/david/gone.md")
+        self.write("open/david/moved.md", issue_text("moved").replace("a title", "renamed"))
+        self.move("open/david/moved.md", "closed/moved.md")
+        self.commit_at("2026-12-18T10:00:00")
+        # After the time, which is 20 columns: the event, the name, the title.
+        lines = {cells(line[20:])[1]: cells(line[20:])[2:] for line in self.log()}
+        self.assertEqual(lines, {"kept": ["a title"], "gone": [], "bare": [],
+                                 "plain": ["Another heading"], "untitled": [],
+                                 "moved": ["renamed"]})
+        self.assertIn("2026-12-18  9:00am  opened  gone", self.log())
+
+    def test_uncommitted_issues_are_left_out(self):
+        self.issue("a")
+        self.commit_at("2026-12-18T09:00:00")
+        self.issue("b")
+        os.makedirs(self.path("closed"))
+        os.rename(self.path("open/david/a.md"), self.path("closed/a.md"))
+        self.assertEqual(self.log(), ["2026-12-18  9:00am  opened  a  a title"])
+
+    def test_color(self):
+        self.issue("a")
+        self.commit_at("2026-12-18T09:00:00")
+        self.move("open/david/a.md", "closed/a.md")
+        self.commit_at("2026-12-18T10:00:00")
+        colored = self.log("--color")
+        self.assertEqual(colored, [
+            "2026-12-18 10:00am  \033[1;36mclosed\033[0m  a  a title",
+            "2026-12-18  9:00am  \033[1;32mopened\033[0m  a  a title"])
+        self.assertEqual([re.sub(r"\033\[[0-9;]*m", "", line) for line in colored], self.log())
+
+    def test_lines_are_whole_when_not_to_a_terminal(self):
+        self.write("open/david/a.md", issue_text("a").replace("a title", "t" * 120))
+        self.commit_at("2026-12-18T09:00:00")
+        whole = self.log()
+        self.assertEqual(whole, ["2026-12-18  9:00am  opened  a  " + "t" * 120])
+        self.assertEqual(self.log(columns=30), whole)
+        self.assertEqual(self.ok("log", environment={"TZ": "UTC", "PAGER": "false"}).stdout,
+                         whole[0] + "\n")
+
+    def test_to_a_terminal_cut_to_its_width_and_paged(self):
+        try:
+            import pty
+            master, terminal = pty.openpty()
+        except (ImportError, OSError) as error:
+            self.skipTest(f"no terminal can be made here: {error}")
+        os.close(master)
+        os.close(terminal)
+        self.issue("a")
+        self.write("open/david/a.md", issue_text("a").replace("a title", "t" * 120))
+        self.commit_at("2026-12-18T09:00:00")
+        # cat as the pager; and one that can't be started, so the lines are printed.
+        for pager in ["cat", os.path.join(self.root, "no-such-pager")]:
+            self.assertEqual(self.on_a_terminal(pager), "2026-12-18  9:00am  opened  a  tttt…\n")
+
+    def on_a_terminal(self, pager):
+        """What `log` writes to a terminal 36 columns wide, with $PAGER set so."""
+        import pty
+        import select
+        master, terminal = pty.openpty()
+        env = {k: v for k, v in os.environ.items() if k not in ("COLUMNS", "ISSUES_DIR")}
+        env.update(TZ="UTC", PAGER=pager, COLUMNS="36")
+        process = subprocess.Popen([sys.executable, SCRIPT, "--dir", self.dir, "log"],
+                                   stdout=terminal, stderr=subprocess.PIPE, env=env)
+        os.close(terminal)
+        out = b""
+        try:
+            while True:
+                ready, _, _ = select.select([master], [], [], 20)
+                if not ready:
+                    break
+                try:
+                    data = os.read(master, 4096)
+                except OSError:
+                    break
+                if not data:
+                    break
+                out += data
+        finally:
+            os.close(master)
+            process.wait(timeout=20)
+        self.assertEqual(process.returncode, 0, process.stderr.read())
+        process.stderr.close()
+        # A terminal ends a line with a carriage return too.
+        return out.decode().replace("\r\n", "\n")
+
+    def test_where_to_show_it(self):
+        pager = load_issues().pager
+        self.assertIsNone(pager(False, {}))
+        self.assertIsNone(pager(False, {"PAGER": "most"}))
+        self.assertEqual(pager(True, {}), ["less", "-R"])
+        self.assertEqual(pager(True, {"PAGER": ""}), ["less", "-R"])
+        self.assertEqual(pager(True, {"PAGER": "most -s"}), ["most", "-s"])
+        self.assertEqual(pager(True, {"PAGER": "'my pager' -x"}), ["my pager", "-x"])
+
+    def test_the_pager_is_given_the_lines(self):
+        issues = load_issues()
+        copy = os.path.join(self.root, "paged")
+        lines = ["first", "second …"]
+        self.assertTrue(issues.page(lines, [sys.executable, "-c", "import sys; open(sys.argv[1], "
+                                            "'w', encoding='utf-8').write(sys.stdin.read())",
+                                            copy]))
+        with open(copy, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "first\nsecond …\n")
+        # One that quits before reading it all, as `q` in less.
+        self.assertTrue(issues.page(["x" * 100] * 10000, [sys.executable, "-c", "pass"]))
+        self.assertFalse(issues.page(lines, [os.path.join(self.root, "no-such-pager")]))
+
+    def test_cut_to_a_width(self):
+        self.write("open/david/a.md", issue_text("a").replace("a title", "t" * 120))
+        self.commit_at("2026-12-18T09:00:00")
+        issues = load_issues()
+        issues.ISSUES = self.dir
+        (line,) = issues.log_lines(issues.history(), False, 36)
+        self.assertEqual(len(line), 36)
+        self.assertTrue(line.endswith("  opened  a  tttt…"), line)
+        (line,) = issues.log_lines(issues.history(), True, 36)
+        self.assertTrue(line.endswith("tttt\033[1;37m…\033[0m"), line)
+
+    def test_no_history(self):
+        issues = os.path.join(self.root, "issues")
+        self.git(self.root, "init", "-q", issues)
+        self.write("PROJECT.md", PROJECT, directory=issues)
+        self.write("open/david/a.md", issue_text("a"), directory=issues)
+        self.assertEqual(self.ok("log", directory=issues).stdout, "")
+        self.assertEqual(self.log(), [])
+
+    def test_not_in_a_repository(self):
+        directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, directory, True)
+        self.write("PROJECT.md", PROJECT, directory=directory)
+        self.fails("log", directory=directory, saying="isn't in a git repository")
+
+
+@needs_git
+class Close(GitCase):
+    """`close`, in an issues directory below the repository's root."""
+
+    def closed(self, issue, **options):
+        """Run close; check that it made one commit, on the last, named for the issue, and
+        neither pulled nor pushed. Its output's lines."""
+        start, remote = self.head(self.a), self.head(self.remote)
+        result = self.ok("close", issue, **options)
+        self.assertEqual(self.git(self.a, "rev-parse", "HEAD~1").strip(), start)
+        self.assertEqual(self.subject(self.a), f"{issue}: closed")
+        self.assertEqual(self.head(self.remote), remote)
+        self.assertEqual(result.stderr, "")
+        return result.stdout.splitlines()
+
+    def test_the_file_after_it(self):
+        self.write("open/david/y.md", issue_text(
+            "y", status="Agent Blocked", header=["Owner Blocked On: review from Will",
+                                                 "Agent Blocked On: b", "Parent: p"],
+            body="Agent Blocked On: this line is text\n"))
+        self.git(self.a, "commit", "-q", "-am", "y blocked")
+        # The closing notes, not committed.
+        with open(self.path("open/david/y.md"), "a") as f:
+            f.write("\n## Claude, 2026-12-18 22:41: closed\n\nDone.\n")
+        lines = self.closed("y")
+        self.assertEqual(lines[0], f"y is closed: {self.path('closed/y.md')}, committed as "
+                                   f"\"y: closed\"")
+        text = ("Assigned: David\nParent: p\n\n# y: a title\n\nSome text.\n"
+                "Agent Blocked On: this line is text\n\n## Claude, 2026-12-18 22:41: closed\n\n"
+                "Done.\n")
+        self.assertEqual(self.read("closed/y.md"), text)
+        self.assertEqual(self.git(self.a, "show", "HEAD:issues/closed/y.md"), text)
+        self.assertFalse(self.exists("open/david/y.md"))
+        self.assertEqual(self.changed(self.a), ["issues/closed/y.md", "issues/open/david/y.md"])
+        self.assertEqual(self.dirty(self.a), "")
+
+    def test_an_unassigned_issue_keeps_its_empty_line(self):
+        self.closed("x")
+        self.assertEqual(self.read("closed/x.md"), "Assigned:\n\n# x: a title\n\nSome text.\n")
+
+    def test_only_that_file_is_committed(self):
+        self.write("open/unassigned/x.md", self.read("open/unassigned/x.md") + "Staged.\n")
+        self.git(self.a, "add", "issues/open/unassigned/x.md")
+        self.write("PROJECT.md", PROJECT + "- **More:** nothing.\n")
+        self.issue("z", status="Ready for Owner")
+        self.closed("y")
+        self.assertEqual(self.changed(self.a), ["issues/closed/y.md", "issues/open/david/y.md"])
+        self.assertEqual(self.dirty(self.a), " M issues/PROJECT.md\n"
+                                             "M  issues/open/unassigned/x.md\n"
+                                             "?? issues/open/david/\n")
+
+    def test_an_issue_never_committed(self):
+        self.issue("z", status="Ready for Owner")
+        lines = self.closed("z")
+        self.assertTrue(lines[0].endswith("committed as \"z: closed\" (its first commit)"))
+        self.assertEqual(self.changed(self.a), ["issues/closed/z.md"])
+        self.assertEqual(self.read("closed/z.md"),
+                         "Assigned: David\n\n# z: a title\n\nSome text.\n")
+        self.assertEqual(self.dirty(self.a), "")
+
+    def test_an_issue_staged_but_never_committed(self):
+        self.issue("z", status="Ready for Owner")
+        self.git(self.a, "add", "issues/open/david/z.md")
+        lines = self.closed("z")
+        self.assertTrue(lines[0].endswith("(its first commit)"))
+        self.assertEqual(self.changed(self.a), ["issues/closed/z.md"])
+        self.assertEqual(self.dirty(self.a), "")
+
+    def test_its_lock_and_its_copies_for_review_are_removed(self):
+        self.ok("take", "y")
+        self.write("mocks/y/page.html", "<p>a copy</p>\n")
+        self.write("mocks/y/deeper/more.txt", "more\n")
+        self.write("mocks/x/page.html", "<p>another</p>\n")
+        lines = self.closed("y")
+        self.assertIn("y: its lock is removed", lines)
+        self.assertIn(f"y: {self.path('mocks/y')} is removed", lines)
+        self.assertFalse(self.exists("locks/y.lock"))
+        self.assertFalse(self.exists("mocks/y"))
+        self.assertTrue(self.exists("mocks/x/page.html"))
+        self.assertTrue(os.stat(self.path("closed/y.md")).st_mode & stat.S_IWUSR)
+        self.assertEqual(self.ok("status").stdout, "")
+
+    def test_what_is_left_to_do(self):
+        lines = self.closed("y")
+        self.assertEqual(lines[1:], [
+            "Left to do, from the project's root, for what exists of it:",
+            "    git branch -d issue/y",
+            "    git push origin --delete issue/y",
+            "    rm -rf .worktrees/y-checks",
+            "    rm -rf .worktrees/y-checks.index",
+            "    rm -rf .worktrees/y-checks.logs"])
+
+    def test_the_issues_blocked_on_it(self):
+        self.write("closed/gone.md", "Assigned: David\n\n# gone: closed\n")
+        self.issue("b1", status="Agent Blocked", header=["Agent Blocked On: y, x"])
+        self.issue("b2", "will", status="Agent Blocked", header=["Agent Blocked On: y"])
+        self.issue("b3", status="Agent Blocked", header=["Agent Blocked On: gone,y"])
+        self.issue("b4", status="Agent Blocked", header=["Agent Blocked On: x, yy"],
+                   body="Agent Blocked On: y\n")
+        lines = self.closed("y")
+        self.assertEqual(lines[lines.index("Blocked on y:"):], [
+            "Blocked on y:",
+            "    b1: still blocked on x",
+            "    b3: nothing else blocks it: issues.py unblock b3",
+            "    b2: nothing else blocks it: issues.py unblock b2"])
+        # Named, and left as they were.
+        self.assertEqual(self.status("open/david/b1.md"), "Agent Blocked")
+        self.assertEqual(self.status("open/will/b2.md"), "Agent Blocked")
+
+    def test_the_log_has_it(self):
+        self.closed("y")
+        self.assertEqual([cells(line[20:])[:2] for line in self.ok("log").stdout.splitlines()],
+                         [["closed", "y"], ["opened", "x"], ["opened", "y"]])
+
+    def test_refusals_change_nothing(self):
+        self.ok("take", "y")
+        self.write("closed/x.md", "# x: closed already\n")
+        self.git(self.a, "add", "issues/closed/x.md")
+        start, before, status = self.head(self.a), self.tree(), self.dirty(self.a)
+        self.fails("close", "TODO", saying="TODO.md is no one's issue")
+        self.fails("close", "missing", saying="no issue missing")
+        self.fails("close", "x", saying="closed/x.md exists already")
+        self.issue("y", "will")
+        self.fails("close", "y", saying="y is in more than one folder")
+        os.remove(self.path("open/will/y.md"))
+        os.rmdir(self.path("open/will"))
+        self.assertEqual(self.head(self.a), start)
+        self.assertEqual(self.tree(), before)
+        self.assertEqual(self.dirty(self.a), status)
+
+    def test_refused_outside_a_repository(self):
+        directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, directory, True)
+        self.write("PROJECT.md", PROJECT, directory=directory)
+        self.write("ME.md", "david\n", directory=directory)
+        self.write("open/david/a.md", issue_text("a"), directory=directory)
+        self.write("mocks/a/page.html", "<p>a copy</p>\n", directory=directory)
+        self.run_issues("status", directory=directory)
+        self.dir = directory
+        before = self.tree()
+        self.fails("close", "a", saying="isn't in a git repository")
+        self.assertEqual(self.tree(), before)
+
+
 @needs_git
 class Setup(unittest.TestCase):
     """issues-setup.sh: a bare "remote" of a project whose main branch ignores
@@ -2220,6 +2606,10 @@ class MakeIssues(unittest.TestCase):
     def test_issues_pull(self):
         self.assertEqual(self.commands("issues-pull"),
                          ["git -C issues pull --rebase --autostash origin issues"])
+
+    def test_issues_log(self):
+        self.assertEqual(self.commands("issues-log"),
+                         ["python3 ~/.claude/skills/darais-issues-workflow/issues.py log --color"])
 
 
 if __name__ == "__main__":

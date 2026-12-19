@@ -30,7 +30,8 @@ Locks, for an agent:
         is someone else.
     drop <issue>
         Remove the lock, if any, and make the file writable, leaving the
-        status (after closing an issue).
+        status: for a lock left behind. (`close` removes an issue's lock
+        itself.)
     status
         List the locks, with their age.
 
@@ -63,7 +64,18 @@ Issues and people:
         written in it. On someone else's issue: "Ready for Owner", and
         its `Owner Blocked On:` line removed. On my own: "Ready for
         Agent".
-    commit
+    close <issue>
+        Close an issue, once its closing notes are appended: remove its
+        status boxes and its Blocked On lines (keeping `Assigned:` and
+        `Parent:`), move it to closed/<issue>.md, with git when it is
+        tracked, and commit just that file, as `<issue>: closed`, with
+        whatever was uncommitted in it; then remove its lock and its
+        mocks/<issue>/. It prints what it did, then what is left to do
+        outside the issues directory (the issue's branch, its checks
+        checkout), and the open issues whose `Agent Blocked On:` line
+        names it: what still blocks each, or `issues.py unblock <name>`.
+        It neither pulls nor pushes. Refused, changing nothing, for TODO,
+        when closed/<issue>.md exists, and outside a git repository.
         Commit every change in the issues directory, whatever each file's
         status: changed, new and deleted files, as `git status` shows them
         (what .gitignore leaves out, such as TODO.md, ME.md, locks/ and
@@ -98,6 +110,19 @@ Issues and people:
         first: a terminal shows the end of what is printed, so of a list
         longer than the terminal it then shows the top, and scrolling up
         shows the rest (`make watch`).
+    log [--color]
+        The issues opened and closed, newest first, one line each: the
+        time, `opened` or `closed`, the issue's name, and its title (from
+        its file as it is now). Made from the git history of open/ and
+        closed/: an issue is opened when its file is first committed in
+        open/ (an issue not yet committed isn't in it), closed when it is
+        committed in closed/, and opened again if it goes back to open/;
+        a move between folders of open/ is nothing. Times are the
+        commits', in the local time zone, as `2026-12-18 10:41pm`. To a
+        terminal, each line is cut to its width, and the whole is shown
+        in $PAGER, or `less -R`; piped, the lines are printed whole.
+        --color prints `opened` and `closed` in bold, each in its color
+        (`make issues-log`).
     migrate --assign <person> [--assign <person>=<issue>,...] [--dry-run]
         Turn a 1.x issues directory into this layout: the new status
         labels, no `Priority:` lines, the renamed Blocked On lines, an
@@ -141,6 +166,9 @@ import collections
 import datetime
 import os
 import re
+import shlex
+import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -700,7 +728,7 @@ def show_status():
             print(f"{name[:-5]}: {text} (age {str(age).split('.')[0]})")
 
 
-# ---------------------------------------------------------------- new, assign, ask, answer, who
+# ---------------------------------------------------------------- new, assign, ask, answer, close
 
 def new(issue, options):
     table = people()
@@ -892,6 +920,83 @@ def answer(issue):
     print(f"{issue} is \"{label}\"")
 
 
+def closed_lines(lines):
+    """A closing issue's lines: its status boxes gone, with the blank lines after them, and its
+    `... Blocked On:` lines, so that it starts with `Assigned:` (and `Parent:`), as the record
+    of whose it was. The rest, and a file with no status block, are as they were."""
+    n, _, seen = boxes(lines, LABELS)
+    n = n if seen == set(LABELS) else 0
+    h = read_header(lines, n)[1]
+    header = [line for line in lines[n:h]
+              if line.partition(":")[0] not in ("Owner Blocked On", "Agent Blocked On")]
+    while header and not header[0].strip():
+        header.pop(0)
+    return header + lines[h:]
+
+
+def blocked_on(issue):
+    """The open issues whose `Agent Blocked On:` line names this one, each with the other
+    issues it names that haven't closed, as (name, [blocker, ...])."""
+    found = []
+    for name, folder, path in listed_files():
+        if folder is None:
+            continue
+        lines = read_lines(path)
+        fields = read_header(lines, boxes(lines, LABELS)[0])[0]
+        blockers = [word.strip() for word in fields.get("Agent Blocked On", "").split(",")]
+        if issue in blockers:
+            found.append((name, [word for word in blockers if word and word != issue and
+                                 not os.path.exists(in_issues("closed", word + ".md"))]))
+    return found
+
+
+def close(issue):
+    refuse_todo(issue, "is no one's issue: it is never closed")
+    path = issue_file(issue)
+    closed = in_issues("closed", issue + ".md")
+    if os.path.exists(closed):
+        sys.exit(f"{closed} exists already: nothing was changed")
+    if git("rev-parse", "--show-prefix").returncode != 0:
+        sys.exit(f"{ISSUES} isn't in a git repository, and `close` commits the move: "
+                 f"nothing was changed")
+    # Its old path goes in the commit only if the last commit has it: git refuses a path it
+    # doesn't know, such as that of an issue staged but never committed.
+    committed = git("cat-file", "-e", f"HEAD:./{relative(path)}").returncode == 0
+    lines = read_lines(path)
+    # A held issue is read-only: its lock goes below, once the move is committed.
+    set_writable(path, True)
+    move(path, closed)
+    write_lines(closed, closed_lines(lines))
+    # Just this file, with whatever was uncommitted in it (the closing notes): paths named,
+    # so that anything else staged or changed stays as it was.
+    message = f"{issue}: closed"
+    paths = [relative(closed)] + ([relative(path)] if committed else [])
+    git_or_exit(f"{issue} is moved to {closed}, but not committed", "add", "--",
+                relative(closed))
+    git_or_exit(f"{issue} is moved to {closed} and staged, but not committed",
+                "commit", "-q", "-m", message, "--", *paths)
+    print(f"{issue} is closed: {closed}, committed as \"{message}\""
+          + ("" if committed else " (its first commit)"))
+    if os.path.exists(lock_file(issue)):
+        os.remove(lock_file(issue))
+        print(f"{issue}: its lock is removed")
+    # Copies for review (SKILL.md): the main branch has the files now.
+    if os.path.isdir(in_issues("mocks", issue)):
+        shutil.rmtree(in_issues("mocks", issue))
+        print(f"{issue}: {in_issues('mocks', issue)} is removed")
+    # Outside the issues directory, and so not this script's: hints, each where it exists.
+    print("Left to do, from the project's root, for what exists of it:")
+    for hint in [f"git branch -d issue/{issue}", f"git push origin --delete issue/{issue}"] \
+            + [f"rm -rf .worktrees/{issue}-checks{end}" for end in ("", ".index", ".logs")]:
+        print(f"    {hint}")
+    blocked = blocked_on(issue)
+    if blocked:
+        print(f"Blocked on {issue}:")
+    for name, still in blocked:
+        print(f"    {name}: still blocked on {', '.join(still)}" if still else
+              f"    {name}: nothing else blocks it: issues.py unblock {name}")
+
+
 def who():
     table = people()
     mine, why = me_or_why(table)
@@ -1070,17 +1175,18 @@ def terminal_width():
         return None
 
 
-def fit(plain, status_span, color, checked, width):
+def fit(plain, span, color, code, width):
     """A line, cut to the width with an ellipsis as its last column if it is longer, then its
-    status colored: truncating the plain text first, so that escape codes neither count
-    toward the width nor are cut in half."""
+    span (`list`'s status, `log`'s event) colored with the ANSI color code, if any: truncating
+    the plain text first, so that escape codes neither count toward the width nor are cut in
+    half."""
     truncated = width is not None and len(plain) > width
     if truncated:
         plain = plain[:max(width - 1, 0)]
-    start, end = status_span
+    start, end = span
     end = min(end, len(plain))
-    if color and checked in COLORS and start < end:
-        plain = (plain[:start] + f"\033[1;{COLORS[checked]}m" + plain[start:end] + "\033[0m"
+    if color and code is not None and start < end:
+        plain = (plain[:start] + f"\033[1;{code}m" + plain[start:end] + "\033[0m"
                  + plain[end:])
     if truncated:
         plain += f"\033[1;{COLORS['Paused']}m{ELLIPSIS}\033[0m" if color else ELLIPSIS
@@ -1167,11 +1273,157 @@ def show_list(color, only_mine, reverse=False):
                           + row.extras).rstrip()
         # The status's place in the line (its padding not colored past the line's end).
         start = name_width + who_width + 4
-        lines.append(fit(plain, (start, start + len(status)), color, row.checked, columns))
+        lines.append(fit(plain, (start, start + len(status)), color, COLORS.get(row.checked),
+                         columns))
     for line in reversed(lines) if reverse else lines:
         print(line)
     if mine is None:
         print(why, file=sys.stderr)
+
+
+# ---------------------------------------------------------------- log
+
+# `log --color`: each event in bold, in a color of its own, of the 8 standard ANSI ones that
+# `list --color` uses least.
+EVENT_COLORS = {
+    "opened": "32",     # green
+    "closed": "36",     # cyan
+}
+
+# An issue opened or closed: the time of the commit (seconds since the epoch), the event, and
+# the issue's name.
+Event = collections.namedtuple("Event", "time kind name")
+
+
+def added_issue(path):
+    """Where a file added in the history of the issues directory puts an issue, from its path
+    there: ("opened", name) for open/<folder>/<issue>.md, or 1.x's open/<issue>.md;
+    ("closed", name) for closed/<issue>.md; None for any other file."""
+    parts = path.split("/")
+    if not parts[-1].endswith(".md") or not NAME.fullmatch(parts[-1][:-3]):
+        return None
+    if parts[0] == "open" and len(parts) in (2, 3):
+        return "opened", parts[-1][:-3]
+    if parts[0] == "closed" and len(parts) == 2:
+        return "closed", parts[-1][:-3]
+    return None
+
+
+def history():
+    """The issues opened and closed, oldest first, as Events, from the git history of open/
+    and closed/: the files added there, commit by commit, oldest first, with renames not
+    detected, so that a move is its file added at its new place. An issue is opened by a file
+    added in open/ when it isn't open, and closed by one added in closed/ when it isn't
+    closed: so a move between folders of open/ is nothing, and a move back from closed/ opens
+    it again."""
+    prefix = git("rev-parse", "--show-prefix")
+    if prefix.returncode != 0:
+        sys.exit(f"{ISSUES} isn't in a git repository, whose history the log is made from:\n"
+                 f"{prefix.stderr.strip()}")
+    if git("rev-parse", "--verify", "-q", "HEAD").returncode != 0:
+        return []
+    out = git_or_exit("no log", "log", "-z", "--reverse", "--date-order", "--no-renames",
+                      "--diff-filter=A", "--name-only", "--format=%x01%at", "--",
+                      "open", "closed").stdout
+    # Per commit: \x01, its time, \0, then each file added, from the repository's root, after
+    # a newline for the first, each ending in \0.
+    where = {}
+    events = []
+    for record in out.split("\x01")[1:]:
+        time, *paths = record.split("\0")
+        for path in paths:
+            added = added_issue(path.lstrip("\n")[len(prefix.stdout.strip()):])
+            if added is not None and where.get(added[1]) != added[0]:
+                where[added[1]] = added[0]
+                events.append(Event(int(time), *added))
+    return events
+
+
+def title(issue):
+    """An issue's title, from its file where it is now: its first heading, `# <issue>:
+    <title>`, without `# <issue>: ` (a heading of another form, whole). Empty when the file
+    is gone, or has no heading."""
+    paths = [in_issues("closed", issue + ".md")] + issue_paths(issue)
+    path = next((path for path in paths if os.path.isfile(path)), None)
+    if path is None:
+        return ""
+    with open(path, encoding="utf-8", errors="replace") as f:
+        heading = next((line for line in f if line.startswith("# ")), "")
+    text = heading[2:].strip()
+    return text[len(issue) + 1:].strip() if text == issue or text.startswith(issue + ":") \
+        else text
+
+
+def when(time):
+    """A commit's time, in the local time zone, on a 12-hour clock: `2026-12-18 10:41pm`, the
+    hour padded with a space (` 9:57am`, `12:05am`), so that the columns line up."""
+    moment = datetime.datetime.fromtimestamp(time)
+    return (f"{moment:%Y-%m-%d} {(moment.hour + 11) % 12 + 1:>2}:{moment:%M}"
+            f"{'am' if moment.hour < 12 else 'pm'}")
+
+
+def log_lines(events, color, width):
+    """The log's lines, newest first: by time, and a time shared by several in the reverse of
+    the history's order. Each line cut to the width, when there is one."""
+    events = sorted(reversed(events), key=lambda event: -event.time)
+    name_width = max((len(event.name) for event in events), default=0)
+    lines = []
+    for event in events:
+        stamp = when(event.time)
+        plain = "  ".join([stamp, event.kind, f"{event.name:<{name_width}}",
+                           title(event.name)]).rstrip()
+        start = len(stamp) + 2
+        lines.append(fit(plain, (start, start + len(event.kind)), color,
+                         EVENT_COLORS[event.kind], width))
+    return lines
+
+
+def pager(is_terminal, environment):
+    """What `log` shows its lines in: None, to print them, when standard output isn't a
+    terminal; else the command $PAGER names, or `less -R` (which shows colors)."""
+    if not is_terminal:
+        return None
+    try:
+        command = shlex.split(environment.get("PAGER", ""))
+    except ValueError:
+        command = []
+    return command or ["less", "-R"]
+
+
+def page(lines, command):
+    """Pipe the lines to the pager, and wait for it; False when it can't be started."""
+    try:
+        process = subprocess.Popen(command, stdin=subprocess.PIPE, encoding="utf-8",
+                                   errors="replace")
+    except OSError:
+        return False
+    # Ctrl-C is the pager's, as in git: this process only waits for it.
+    interrupt = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        try:
+            process.stdin.write("".join(line + "\n" for line in lines))
+            process.stdin.close()
+        except BrokenPipeError:
+            # The pager was quit before the end.
+            pass
+        process.wait()
+    finally:
+        signal.signal(signal.SIGINT, interrupt)
+    return True
+
+
+def show_log(color):
+    is_terminal = sys.stdout.isatty()
+    command = pager(is_terminal, os.environ)
+    lines = log_lines(history(), color, terminal_width() if is_terminal else None)
+    if not lines or command is None or not page(lines, command):
+        try:
+            for line in lines:
+                print(line)
+            sys.stdout.flush()
+        except BrokenPipeError:
+            # The reader stopped early, as `head` does: nothing more is written.
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
 
 
 # ---------------------------------------------------------------- migrate
@@ -1318,7 +1570,8 @@ def command(args):
     """What a command line asks for, as a function to call; None when it
     isn't one of the commands."""
     name, rest = (args[0], args[1:]) if args else (None, [])
-    if name in ("take", "open", "shut", "unblock", "drop", "answer") and len(rest) == 1:
+    if name in ("take", "open", "shut", "unblock", "drop", "answer", "close") \
+            and len(rest) == 1:
         return {
             "take": lambda: take(rest[0]),
             "open": lambda: set_writable(issue_file(rest[0]), True),
@@ -1326,6 +1579,7 @@ def command(args):
             "unblock": lambda: unblock(rest[0]),
             "drop": lambda: drop(rest[0]),
             "answer": lambda: answer(rest[0]),
+            "close": lambda: close(rest[0]),
         }[name]
     if name == "release":
         parsed = split_options(rest, flags=("--long-lines",))
@@ -1344,6 +1598,10 @@ def command(args):
         if parsed and not parsed[0]:
             return lambda: show_list("--color" in parsed[1], "--mine" in parsed[1],
                                      "--reverse" in parsed[1])
+    if name == "log":
+        parsed = split_options(rest, flags=("--color",))
+        if parsed and not parsed[0]:
+            return lambda: show_log("--color" in parsed[1])
     if name == "new":
         parsed = split_options(rest, ("--unassigned",), ("--for", "--parent", "--status"))
         if parsed and len(parsed[0]) == 1 and all(v is True or len(v) == 1
