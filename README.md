@@ -15,7 +15,7 @@ people setting it up.
 | File                        | What it is                                                    |
 |-----------------------------|---------------------------------------------------------------|
 | `SKILL.md`                  | the workflow, with the skill's front matter                   |
-| `issues.py`                 | takes, releases, makes, assigns, lists and commits issues     |
+| `issues.py`                 | takes, assigns, lists, logs, closes and commits issues        |
 | `issues-setup.sh`           | makes a checkout's `issues/`: a clone of the `issues` branch  |
 | `test_issues.py`            | the tests of both: `python3 test_issues.py`                   |
 | `PROJECT.template.md`       | the settings each project fills in, as its `issues/PROJECT.md`|
@@ -24,7 +24,7 @@ people setting it up.
 | `checkout.sh`               | brings an issue's checks checkout to its branch               |
 | `full-checks.sh`            | runs a project's full checks there, from `issues/checks.sh`   |
 | `update.sh`                 | a `SessionStart` hook that keeps a clone current ("Updating") |
-| `Makefile`                  | `make status`, `make watch`, `make issues-pull` and `-push`   |
+| `Makefile`                  | `make status`, `watch`, `issues-log`, `issues-pull`, `-push`  |
 | `watch.sh`                  | the loop behind `make watch`, which can be run on its own     |
 
 ## Using it in a project
@@ -135,6 +135,13 @@ change the skill's path in it, `ISSUES_SKILL`, if the skill isn't in
   directory, as for `issues.py`):
 
       sh ~/.claude/skills/darais-issues-workflow/watch.sh [--dir DIR]
+
+- **`make issues-log`** shows the issues opened and closed, newest
+  first, one line each, with the time, the issue's name and its title
+  (`issues.py log --color`), in your pager (`$PAGER`, or `less`): for
+  finding a past issue whose name you've forgotten. It is made from the
+  git history of `issues/`, so there is no file to keep, and an issue
+  shows once its file is committed.
 
 ## Working with other people
 

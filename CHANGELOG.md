@@ -5,6 +5,86 @@ Each version, newest first: what changed in `SKILL.md` and `issues.py`
 what to do differently after updating, and how to migrate its issues
 directory when it must.
 
+## 2.7.0 (2026-12-18)
+
+Two new commands: `issues.py log`, the issues opened and closed, newest
+first, and `issues.py close`, which closes an issue in one command. The
+need, in David's words (in his simulator project's issue `issue-log`,
+2026-12-18): "I find myself sometimes wanting to look back at recently
+closed issues to find some information, but I've forgotten the name of
+the issue. I think what I need is a simple log file of issue activity",
+with "open" and "closed" the only events, and "Appending to the top would
+be nice because then the most recent activity is always at the top."
+
+A file kept in the issues directory was proposed first, and set aside:
+two people adding a line at the top of one shared file would conflict at
+every pull, closing an issue wasn't a script that could add the line,
+and the history in git has the past already. David's decision: "Ok, if
+this can always just be computed from git history, maybe all I want is a
+`issues/log.sh` (or `issues/log.py`... just something that is a script)
+that pulls up the log computed from git history in a `less` buffer. ...
+Then there's no file to create, or manage, or check into the repo. And
+I'd like a hook in the `main` branch's Makefile so that `make
+issues-log` runs the `issues/log.sh` script." The script is a command of
+`issues.py` rather than a file in each project's issues directory, so
+that it is updated and tested with the skill. Each line has the issue's
+title ("Yes. Although I'd prefer if the time format was "10:45am" and
+"10:45pm" instead of "10:45" and "22:45" respectively."), and no column
+for whose issue it is ("Let's leave it out for now."). Closing an issue
+by hand was five steps, the commit among them, which no script did, so
+the log's "closed" had no one place to come from; of making it one
+command, David said: "Yes, let's make this one command. Good idea. Go
+ahead and fold this into this issue's work."
+
+- **`issues.py log [--color]`,** new: one line per issue opened or
+  closed, newest first: the commit's time, in the local time zone, on a
+  12-hour clock (`2026-12-18 10:41pm`, ` 9:57am`), `opened` or
+  `closed`, the issue's name, and its title, from its file where it is
+  now. Made from the git history of `open/` and `closed/`: an issue is
+  opened when its file is first committed in `open/`, closed when it is
+  committed in `closed/`, and opened again if it goes back to `open/`; a
+  move between people's folders is no event, and an issue not yet
+  committed isn't in the log. To a terminal, each line is cut to its
+  width, as `list` cuts its lines, and the whole is shown in `$PAGER`,
+  or `less -R`; piped, the lines are whole, with no pager. `--color`
+  prints `opened` in green and `closed` in cyan, in bold.
+- **`issues.py close <issue>`,** new: once the final notes are appended,
+  it removes the status boxes and the `... Blocked On:` lines (keeping
+  `Assigned:` and `Parent:`), moves the file to `closed/<issue>.md`,
+  commits just that file as `<issue>: closed`, and removes the issue's
+  lock and `mocks/<issue>/`. Then it prints the commands left to run
+  outside the issues directory (the issue's branch, its checks
+  checkout), and the open issues blocked on it, each with what still
+  blocks it, or `issues.py unblock <name>`. It refuses `TODO`, an issue
+  that isn't open, one whose `closed/<issue>.md` exists, and a directory
+  outside git, and neither pulls nor pushes.
+- **"Closing an issue"** (`SKILL.md`): step 2 is `issues.py close
+  <issue>` after the final notes, then the push of the `issues` branch;
+  step 3 no longer removes `mocks/<issue>` by hand, and says that
+  `close` prints its commands; step 4 says that `close` names the issues
+  that were blocked on it. `issues.py drop` stays, for a lock left
+  behind.
+- **"The script, and locks"** (`SKILL.md`) documents both commands, and
+  how to find a past issue: `issues.py log`, or `make issues-log`.
+- **`Makefile`:** a target `issues-log`, which runs `issues.py log
+  --color`.
+- **The collaboration guide's template,** part one: "Day to day" has
+  `make issues-log`.
+
+What a project does, on its main branch, so after its person's yes:
+
+1. Copy the `issues-log` target, with its comment, into its `Makefile`:
+
+       .PHONY: issues-log
+       issues-log:
+       	@$(ISSUES_PY) log --color
+
+2. Copy part one of its `COLLABORATION.md` again from the template.
+3. Set the workflow version in `PROJECT.md`.
+
+Nothing in the issues directory changes, and there is nothing to
+migrate.
+
 ## 2.6.0 (2026-12-18)
 
 An Agent puts copies of what its person will want to look at in

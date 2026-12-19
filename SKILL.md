@@ -12,7 +12,7 @@ description:
 
 # The Darais Issues Workflow
 
-Version 2.6.0. `CHANGELOG.md`, beside this file, lists what changed
+Version 2.7.0. `CHANGELOG.md`, beside this file, lists what changed
 between versions.
 
 A way for people and their AI agents to work through a project's tasks
@@ -222,7 +222,8 @@ ignores the folder (`/issues/` in its `.gitignore`).
   pushing it, and every hand-off ends by pushing it (see "A round"); a
   person does the same by hand with `make issues-pull` and `make
   issues-push`. Nothing else pulls or pushes it: `issues.py list` and
-  `make watch` read the local files only.
+  `make watch` read the local files only, and `issues.py log` the local
+  history.
 - **Issue files are committed in the issues directory:** its person's
   changes all together, by `issues.py commit` at the start of a round,
   and the Agent's own by name: `git -C issues add <file>`, then `git -C
@@ -694,17 +695,17 @@ directory, at each hand-off.
   copies. A mock made to ask a question (a picture of a screen that
   doesn't exist yet) is in the same folder, and is local too: what
   everyone must see of it is said in the issue's text.
-- **When the issue closes, its folder is removed** (see "Closing an
-  issue"): the main branch has the files now, and a copy left behind
-  looks like the real file.
+- **When the issue closes, its folder is removed,** by `issues.py
+  close` (see "Closing an issue"): the main branch has the files now,
+  and a copy left behind looks like the real file.
 
 ## The script, and locks
 
 `issues.py`, beside this file, is how the Agent takes, releases, makes,
-assigns and lists issues, and commits its person's changes. It finds
-the issues directory from `--dir DIR`, or the `ISSUES_DIR` environment
-variable, or else `issues/` in the working directory, and an issue by
-its bare name, in whichever folder of `open/` it is (`TODO` is
+assigns, lists and closes issues, and commits its person's changes. It
+finds the issues directory from `--dir DIR`, or the `ISSUES_DIR`
+environment variable, or else `issues/` in the working directory, and an
+issue by its bare name, in whichever folder of `open/` it is (`TODO` is
 `TODO.md`). Whenever it sets a status it writes the whole block, in its
 order. The git it runs is the issues directory's own (`git -C <issues
 directory>`). It never pulls or pushes, except with `assign --sync`,
@@ -745,7 +746,8 @@ person's Agents apart, and are local to one machine.)
   someone else (adding `Owner Blocked On: an answer from <Name>` if the
   issue has no such line), and says so.
 - **`issues.py drop <issue>`** removes the lock, if any, leaving the
-  status, after closing an issue.
+  status: for a lock left behind, as by an issue closed by hand.
+  (`issues.py close` removes the issue's lock itself.)
 - **`issues.py status`** lists the locks, with their age.
 - **`issues.py new <issue>`** makes an issue's file, with its status
   block, `Assigned:` line and title line, in its person's folder, and
@@ -767,6 +769,24 @@ person's Agents apart, and are local to one machine.)
 - **`issues.py ask <issue> <person> <what for>`** and **`issues.py answer
   <issue>`** pass an issue between people: see "Passing an issue between
   people".
+- **`issues.py close <issue>`** is the mechanical part of closing an
+  issue, once its final notes are appended (see "Closing an issue"). It
+  removes the status boxes, with the blank line after them, and the
+  `... Blocked On:` lines, keeping `Assigned:` and `Parent:` and all the
+  rest; moves the file to `closed/<issue>.md` (with git when it is
+  tracked, plainly when it was never committed); and commits just that
+  file, with whatever was uncommitted in it (the final notes), as
+  `<issue>: closed`, leaving anything else staged or changed as it was.
+  Then it removes the issue's lock, if any, and `mocks/<issue>/`. It
+  prints what it did, then what is left to do outside the issues
+  directory, which isn't the script's: the branch and the checks
+  checkout of step 3, as commands to run where they exist; and the open
+  issues whose `Agent Blocked On:` line names this one, each with what
+  still blocks it, or `issues.py unblock <name>` when nothing does. It
+  unblocks nothing itself, and neither pulls nor pushes. It refuses
+  `TODO`, a name that is no open issue, an issue whose
+  `closed/<issue>.md` exists, and an issues directory that isn't in a
+  git repository, and then changes nothing.
 - **`issues.py commit`** commits every change in the issues directory,
   whatever each file's status: changed, new and deleted files, as `git
   status` shows them (the directory's `.gitignore` keeps out `TODO.md`,
@@ -812,6 +832,25 @@ person's Agents apart, and are local to one machine.)
   list sees all of each. `issues.py list --reverse` prints the lines last
   first, which is how `make watch` keeps the top of a long list in view:
   a terminal shows the end of what is printed.
+- **`issues.py log`** prints the issues opened and closed, newest first,
+  one line each: the time, `opened` or `closed`, the issue's name and
+  its title, as
+
+      2026-12-18 10:41pm  opened  intent-editor     change the intent ...
+      2026-12-18 10:06pm  closed  mocks-for-review  the skill has the ...
+
+  It is how a person or an Agent finds a past issue whose name they've
+  forgotten. It is made from the git history of `open/` and `closed/`,
+  so there is no file to keep: an issue is opened when its file is
+  first committed in `open/` (an issue not yet committed isn't in the
+  log), closed when its file is committed in `closed/`, and opened again
+  if it goes back to `open/`; a move between people's folders is no
+  event. The time is the commit's, in the local time zone; the title is
+  from the file where it is now. To a terminal, each line is cut to its
+  width and the whole is shown in `$PAGER`, or `less -R`; piped, the
+  lines are whole, and there is no pager. `--color` prints `opened` and
+  `closed` in bold, each in its color. `make issues-log` runs it, with
+  color, for a person.
 - **`issues.py migrate`** turns the files of an issues directory of a
   version before 2.0.0 into this layout (`CHANGELOG.md`, 2.0.0, says how
   it is used, and how the directory moves to its branch). An issue goes
@@ -893,11 +932,16 @@ ready):
 1. If the issue's branch has work that the main branch lacks, merge it
    first, as "Merging into the main branch" says: "close" asks for that
    too.
-2. Append the final notes to the issue. Remove the status boxes and the
-   `... Blocked On:` lines, keeping `Assigned:`, as the record of whose
-   it was, and `Parent:` if it has one. `git -C issues mv` the file from
-   its folder of `open/` to `closed/`, commit, `issues.py drop <issue>`,
-   and push the `issues` branch.
+2. Append the final notes to the issue, then, from the project's root,
+
+       python3 <checkout>/issues.py close <issue>
+
+   which removes the status boxes and the `... Blocked On:` lines,
+   keeping `Assigned:`, as the record of whose it was, and `Parent:` if
+   it has one; moves the file from its folder of `open/` to `closed/`;
+   commits just that file, as `<issue>: closed`; and removes the issue's
+   lock and its copies for review, `mocks/<issue>/` (see "The script, and
+   locks"). Then push the `issues` branch.
 3. Delete the issue's branch, in the main checkout: `git branch -d
    issue/<issue>`, and on the remote, if it was pushed there, `git push
    origin --delete issue/<issue>`, so that the remote lists only work in
@@ -905,11 +949,14 @@ ready):
    `.worktrees/<issue>-checks`, `.worktrees/<issue>-checks.index` and
    `.worktrees/<issue>-checks.logs`, by its literal path, each as its own
    command. (With a long-lived worktree instead: `git worktree remove
-   <folder>/<issue>` first.) And delete the issue's copies for review,
-   the same way: `rm -rf issues/mocks/<issue>`.
+   <folder>/<issue>` first.) `issues.py close` prints these commands, as
+   a reminder, but doesn't run them: they are outside the issues
+   directory.
 4. Issues blocked on it, once all their blockers are closed, become ready
-   (`issues.py unblock`), and the main branch is merged into the branches
-   stacked on it.
+   (`issues.py unblock`): `issues.py close` names each issue whose
+   `Agent Blocked On:` line names this one, with what still blocks it,
+   or the `unblock` to run. And the main branch is merged into the
+   branches stacked on it.
 
 ## The collaboration guide
 

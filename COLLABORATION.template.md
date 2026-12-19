@@ -1,4 +1,4 @@
-<!-- Darais Issues Workflow 2.6.0: part one is copied from its COLLABORATION.template.md -->
+<!-- Darais Issues Workflow 2.7.0: part one is copied from its COLLABORATION.template.md -->
 
 # Working together on this project
 
@@ -91,6 +91,9 @@ status` shows the issues. In `issues/`:
 - **Watch the list:** `make status` prints one line per issue, yours and
   everyone's, and `make watch` keeps it on screen. Both read your local
   files only.
+- **Find a past issue** whose name you've forgotten with `make
+  issues-log`: the issues opened and closed, newest first, each with its
+  title, from the history of `issues/` (so as of your last pull).
 
 The boxes at the top of an issue, one of them ticked:
 
