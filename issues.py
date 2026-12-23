@@ -542,6 +542,19 @@ def git_or_exit(what, *args):
     return result
 
 
+def project_has_origin():
+    """Whether the project's repository, the one that the folder holding the
+    issues directory is in, has a remote named origin. The issues directory's
+    own origin says nothing of it: in a project with no remote, that is the
+    project's repository itself."""
+    project = os.path.dirname(os.path.abspath(ISSUES))
+    try:
+        return subprocess.run(["git", "-C", project, "remote", "get-url", "origin"],
+                              capture_output=True).returncode == 0
+    except FileNotFoundError:
+        return False
+
+
 def is_tracked(path):
     return git("ls-files", "--error-unmatch", "--", relative(path)).returncode == 0
 
@@ -988,9 +1001,11 @@ def close(issue):
     if os.path.isdir(in_issues("mocks", issue)):
         shutil.rmtree(in_issues("mocks", issue))
         print(f"{issue}: {in_issues('mocks', issue)} is removed")
-    # Outside the issues directory, and so not this script's: hints, each where it exists.
+    # Outside the issues directory, and so not this script's: hints, each where it exists. The
+    # branch on the remote only where the project has one: without, that push can't work.
     print("Left to do, from the project's root, for what exists of it:")
-    for hint in [f"git branch -d issue/{issue}", f"git push origin --delete issue/{issue}"] \
+    for hint in [f"git branch -d issue/{issue}"] \
+            + ([f"git push origin --delete issue/{issue}"] if project_has_origin() else []) \
             + [f"rm -rf .worktrees/{issue}-checks{end}" for end in ("", ".index", ".logs")]:
         print(f"    {hint}")
     blocked = blocked_on(issue)

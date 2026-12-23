@@ -72,7 +72,11 @@ for people setting it up.
    It starts the branch in `issues/`, with a `.gitignore` (`/ME.md`,
    `/TODO.md`, `/locks/` and `/mocks/`, each person's own), `PROJECT.md` from the
    template, `checks.sh`, `open/unassigned/` and `closed/`, and pushes
-   it. Then fill in, commit and push, in `issues/`:
+   it. (A project with no remote is set up the same way: the branch is
+   kept in the project's own repository, the issues are pulled and
+   pushed between `issues/` and that repository, and nothing of the code
+   is pulled or pushed: `SKILL.md`, "Where the issues live".) Then fill
+   in, commit and push, in `issues/`:
    - `PROJECT.md`: the skill's settings for the project, and only those,
      with the table of the people who work in it;
    - `checks.sh`: the steps of the project's full checks, one per line,

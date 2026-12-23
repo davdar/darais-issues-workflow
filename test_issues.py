@@ -2165,6 +2165,16 @@ class Close(GitCase):
             "    rm -rf .worktrees/y-checks.index",
             "    rm -rf .worktrees/y-checks.logs"])
 
+    def test_what_is_left_to_do_in_a_project_with_no_origin(self):
+        self.git(self.a, "remote", "remove", "origin")
+        lines = self.closed("y")
+        self.assertEqual(lines[1:], [
+            "Left to do, from the project's root, for what exists of it:",
+            "    git branch -d issue/y",
+            "    rm -rf .worktrees/y-checks",
+            "    rm -rf .worktrees/y-checks.index",
+            "    rm -rf .worktrees/y-checks.logs"])
+
     def test_the_issues_blocked_on_it(self):
         self.write("closed/gone.md", "Assigned: David\n\n# gone: closed\n")
         self.issue("b1", status="Agent Blocked", header=["Agent Blocked On: y, x"])
@@ -2473,7 +2483,14 @@ class Setup(unittest.TestCase):
                          self.git(issues, "rev-parse", "HEAD"))
         self.assertEqual(self.git(project, "symbolic-ref", "--short", "HEAD").strip(), "main")
         self.assertEqual(self.git(project, "status", "--porcelain"), "")
-        # A second checkout of the folder, made the plain way.
+        # What closing leaves to do has no push: the clone has an origin, the project none.
+        self.assertEqual(self.issues_py(project, "close", "x").stdout.splitlines()[1:], [
+            "Left to do, from the project's root, for what exists of it:",
+            "    git branch -d issue/x",
+            "    rm -rf .worktrees/x-checks",
+            "    rm -rf .worktrees/x-checks.index",
+            "    rm -rf .worktrees/x-checks.logs"])
+        # A second checkout of the folder, made the plain way: the close wasn't pushed.
         shutil.rmtree(issues)
         self.setup(project)
         self.assertTrue(os.path.exists(os.path.join(issues, "open/unassigned/x.md")))

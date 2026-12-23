@@ -5,6 +5,45 @@ Each version, newest first: what changed in `SKILL.md` and `issues.py`
 what to do differently after updating, and how to migrate its issues
 directory when it must.
 
+## 2.9.0 (2026-12-23)
+
+A project with no remote: what the workflow skips there. Since 2.0.0
+such a project keeps its `issues` branch in its own repository, with
+`issues/` a clone of it, and `issues-setup.sh` has a test of that. But
+`SKILL.md` still had an Agent pull and push the code through an `origin`
+that the project's root doesn't have: `git pull --ff-only origin
+<development branch>` in a round's first step and before a merge, `git
+push origin <development branch>` after one, and `git push origin
+issue/<issue>` at every hand-off. David, setting the workflow up in a
+new repository (2026-12-23): "this is a purely local repo with no
+remote. The latest skill version may or may not "support" this, and
+let's figure out how to make it work if it's not supported (e.g., just
+no pushing to remote in the workflow)".
+
+- **"Where the issues live"** (`SKILL.md`), "A project with no remote":
+  the issues are pulled and pushed as everywhere, between the folder and
+  the project's own repository, with no network; and every pull and push
+  at the project's root is skipped, of the development branch and of an
+  issue's branch. All else holds: a merge waits for a person's "merge"
+  and for the full checks, and an issue's branch is never rebased nor
+  amended. "A round" (steps 1 and 6) and "Merging into the development
+  branch" point there.
+- **The development branch's setting** says that the project has no
+  remote, in place of how the branch is pushed (`SKILL.md`, "The
+  project's settings", and `PROJECT.template.md`).
+- **`issues.py close`** prints the hint `git push origin --delete
+  issue/<issue>` only when the project's repository has an `origin`. The
+  project's repository is the one that the issues directory's folder is
+  in.
+- **`README.md`,** step 3: a project with no remote is set up with the
+  same command.
+
+What a project does: set the workflow version in its `PROJECT.md`. A
+project with no remote says so there, in its development branch's
+setting, as `PROJECT.template.md` has it. Nothing changes on the
+development branch, nor in the issues directory beyond `PROJECT.md`, and
+there is nothing to migrate.
+
 ## 2.8.0 (2026-12-23)
 
 The branch that issues merge into is "the development branch", no longer

@@ -12,7 +12,7 @@ description:
 
 # The Darais Issues Workflow
 
-Version 2.8.0. `CHANGELOG.md`, beside this file, lists what changed
+Version 2.9.0. `CHANGELOG.md`, beside this file, lists what changed
 between versions.
 
 A way for people and their AI agents to work through a project's tasks
@@ -58,7 +58,8 @@ this file, is a template):
   keeps a clone current;
 - the *workflow version*: the version of this skill whose changes the
   project has applied, as `Workflow version: 2.0.0`;
-- the *development branch*, and how to push it, and the *release branch*,
+- the *development branch*, and how to push it (or that the project has
+  no remote, and nothing of the code is pushed), and the *release branch*,
   when the project has one apart, with how a release is cut (see "The
   development branch and the release branch");
 - how *worktrees* are used, when not as "Branches and worktrees" says;
@@ -319,7 +320,16 @@ branch and the release branch").
 - **A project with no remote** keeps the branch in the project's own
   repository, as `refs/heads/issues`, which nobody checks out there. The
   clone's origin is that repository, and every command in the folder is
-  the same.
+  the same: the issues are pulled and pushed as this file says, with no
+  network. The code has nowhere to be pulled from or pushed to, so
+  **every pull and push at the project's root is skipped:** of the
+  development branch (its pull in a round's step 1 and before a merge,
+  its push after a merge), and of an issue's branch (its push at a
+  hand-off and after a merge, its deletion on the remote at a close).
+  All else holds: a merge waits for a person's "merge" and for the full
+  checks, and an issue's branch is still never rebased nor amended. The
+  project's `PROJECT.md` says that it has no remote, in its development
+  branch's setting.
 - **A project that is new to the workflow** gets its branch from
   `issues-setup.sh --new`, which starts it in the folder with a
   `.gitignore`, `PROJECT.md` from the template, `checks.sh`,
@@ -546,7 +556,8 @@ hand does the same.
    the code lets work start from what others merged, and is always a
    fast-forward: the main checkout has no commits of its own. If a pull
    or the push fails for want of a network, the Agent says so and goes
-   on.
+   on. (In a project with no remote, the pull of the code is skipped:
+   see "Where the issues live".)
 2. **Everything its person wrote is published** at the start of every
    round, half written or not, in their own issues and in others': an
    answer they are still writing, a box they ticked (a pause, say), an
@@ -626,7 +637,9 @@ hand does the same.
    `assign`, an `ask` or an `answer`, and so is its person's commit of
    step 1. Nothing else is pushed: the development branch only by a merge
    that a person asked for, and a release branch only by a release that a
-   person asked for.
+   person asked for. (In a project with no remote, only the `issues`
+   branch is pushed, to the project's own repository: see "Where the
+   issues live".)
 7. **New work found along the way** becomes a new issue, assigned to the
    same person, with `Parent:` naming the issue it came from
    (`issues.py new <issue> --status working --parent <issue>`): written
@@ -845,13 +858,14 @@ person's Agents apart, and are local to one machine.)
   Then it removes the issue's lock, if any, and `mocks/<issue>/`. It
   prints what it did, then what is left to do outside the issues
   directory, which isn't the script's: the branch and the checks
-  checkout of step 3, as commands to run where they exist; and the open
-  issues whose `Agent Blocked On:` line names this one, each with what
-  still blocks it, or `issues.py unblock <name>` when nothing does. It
-  unblocks nothing itself, and neither pulls nor pushes. It refuses
-  `TODO`, a name that is no open issue, an issue whose
-  `closed/<issue>.md` exists, and an issues directory that isn't in a
-  git repository, and then changes nothing.
+  checkout of step 3, as commands to run where they exist (the branch's
+  deletion on the remote only when the project's repository has an
+  `origin`); and the open issues whose `Agent Blocked On:` line names
+  this one, each with what still blocks it, or `issues.py unblock
+  <name>` when nothing does. It unblocks nothing itself, and neither
+  pulls nor pushes. It refuses `TODO`, a name that is no open issue, an
+  issue whose `closed/<issue>.md` exists, and an issues directory that
+  isn't in a git repository, and then changes nothing.
 - **`issues.py commit`** commits every change in the issues directory,
   whatever each file's status: changed, new and deleted files, as `git
   status` shows them (the directory's `.gitignore` keeps out `TODO.md`,
@@ -979,6 +993,9 @@ pushing it, need no asking; the development branch is everyone's.
      back to 1.
   4. `git push origin issue/<issue>`, and a section in the issue that
      says what was merged, by its commit.
+
+  (In a project with no remote, the pull of 1 and the pushes of 3 and 4
+  are skipped: see "Where the issues live".)
 - **A conflict** between the development branch and the issue's branch is
   resolved by the subagent when it is mechanical. One that needs a
   decision, where two people's changes disagree in what they intend, is
