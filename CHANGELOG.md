@@ -5,6 +5,99 @@ Each version, newest first: what changed in `SKILL.md` and `issues.py`
 what to do differently after updating, and how to migrate its issues
 directory when it must.
 
+## 2.8.0 (2026-12-23)
+
+The branch that issues merge into is "the development branch", no longer
+"the main branch", and a project may have a "release branch" apart from
+it. Until now `SKILL.md` said "the main branch" for a branch that each
+project names in its `PROJECT.md`, and it read as the branch called
+`main`. David, of his CPML project, whose work gathers on `dev` and whose
+releases are on `main` (in a session there, 2026-12-23): "I think in the
+skill it may mention that we should keep `main` checked out, do issues on
+branches, and then merge to `main`. This doesn't account for a repo where
+`main` holds the latest stable version, and `dev` holds new features that
+are waiting to be released in a version release." His decision on the
+names: "I want it to be called "the development branch" (e.g., `dev` or
+`future`) and "the release branch" (e.g., `main` or `release`)", for both
+kinds of project: one where the two are apart, "in which case there will
+be project specific rules for "cutting a release"", and one with a single
+branch, "a degenerate case when `main` is the development branch and
+there is no release branch, or `main` is the release branch and issues
+merge there directly".
+
+- **"The development branch"** wherever `SKILL.md`, `README.md`, the two
+  templates and the scripts' messages and comments said "the main
+  branch". `SKILL.md`'s section "Merging into the main branch" is
+  "Merging into the development branch". What is done with the branch is
+  unchanged. The entries below this one say "the main branch", as they
+  were written: read "the development branch".
+- **A new section, "The development branch and the release branch"**
+  (`SKILL.md`). The development branch is where work comes together:
+  issues' branches are made from it and merged into it, and the main
+  checkout stays on it. The release branch has the latest release, and
+  moves only when one is cut. A project has them apart, or as one branch,
+  which is then the development branch wherever the workflow says so.
+  Where they are apart, how a release is cut is the project's own, in its
+  `PROJECT.md` or where that points, and the workflow has three rules for
+  it: a release is cut only when a person asks for that release ("merge"
+  in an issue never reaches further than the development branch); no
+  issue's branch is made from the release branch or merged into it; and
+  the main checkout doesn't leave the development branch for it (a
+  subagent in a temporary worktree does what a release changes there).
+  In an issue's text an Agent calls the branches by their own names.
+- **Every branch that a checkout is switched to ignores the issues
+  directory, and tracks no file in it** (the same section). Tried in a
+  scratch repository: with the folder ignored on one branch and tracked
+  on another, `git switch` to the other writes its files over the
+  clone's, with no warning, and the switch back deletes them. A release
+  branch still has the folder's files from before 2.0.0's move until the
+  development branch is next merged into it. So the release branch
+  ignores the folder too, and the main checkout is never switched to a
+  branch that tracks files there.
+- **"A round"** (step 6): a release branch is pushed only by a release
+  that a person asked for. **"Merging into the development branch":**
+  "merge" stops at the development branch. **"The collaboration guide":**
+  the guide is changed on the development branch, and part two says which
+  branch to switch to.
+- **`PROJECT.template.md`:** the setting is "The development branch",
+  and a new one, "The release branch", is the same branch, or its name
+  and where the steps of cutting a release are written.
+- **The collaboration guide's template,** part one: "In short" says what
+  the development branch is; "Setting up, once" has a person switch to it
+  after cloning; "Branches and merging" has the release branch, and the
+  warning about a branch that still has files in `issues/`. Part two's
+  "The branches" asks for both names.
+- **`issues-setup.sh`,** on a branch that tracks the folder, also says
+  that the checkout may not be on the development branch. `issues.py`
+  changed in a comment only, and `test_issues.py` in two tests' names.
+
+What a project does:
+
+1. In its `PROJECT.md`, in the issues directory: rename the setting "The
+   main branch" to "The development branch", and add "The release
+   branch", as `PROJECT.template.md` has them. Set the workflow version.
+2. On its development branch, so after its person's yes: copy part one
+   of its `COLLABORATION.md` again from the template; in part two, "The
+   branches" gives both names; and wherever its `CLAUDE.md` and documents
+   say "the main branch" for the branch that issues merge into, they say
+   "the development branch", or the branch's own name.
+3. If a release branch apart, or any other branch that a checkout is
+   switched to, still tracks files in the issues directory: its person
+   chooses. Either that branch drops the folder now, or it waits for the
+   next release, and until then the main checkout stays off it. To drop
+   it now, a subagent in a temporary worktree switches to that branch,
+   runs `git rm -r -q issues`, adds the line `/issues/` to `.gitignore`
+   (removing the lines for `/issues/locks/`, `/issues/ME.md` and
+   `/issues/TODO.md`, if it has them), and commits; the main session
+   pushes the branch, and merges it into the development branch (`git
+   merge <release branch>`, then the push), so that the next release
+   still moves the release branch by a fast-forward. The pushes are its
+   person's to allow: this is a commit on the release branch that is no
+   release.
+
+Nothing in the issues directory changes beyond `PROJECT.md`, and there
+is nothing to migrate.
+
 ## 2.7.0 (2026-12-18)
 
 Two new commands: `issues.py log`, the issues opened and closed, newest
@@ -469,7 +562,10 @@ skill's checkout has become 2.0.0. The round does this and nothing else:
 `issues.py` refuses the old directory (all but `migrate`), `lock.py` is
 gone, and no issue can be worked on. Each step says who does it. Here
 `<issues>` is the issues directory (`issues`), `<main>` the main branch,
-and `<checkout>` the skill's checkout.
+and `<checkout>` the skill's checkout. (Since 2.8.0 the main branch is
+called the development branch, and a project that has a release branch
+apart from it also does step 3 of 2.8.0's "What a project does", after
+step 4 here.)
 
 1. **The person: make sure nothing is in flight.** Everyone who works in
    the project has pushed their changes to issues, and has saved what is

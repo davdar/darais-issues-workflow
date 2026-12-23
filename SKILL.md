@@ -12,7 +12,7 @@ description:
 
 # The Darais Issues Workflow
 
-Version 2.7.0. `CHANGELOG.md`, beside this file, lists what changed
+Version 2.8.0. `CHANGELOG.md`, beside this file, lists what changed
 between versions.
 
 A way for people and their AI agents to work through a project's tasks
@@ -23,7 +23,7 @@ them; that person's Agent works on whatever is ready for it, each issue on
 its own branch. Several people can work in one repository this way, each
 with their own issues, and pass an issue to each other for an answer. The
 issues are in a branch of their own, apart from the code, and work reaches
-the main branch only when a person asks for the merge.
+the development branch only when a person asks for the merge.
 
 ## Roles
 
@@ -58,7 +58,9 @@ this file, is a template):
   keeps a clone current;
 - the *workflow version*: the version of this skill whose changes the
   project has applied, as `Workflow version: 2.0.0`;
-- the *main branch*, and how to push it;
+- the *development branch*, and how to push it, and the *release branch*,
+  when the project has one apart, with how a release is cut (see "The
+  development branch and the release branch");
 - how *worktrees* are used, when not as "Branches and worktrees" says;
 - the *full checks*, which must pass before an issue closes (their steps
   are in `checks.sh`, beside `PROJECT.md`);
@@ -76,6 +78,64 @@ rules of its `CLAUDE.md` apply to issues) goes in the issues directory's
 `README.md`, if it has any, which points to this skill and to
 `PROJECT.md`, then lists the additions. The Agent reads both, with this
 file, before working on an issue.
+
+## The development branch and the release branch
+
+Two of a project's branches have a part in this workflow, and its
+`PROJECT.md` names them:
+
+- **The development branch** is where the project's work comes together.
+  Every issue's branch is made from it and merged into it, the main
+  checkout stays on it, and the files this workflow keeps beside the code
+  (`COLLABORATION.md`, the `Makefile`'s targets, the `.gitignore` line for
+  the issues directory) are changed there. It is `dev` in one project,
+  `future` in another, and `main` in many.
+- **The release branch** is where the project's releases are: it has the
+  latest one, and moves only when a release is cut. It is `main` in one
+  project and `release` in another, and is often the branch that a new
+  clone starts on.
+
+A project has them in one of two ways:
+
+- **Apart** (`dev` and `main`, say): work gathers on the development
+  branch, and reaches the release branch only when a release is cut. How
+  a release is cut is the project's own: its `PROJECT.md` says, or says
+  where it is written (who asks for one, its steps, and what is pushed:
+  the release branch, a tag). This workflow has only these rules for it:
+  - **A release is cut only when a person asks for that release.** "Merge"
+    in an issue asks for the merge into the development branch, and never
+    for more.
+  - **No issue's branch is made from the release branch, nor merged into
+    it.** Work reaches it through the development branch, by the
+    project's procedure.
+  - **The main checkout doesn't leave the development branch for it.**
+    What a release changes on the release branch is done by a subagent in
+    a temporary worktree, as the work on an issue's branch is (see
+    "Branches and worktrees"), and the main session pushes it.
+- **As one branch** (`main`, usually): the project cuts no releases, or
+  marks them with tags where they are. The one branch is both: it is the
+  development branch wherever this file says so, issues merge straight
+  into it, and nothing here about a release branch applies.
+
+**This file never means a branch by its name.** "The development branch"
+is whichever branch `PROJECT.md` names. In an issue's text, and in its
+replies, the Agent calls the project's branches by their own names (`dev`,
+`main`), as it calls the people by theirs.
+
+**Every branch that a checkout is switched to ignores the issues
+directory, and tracks no file in it.** The issues directory is a clone
+inside the checkout, which the development branch ignores (see "Where the
+issues live"). Because the folder is ignored, git takes its files for
+ones it may replace: switching the main checkout to a branch that still
+tracks files there (a release branch that the issues' move to their own
+branch hasn't reached, an old line of work) writes that branch's files
+over the clone's, with no warning, and switching back deletes them. So
+the release branch has the line `/issues/` in its `.gitignore` too, and
+no file in the folder. A branch that isn't so is read with `git show`, or
+in a worktree, where there is no clone to harm, and the main checkout is
+never switched to it. (A file lost this way comes back as it was last
+committed, with `git -C issues restore <file>`; what wasn't committed in
+it is gone.)
 
 ## Keeping this skill current
 
@@ -116,7 +176,7 @@ says:
   which moves it to the latest commit of the branch it tracks (set when it
   was added, with `git submodule add -b <branch>`). A submodule is checked
   out at a commit, not on a branch, so `git pull` inside it doesn't work.
-  If the checkout moved, the Agent commits it on the main branch
+  If the checkout moved, the Agent commits it on the development branch
   (`git add <checkout>`), with any changes the update calls for (below).
 
 Then the Agent compares the version at the top of this file (the hook's
@@ -131,21 +191,21 @@ hasn't applied yet.
   issues directory), brings part one of the project's `COLLABORATION.md`
   up to date (see "The collaboration guide"), sets the project's workflow
   version to this one, commits and pushes that, and tells its person what
-  changed. **What a new version changes on the main branch waits for its
-  person's yes:** the main branch is everyone's, and this is the one
-  change to it that has no issue to ask for a merge in. So when the
-  version changes files there (the guide's part one, the `Makefile`'s
+  changed. **What a new version changes on the development branch waits
+  for its person's yes:** the development branch is everyone's, and this
+  is the one change to it that has no issue to ask for a merge in. So when
+  the version changes files there (the guide's part one, the `Makefile`'s
   targets), the Agent first shows its person those changes in its reply,
-  and applies the version (the main branch's part, the issues
+  and applies the version (the development branch's part, the issues
   directory's part and the project's workflow version together) once they
   say yes; until then the round goes on with the project as it is. A
-  version that changes nothing on the main branch is applied without
-  asking. A new major version means the issues directory needs
+  version that changes nothing on the development branch is applied
+  without asking. A new major version means the issues directory needs
   migrating, and the changelog says how: the Agent shows its person the
   migration before applying it, and does nothing else in that round. A
-  project is migrated once, for everyone who works in it, after the
-  others have pushed their changes to issues: the Agent asks its person
-  to make sure of that first.
+  project is migrated once, for everyone who works in it, after the others
+  have pushed their changes to issues: the Agent asks its person to make
+  sure of that first.
 - **The project's version is newer** (someone else migrated the project,
   and this checkout of the skill is behind): the Agent updates the skill
   before doing anything else, and stops if it can't.
@@ -180,21 +240,23 @@ its branch, its lock, and other issues' `Parent:` and `Agent Blocked On:`
 lines all use the bare name, and `issues.py` finds an issue by it,
 whichever folder it is in.
 
-At the root of the project's main branch is `COLLABORATION.md` (see "The
-collaboration guide"), which tells a person who is new to the project how
-to set this up and how the people in it work together.
+At the root of the project's development branch is `COLLABORATION.md` (see
+"The collaboration guide"), which tells a person who is new to the project
+how to set this up and how the people in it work together.
 
 ## Where the issues live
 
 The issues are in a branch of their own, `issues`, of the project's
 repository. It holds the issues directory's files and nothing else, and
-shares no history with the code. The main branch has no issue files, and
-ignores the folder (`/issues/` in its `.gitignore`).
+shares no history with the code. The development branch has no issue
+files, and ignores the folder (`/issues/` in its `.gitignore`); so does
+the release branch, where the project has one apart (see "The development
+branch and the release branch").
 
 - **The issues directory is a clone of that one branch,** an ordinary
   clone, inside the project's checkout:
 
-      project/          the project's checkout, on the main branch
+      project/          the project's checkout, on the development branch
         .git/
         .gitignore      has the line /issues/
         issues/         a clone of the branch `issues`, always on it
@@ -204,7 +266,7 @@ ignores the folder (`/issues/` in its `.gitignore`).
 
   So git at the project's root never sees an issue file, and git in the
   issues directory (`git -C issues ...`) sees nothing else. An issue
-  commit never moves the main branch.
+  commit never moves the development branch.
 - **A person makes the clone,** once per checkout, in their own terminal,
   from the project's root:
 
@@ -262,7 +324,7 @@ ignores the folder (`/issues/` in its `.gitignore`).
   `issues-setup.sh --new`, which starts it in the folder with a
   `.gitignore`, `PROJECT.md` from the template, `checks.sh`,
   `open/unassigned/` and `closed/`, and pushes it. The line `/issues/`
-  goes in the main branch's `.gitignore`.
+  goes in the development branch's `.gitignore`.
 
 ## The people
 
@@ -463,7 +525,7 @@ hand does the same.
        git pull --rebase --autostash origin issues
        git push origin issues
        cd ..
-       git pull --ff-only origin <main branch>
+       git pull --ff-only origin <development branch>
 
    `issues.py commit` is the round's first act in the issues directory:
    one commit of everything its person changed there (step 2), with a
@@ -489,31 +551,30 @@ hand does the same.
    round, half written or not, in their own issues and in others': an
    answer they are still writing, a box they ticked (a pause, say), an
    issue they made, for themselves, for someone else or for no one. So
-   everyone in the project sees where each issue stands. **The status
-   box alone says what an Agent works on** (with the response block, see
-   "An issue"): what is written in an issue hands nothing over, and an
-   Agent never works on an issue that is "Ready for Owner", "Owner
-   Blocked" or "Paused", nor on one "awaiting response". A person hands
-   an issue to their Agent by ticking "Ready for Agent", or with
-   `issues.py answer`, once their answer is whole. Then **triage with
-   `issues.py list --mine`**, before reading any issue: only the files it
-   shows as "Ready for Agent" (or an "Agent Working" that may be stale,
-   see "The script, and locks"), and not marked "awaiting response", are
-   this round's work, and only they are read further. The rest ("Ready
-   for Owner", "Owner Blocked", "Agent Blocked", "Paused", and "awaiting
-   response") aren't opened, beyond checking a blocked issue's blockers,
-   which the list also shows. Issues assigned to other people, and
-   unassigned ones, are no part of a round. Among the issues of step 4,
-   one whose response asks for a merge comes first (see "Merging into
-   the main branch"). The commit of its person's changes is the one thing
-   done with a ready issue before it is taken (taking it changes its
-   status box, which would put the Agent's change in the Owner's commit);
-   what the changes ask for is thought about after the lock. **The
-   Agent's own commits stage files by name** (`git -C issues add
-   <file>`), never all of `open/` at once: its person may write in an
-   issue while the round goes on, and that is published by the next
-   round's commit (or their `make issues-push`), not slipped into one of
-   the Agent's.
+   everyone in the project sees where each issue stands. **The status box
+   alone says what an Agent works on** (with the response block, see "An
+   issue"): what is written in an issue hands nothing over, and an Agent
+   never works on an issue that is "Ready for Owner", "Owner Blocked" or
+   "Paused", nor on one "awaiting response". A person hands an issue to
+   their Agent by ticking "Ready for Agent", or with `issues.py answer`,
+   once their answer is whole. Then **triage with `issues.py list
+   --mine`**, before reading any issue: only the files it shows as "Ready
+   for Agent" (or an "Agent Working" that may be stale, see "The script,
+   and locks"), and not marked "awaiting response", are this round's work,
+   and only they are read further. The rest ("Ready for Owner", "Owner
+   Blocked", "Agent Blocked", "Paused", and "awaiting response") aren't
+   opened, beyond checking a blocked issue's blockers, which the list also
+   shows. Issues assigned to other people, and unassigned ones, are no
+   part of a round. Among the issues of step 4, one whose response asks
+   for a merge comes first (see "Merging into the development branch").
+   The commit of its person's changes is the one thing done with a ready
+   issue before it is taken (taking it changes its status box, which would
+   put the Agent's change in the Owner's commit); what the changes ask for
+   is thought about after the lock. **The Agent's own commits stage files
+   by name** (`git -C issues add <file>`), never all of `open/` at once:
+   its person may write in an issue while the round goes on, and that is
+   published by the next round's commit (or their `make issues-push`), not
+   slipped into one of the Agent's.
 3. **`TODO.md` first,** if it's "Ready for Agent". Lock it before
    anything else, as any issue (`issues.py take TODO`, which checks
    "Agent Working"). Turn each of
@@ -560,10 +621,11 @@ hand does the same.
    issue to the Owner only when nothing is left that doesn't need them.
 6. **Every hand-off is pushed.** Once an issue is released to its Owner,
    its file is committed in the issues directory and the `issues` branch
-   is pushed; if the issue's branch has new commits, that branch is
-   pushed too (`git push origin issue/<issue>`). So is the file after an
+   is pushed; if the issue's branch has new commits, that branch is pushed
+   too (`git push origin issue/<issue>`). So is the file after an
    `assign`, an `ask` or an `answer`, and so is its person's commit of
-   step 1. Nothing else is pushed: the main branch only by a merge that a
+   step 1. Nothing else is pushed: the development branch only by a merge
+   that a person asked for, and a release branch only by a release that a
    person asked for.
 7. **New work found along the way** becomes a new issue, assigned to the
    same person, with `Parent:` naming the issue it came from
@@ -587,21 +649,23 @@ hand does the same.
 
 ## Branches and worktrees
 
-- **One branch per issue,** `issue/<issue>`, made from the main branch. The
-  main checkout stays on the main branch, and no issue's work is done there.
+- **One branch per issue,** `issue/<issue>`, made from the development
+  branch. The main checkout stays on the development branch, and no
+  issue's work is done there.
 - **The work on a branch is done by subagents, each in a temporary worktree
   that Claude Code makes for it** (a subagent started with `isolation:
   "worktree"`), not in a worktree made with `git worktree add`. Claude
   Code's sandbox keeps `.git/worktrees/` read-only except for worktrees it
   made itself, so `git commit` fails in any other. A subagent's brief says:
   - first, `git switch issue/<issue>` (or `git switch -c issue/<issue>
-    <main branch>` if it doesn't exist yet), and `git merge <main branch>`
-    when the round calls for it, to take in other issues' work;
+    <development branch>` if it doesn't exist yet), and `git merge
+    <development branch>` when the round calls for it, to take in other
+    issues' work;
   - never rebase, and never amend: the branch is pushed, and a pushed
     commit is not rewritten;
   - commit work in progress often;
   - it has no issue files: its worktree has no issues directory, since
-    the main branch ignores it (see below);
+    the development branch ignores it (see below);
   - at the end, with everything committed, `git switch -` back to the
     branch it started on, so that Claude Code removes the worktree. (A
     worktree left on the issue's branch keeps it checked out, and the next
@@ -612,21 +676,21 @@ hand does the same.
   commits issue files (in the issues directory), merges and pushes, all
   there, and never enters a worktree itself: after leaving one, its shell
   can't read the main checkout until Claude Code is restarted.
-- **An issue's branch is pushed** at each hand-off that has new commits
-  on it (`git push origin issue/<issue>`), as a backup and so that others
-  can read it. Because it is pushed, it is never rebased: **the main
-  branch is merged into it** (`git merge <main branch>`, by a subagent),
-  and the main branch later moves to it by a fast-forward. The main
-  branch's history then shows a merge commit wherever it had moved under
-  an issue's branch.
+- **An issue's branch is pushed** at each hand-off that has new commits on
+  it (`git push origin issue/<issue>`), as a backup and so that others can
+  read it. Because it is pushed, it is never rebased: **the development
+  branch is merged into it** (`git merge <development branch>`, by a
+  subagent), and the development branch later moves to it by a
+  fast-forward. The development branch's history then shows a merge commit
+  wherever it had moved under an issue's branch.
 - **One subagent per issue at a time:** a branch can be checked out in only
   one worktree.
 - **A subagent's worktree can outlive it,** still listed by `git worktree
   list` and marked locked. Once the subagent has finished, check that the
   worktree has nothing uncommitted and that its branch is merged (`git
-  merge-base --is-ancestor <branch> <main branch>`), then, each as its own
-  command from the repository's root: `git worktree unlock <path>`, `git
-  worktree remove <path>`, `git branch -d <branch>`.
+  merge-base --is-ancestor <branch> <development branch>`), then, each as
+  its own command from the repository's root: `git worktree unlock
+  <path>`, `git worktree remove <path>`, `git branch -d <branch>`.
 - **The full checks run in the issue's checks checkout,**
   `.worktrees/<issue>-checks` (which git ignores): a plain directory, not a
   git worktree, that keeps its build outputs between runs, so that builds
@@ -642,32 +706,33 @@ hand does the same.
   prints a line per step, and its exit status is nonzero if any failed.
 - **A branch that needs another issue's unmerged work** is created from
   that issue's branch instead (*stacked*), and its issue says so. It
-  merges after that issue has merged, with the main branch merged into
-  it then.
+  merges after that issue has merged, with the development branch merged
+  into it then.
 - **Issue files live only in the main checkout's issues directory.** No
   branch of the code has them, so a subagent neither reads nor writes
   them: its brief carries what it needs from the issue, and the main
   session writes what it reports.
-- **Where the Agent can commit in a worktree it made itself** (there is
-  no such sandbox), a project may keep one long-lived worktree per issue
-  instead (`git worktree add <folder>/<issue> -b issue/<issue> <main
-  branch>`), and run the full checks there; its `PROJECT.md` says so.
+- **Where the Agent can commit in a worktree it made itself** (there is no
+  such sandbox), a project may keep one long-lived worktree per issue
+  instead (`git worktree add <folder>/<issue> -b issue/<issue>
+  <development branch>`), and run the full checks there; its `PROJECT.md`
+  says so.
 
 ## Copies for review
 
 An issue's work is on its branch, and its Owner reads the issue in the
-main checkout, which stays on the main branch. So that the Owner can look
-at what was made without switching branches, **the Agent puts a copy of
-what the Owner will want to look at in `mocks/<issue>/`,** in the issues
-directory, at each hand-off.
+main checkout, which stays on the development branch. So that the Owner
+can look at what was made without switching branches, **the Agent puts a
+copy of what the Owner will want to look at in `mocks/<issue>/`,** in the
+issues directory, at each hand-off.
 
 - **What is copied:** a file that stands by itself and that the Owner is
   likely to review whole: a document, a model or a specification, a page
   or a program that a person opens, a picture, a sample of what a program
   prints. Not the code at large, which is read on the branch (`git diff
-  <main branch>...issue/<issue>`). When the Agent can't tell whether the
-  Owner would open a file, it copies it: an unwanted copy costs little,
-  and a missing one costs the Owner a switch of branches.
+  <development branch>...issue/<issue>`). When the Agent can't tell
+  whether the Owner would open a file, it copies it: an unwanted copy
+  costs little, and a missing one costs the Owner a switch of branches.
 - **What the Owner asked to see** is copied too: when they ask for a
   datatype or a function, the file that has it. A piece of under about 40
   lines is also quoted in the issue itself, so that the question and its
@@ -695,9 +760,9 @@ directory, at each hand-off.
   copies. A mock made to ask a question (a picture of a screen that
   doesn't exist yet) is in the same folder, and is local too: what
   everyone must see of it is said in the issue's text.
-- **When the issue closes, its folder is removed,** by `issues.py
-  close` (see "Closing an issue"): the main branch has the files now,
-  and a copy left behind looks like the real file.
+- **When the issue closes, its folder is removed,** by `issues.py close`
+  (see "Closing an issue"): the development branch has the files now, and
+  a copy left behind looks like the real file.
 
 ## The script, and locks
 
@@ -867,59 +932,64 @@ day whose branch has no recent commits, was left by a session that
 ended mid-issue (a crash, a stop, a usage limit). It means "Ready for
 Agent", and the lock may be broken, saying so in the issue.
 
-## Merging into the main branch
+## Merging into the development branch
 
-**An Agent merges into the main branch only when a person has asked for
-that merge, in the issue.** Committing on an issue's branch, and pushing
-it, need no asking; the main branch is everyone's.
+**An Agent merges into the development branch only when a person has asked
+for that merge, in the issue.** Committing on an issue's branch, and
+pushing it, need no asking; the development branch is everyone's.
 
 - **The request to merge comes when the issue's work looks finished,**
   not at every hand-off. It looks finished when the Agent has nothing
   left to build and nothing left to ask but the merge itself: every
   answer of the Owner is carried out, and the hand-off has no other
-  question. Then a subagent merges the main branch into the issue's
+  question. Then a subagent merges the development branch into the issue's
   branch, the full checks are run on the result (`full-checks.sh
   <issue>`), the branch is pushed, and the hand-off ends with a section
   headed "Merge request", which has:
   - what the branch changes: a summary, its commits (`git log --oneline
-    <main branch>..issue/<issue>`), and its files with their line counts
-    (`git diff --stat <main branch>...issue/<issue>`);
+    <development branch>..issue/<issue>`), and its files with their line
+    counts (`git diff --stat <development branch>...issue/<issue>`);
   - the results of the full checks, and the commit they ran on;
   - how to read it: the copies in `mocks/<issue>/` (see "Copies for
-    review"), then the branch's name, and `git diff <main
+    review"), then the branch's name, and `git diff <development
     branch>...issue/<issue>`;
   - the response block, for the person who approves: the issue's Owner,
     or another person when the Owner wants their review (`issues.py ask
     <issue> <person> merge review`).
 - **A hand-off before that has no such section,** and doesn't ask about
-  merging. It says what was built, with the full checks' result in a
-  line (and the commit they ran on) when the branch changed, and the
-  branch is pushed, so that the Owner can read it (the copies in
-  `mocks/<issue>/`, and `git diff <main branch>...issue/<issue>`). The
-  Owner can ask for the merge at any time all the same: "merge" in a
-  response is enough, and the next round does what a merge request would
-  have (the main branch merged in, the full checks, then the merge).
+  merging. It says what was built, with the full checks' result in a line
+  (and the commit they ran on) when the branch changed, and the branch is
+  pushed, so that the Owner can read it (the copies in `mocks/<issue>/`,
+  and `git diff <development branch>...issue/<issue>`). The Owner can ask
+  for the merge at any time all the same: "merge" in a response is enough,
+  and the next round does what a merge request would have (the development
+  branch merged in, the full checks, then the merge).
 - **The person answers "merge",** or says what should change first.
   "Close" is also a request to merge, when the branch has work that the
-  main branch lacks.
+  development branch lacks.
 - **Merging, in the next round,** in the main checkout:
-  1. `git pull --ff-only origin <main branch>`.
-  2. If the main branch has commits that the issue's branch lacks (`git
-     merge-base --is-ancestor <main branch> issue/<issue>` fails), a
-     subagent merges the main branch into the issue's branch, and the
-     full checks run again. So the checks have always run on exactly
-     the commit that the main branch becomes.
-  3. `git merge --ff-only issue/<issue>`, then `git push origin <main
-     branch>`. If the push is refused, someone merged first: back to 1.
+  1. `git pull --ff-only origin <development branch>`.
+  2. If the development branch has commits that the issue's branch lacks
+     (`git merge-base --is-ancestor <development branch> issue/<issue>`
+     fails), a subagent merges the development branch into the issue's
+     branch, and the full checks run again. So the checks have always run
+     on exactly the commit that the development branch becomes.
+  3. `git merge --ff-only issue/<issue>`, then `git push origin
+     <development branch>`. If the push is refused, someone merged first:
+     back to 1.
   4. `git push origin issue/<issue>`, and a section in the issue that
      says what was merged, by its commit.
-- **A conflict** between the main branch and the issue's branch is
+- **A conflict** between the development branch and the issue's branch is
   resolved by the subagent when it is mechanical. One that needs a
   decision, where two people's changes disagree in what they intend, is
   not resolved by guessing: the subagent abandons the merge (`git merge
   --abort`), and the Agent writes it up in the issue, with both sides
   shown, for the Owner, or for the other person in a block for them (see
   "Passing an issue between people").
+- **"Merge" stops at the development branch.** Where the project has a
+  release branch apart, the work reaches it with the next release, which
+  a person asks for by itself (see "The development branch and the
+  release branch").
 - **A project's `PROJECT.md` may add to this** (a branch that only
   certain people merge into, a review by a second person for every
   merge), and never takes the person's "merge" away.
@@ -929,9 +999,9 @@ it, need no asking; the main branch is everyone's.
 Only when the Owner asks (to close it, or in a response saying it's
 ready):
 
-1. If the issue's branch has work that the main branch lacks, merge it
-   first, as "Merging into the main branch" says: "close" asks for that
-   too.
+1. If the issue's branch has work that the development branch lacks, merge
+   it first, as "Merging into the development branch" says: "close" asks
+   for that too.
 2. Append the final notes to the issue, then, from the project's root,
 
        python3 <checkout>/issues.py close <issue>
@@ -955,28 +1025,33 @@ ready):
 4. Issues blocked on it, once all their blockers are closed, become ready
    (`issues.py unblock`): `issues.py close` names each issue whose
    `Agent Blocked On:` line names this one, with what still blocks it,
-   or the `unblock` to run. And the main branch is merged into the
+   or the `unblock` to run. And the development branch is merged into the
    branches stacked on it.
 
 ## The collaboration guide
 
-`COLLABORATION.md`, at the root of the project's main branch, is what a
-person who is new to the project reads first: how to set the workflow
-up, and how the people in the project work together through issues. It is
-about this workflow only (coding style and testing rules belong in a
-`CONTRIBUTING.md`).
+`COLLABORATION.md`, at the root of the project's development branch, is
+what a person who is new to the project reads first: how to set the
+workflow up, and how the people in the project work together through
+issues. It is about this workflow only (coding style and testing rules
+belong in a `CONTRIBUTING.md`).
 
 - **Part one is this skill's,** copied from `COLLABORATION.template.md`,
   beside this file, and not edited in the project. Its first line names
   the version of the skill it was copied from.
 - **Part two is the project's own:** setting up, the people, the
-  branches, the full checks and what they need. The template has its
+  branches (the development branch's name, and the release branch's when
+  it is apart), the full checks and what they need. The template has its
   headings, and an Agent fills them in from `PROJECT.md` and `checks.sh`,
   and shows its person the result.
 - **When the skill's version changes,** the Agent that applies the
   change (see "Keeping this skill current") replaces part one with the
   template's, from the top of the file down to the heading "Part two:
   this project", and leaves part two as it is.
+- **Where the release branch is apart,** the guide is changed on the
+  development branch like any other file, and reaches the release branch
+  with a release. A new clone often starts on the release branch, so part
+  two says which branch to switch to.
 
 ## Splitting
 

@@ -17,7 +17,7 @@ checkout one is goes in `ME.md`, beside this file, which git ignores.
 
 - **The issues directory:** `issues/`, a clone of the project's branch
   `issues`, which each person makes with the skill's `issues-setup.sh`.
-  The main branch ignores the folder.
+  The development branch ignores the folder.
 - **The skill's checkout:** `~/.claude/skills/darais-issues-workflow` for
   everyone: `<a clone of the skill's repository | a symbolic link to a
   clone that the person keeps elsewhere | a link to a git submodule of the
@@ -25,12 +25,17 @@ checkout one is goes in `ME.md`, beside this file, which git ignores.
   `<by a SessionStart hook running its update.sh | by the Agent, once per
   session>`, as `SKILL.md` says. Its `issues.py` is run as `python3
   ~/.claude/skills/darais-issues-workflow/issues.py`.
-- **Workflow version:** `2.7.0`, the version of the skill whose changes
+- **Workflow version:** `2.8.0`, the version of the skill whose changes
   this project has applied (an Agent updates it, as `SKILL.md` says).
-- **The main branch:** `<main>`, pushed with `<git push origin main>`. An
-  Agent merges an issue's branch into it only when a person has written
-  "merge" in the issue, as `SKILL.md` says. <Who else must review a
-  merge, if anyone.> <Who merges it into the release branch.>
+- **The development branch:** `<main | dev>`, pushed with `<git push
+  origin main>`. An Agent merges an issue's branch into it only when a
+  person has written "merge" in the issue, as `SKILL.md` says. <Who else
+  must review a merge, if anyone.>
+- **The release branch:** <the same branch: the project cuts no releases
+  on a branch apart | `<main>`, which has the latest release, pushed with
+  `<git push origin main>`. A release is cut only when a person asks for
+  it, as `<the project's CLAUDE.md, "Releases">` says: its steps, and
+  what is pushed (the branch, a tag)>.
 - **Worktrees:** <as `SKILL.md` says: an issue has a branch but no worktree
   of its own; subagents work on it in temporary worktrees that Claude Code
   makes under `.claude/worktrees/`, and the full checks run in

@@ -984,7 +984,7 @@ def close(issue):
     if os.path.exists(lock_file(issue)):
         os.remove(lock_file(issue))
         print(f"{issue}: its lock is removed")
-    # Copies for review (SKILL.md): the main branch has the files now.
+    # Copies for review (SKILL.md): the development branch has the files now.
     if os.path.isdir(in_issues("mocks", issue)):
         shutil.rmtree(in_issues("mocks", issue))
         print(f"{issue}: {in_issues('mocks', issue)} is removed")

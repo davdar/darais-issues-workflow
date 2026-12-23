@@ -8,9 +8,9 @@ conversation about it. Each issue is assigned to a person, its Owner, and
 worked on by that person's Agent (usually Claude), in its own branch.
 Several people can share a repository this way, and pass an issue to each
 other for an answer. The issues are in a branch of their own, `issues`,
-and work reaches the main branch only when a person asks for the merge.
-`SKILL.md` is the workflow itself, which Claude reads; this file is for
-people setting it up.
+and work reaches the development branch only when a person asks for the
+merge. `SKILL.md` is the workflow itself, which Claude reads; this file is
+for people setting it up.
 
 | File                        | What it is                                                    |
 |-----------------------------|---------------------------------------------------------------|
@@ -56,12 +56,16 @@ people setting it up.
      `-b main` makes `git submodule update --remote` follow `main`, and a
      fresh clone of the project then needs `git submodule update --init`.
      The link is relative, so that it works in every clone.
-3. **Create the issues directory.** The issues live in a branch of
-   their own, `issues`, and `issues/` is a clone of it inside the
-   project's checkout (`SKILL.md`, "Where the issues live"). In the main
+3. **Create the issues directory.** The issues live in a branch of their
+   own, `issues`, and `issues/` is a clone of it inside the project's
+   checkout (`SKILL.md`, "Where the issues live"). In the development
    branch's `.gitignore`, ignore `/issues/`, `/.worktrees/` (the checks
-   checkouts) and `/.claude/worktrees/` (subagents' worktrees), and
-   commit that. Then, from the project's root, in your own terminal:
+   checkouts) and `/.claude/worktrees/` (subagents' worktrees), and commit
+   that. (The development branch is the one that work is merged into:
+   `main`, or `dev` in a project that keeps `main` for its releases. Such
+   a project's release branch ignores `/issues/` too: `SKILL.md`, "The
+   development branch and the release branch".) Then, from the project's
+   root, in your own terminal:
 
        sh ~/.claude/skills/darais-issues-workflow/issues-setup.sh --new
 
@@ -88,16 +92,16 @@ people setting it up.
    tracked in `issues/` with the Darais Issues Workflow skill; read its
    `SKILL.md`, and `issues/PROJECT.md` and `issues/README.md`, before
    working on an issue."
-6. **Give the project its `COLLABORATION.md`,** at the root of the main
-   branch, from `COLLABORATION.template.md`: an Agent fills in its
-   second part (`SKILL.md`, "The collaboration guide"). It is what each
-   further person reads to join: they get the skill, clone the project,
-   and run `issues-setup.sh` (without `--new`) to get their own
+6. **Give the project its `COLLABORATION.md`,** at the root of the
+   development branch, from `COLLABORATION.template.md`: an Agent fills in
+   its second part (`SKILL.md`, "The collaboration guide"). It is what
+   each further person reads to join: they get the skill, clone the
+   project, and run `issues-setup.sh` (without `--new`) to get their own
    `issues/`.
 
-A project that used a version before 2.0.0 has its issues in its main
-branch: `CHANGELOG.md`, 2.0.0, has the steps that move them, which an
-Agent does in its first round, with one command for you to run.
+A project that used a version before 2.0.0 has its issues in its
+development branch: `CHANGELOG.md`, 2.0.0, has the steps that move them,
+which an Agent does in its first round, with one command for you to run.
 
 ## Watching the issues
 
@@ -146,7 +150,7 @@ change the skill's path in it, `ISSUES_SKILL`, if the skill isn't in
 ## Working with other people
 
 `SKILL.md` has the rules ("The people", "Assignment", "Passing an issue
-between people", "Merging into the main branch"), and a project's
+between people", "Merging into the development branch"), and a project's
 `COLLABORATION.md` has them for its people. In short, with `issues.py`
 standing for `python3 ~/.claude/skills/darais-issues-workflow/issues.py`:
 
@@ -170,8 +174,10 @@ standing for `python3 ~/.claude/skills/darais-issues-workflow/issues.py`:
   round, a pause say, `make issues-push` commits the same way and
   pushes; `make issues-pull` pulls. Nothing does them behind your back:
   only a round you started, or the targets you ran.
-- **Work reaches the main branch when you write "merge"** in the issue,
-  in answer to your Agent's merge request. It never merges unasked.
+- **Work reaches the development branch when you write "merge"** in the
+  issue, in answer to your Agent's merge request. It never merges unasked.
+  Where the project has a release branch apart, work reaches that when
+  you ask for a release, which the project's own steps cut.
 
 ## Updating
 
@@ -229,14 +235,16 @@ under `.claude/skills/` (protected by default).
   the sandbox. To improve the skill with Claude, keep the clone in a
   folder of your own, with a symbolic link there (step 2 above).
 - **Some of the workflow's git commands can't run in the sandbox:** it
-  can't reach SSH remotes or the SSH agent (`git pull`, `git push`,
-  `git fetch`), and `git worktree` and `git branch -d` write under `.git/`
+  can't reach SSH remotes or the SSH agent (`git pull`, `git push`, `git
+  fetch`), and `git worktree` and `git branch -d` write under `.git/`
   where it doesn't allow them. Exclude them from the sandbox, and allow
   them, since an excluded command runs outside the sandbox, where
   `autoAllowBashIfSandboxed` doesn't approve it. (The workflow has an
   Agent push three things, and nothing else: the `issues` branch, an
-  issue's own branch, and, once a person has written "merge", the main
-  branch.) In `~/.claude/settings.json`:
+  issue's own branch, and, once a person has written "merge", the
+  development branch. A project that cuts releases on a branch apart has
+  it push what its own steps say, once a person has asked for the
+  release: the release branch, a tag.) In `~/.claude/settings.json`:
 
       "permissions": {
         "allow": [

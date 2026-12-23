@@ -1,4 +1,4 @@
-<!-- Darais Issues Workflow 2.7.0: part one is copied from its COLLABORATION.template.md -->
+<!-- Darais Issues Workflow 2.8.0: part one is copied from its COLLABORATION.template.md -->
 
 # Working together on this project
 
@@ -22,23 +22,26 @@ uses the workflow, and isn't edited here. Part two is this project's own.
   and tick a box; you tell your agent "make progress on issues"; it works
   on everything of yours that is ready, and hands each issue back with
   a report or a question. You answer when it suits you.
-- **Code reaches the main branch only when a person asks for the merge,**
-  in the issue.
+- **Code reaches the development branch only when a person asks for the
+  merge,** in the issue. The *development branch* is the branch that
+  everyone's work is merged into: `main` in many projects, and `dev`, say,
+  in one that keeps `main` for its releases. Part two says which it is
+  here, and whether the project has a release branch apart from it.
 
 ### Where things are
 
 | What                          | Where                                        |
 |-------------------------------|----------------------------------------------|
-| the code                      | the main branch, in your checkout            |
+| the code                      | the development branch, in your checkout     |
 | the issues                    | the branch `issues`, in the folder `issues/` |
 | the work on one issue         | a branch `issue/<name>`, made by an agent    |
 | your requests, not yet issues | `issues/TODO.md`, which git ignores          |
 | who you are                   | `issues/ME.md`, which git ignores            |
 | files for you to look at      | `issues/mocks/<name>/`, which git ignores    |
 
-The folder `issues/` is a second, ordinary git clone inside your
-checkout, of the one branch `issues`. The main branch ignores the folder.
-So `git status` at the project's root shows code only, and `git -C issues
+The folder `issues/` is a second, ordinary git clone inside your checkout,
+of the one branch `issues`. The development branch ignores the folder. So
+`git status` at the project's root shows code only, and `git -C issues
 status` shows the issues. In `issues/`:
 
 - `open/<your folder>/` has your open issues, `open/<someone>/` theirs,
@@ -55,7 +58,9 @@ status` shows the issues. In `issues/`:
 
    Its `README.md` has the settings Claude Code needs for it ("Updating",
    and "Sandboxes and permissions").
-2. **Clone the project,** and from its root make the issues folder:
+2. **Clone the project,** switch to its development branch if the clone
+   started on another (`git switch <branch>`: part two names it), and
+   from the project's root make the issues folder:
 
        sh ~/.claude/skills/darais-issues-workflow/issues-setup.sh
 
@@ -161,9 +166,10 @@ project's root.
 ### Branches and merging
 
 - **Each issue's work is on its own branch,** `issue/<name>`, made from
-  the main branch and worked on by the owner's agent. You stay on the
-  main branch. Agents push these branches, so you can read one on the
-  remote, or with `git diff <main branch>...origin/issue/<name>`.
+  the development branch and worked on by the owner's agent. You stay on
+  the development branch. Agents push these branches, so you can read one
+  on the remote, or with `git diff <development
+  branch>...origin/issue/<name>`.
 - **What your agent wants you to look at, it copies into
   `issues/mocks/<name>/`:** a document, a page to open, a file you asked
   to see, as it is on the issue's branch. Its hand-off lists the copies,
@@ -171,16 +177,25 @@ project's root.
   on your machine alone, they are removed when the issue closes, and
   changing one changes nothing. Say what should change in the issue.
 - **Branches are never rebased, and nothing is pushed with force.** To
-  catch up, the main branch is merged into the issue's branch.
-- **An agent merges into the main branch only when a person has written
-  "merge" in the issue.** When work is ready, the agent's hand-off ends
-  with a merge request: what the branch changes, the results of the
-  project's full checks, and how to read it. The owner answers "merge",
-  or says what should change. Asking for an issue to be closed also asks
-  for its merge.
+  catch up, the development branch is merged into the issue's branch.
+- **An agent merges into the development branch only when a person has
+  written "merge" in the issue.** When work is ready, the agent's hand-off
+  ends with a merge request: what the branch changes, the results of the
+  project's full checks, and how to read it. The owner answers "merge", or
+  says what should change. Asking for an issue to be closed also asks for
+  its merge.
 - **A conflict that needs a decision** is written up in the issue, with
   both sides, for the people concerned. Agents resolve only the
   mechanical ones.
+- **A release branch,** where the project has one apart from its
+  development branch (part two says), moves only when a release is cut,
+  and a release is cut only when a person asks for it. "Merge" in an
+  issue never reaches further than the development branch.
+- **Don't switch your checkout to a branch that still has files in
+  `issues/`,** such as an old branch from before the issues had a branch
+  of their own. git ignores your `issues/` folder, so it would write that
+  branch's files over yours without a warning, and delete them when you
+  switch back. Read such a branch with `git show`, or in a worktree.
 
 ## Part two: this project
 
@@ -196,8 +211,9 @@ to be added, and anything about who does what.>
 
 ### The branches
 
-<The main branch's name; any branch beyond the workflow's own, such as a
-release branch, and who merges into it.>
+<The development branch's name. The release branch: the same branch, or
+its name, who asks for a release, and where the steps of cutting one are
+written. Any other branch beyond the workflow's own.>
 
 ### The full checks
 

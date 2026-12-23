@@ -4,8 +4,8 @@
 # session's context, with the skill's version and the version the project in
 # the current directory has applied, so that the Agent has nothing to run
 # ("Keeping this skill current" in SKILL.md). In a checkout whose issues
-# directory isn't set up (the main branch ignores the folder, the remote has
-# a branch `issues`, and the folder is no clone of it), the line says so. It
+# directory isn't set up (the branch it is on ignores the folder, the remote
+# has a branch `issues`, and the folder is no clone of it), the line says so. It
 # prints nothing in any other directory without an issues directory, so
 # other projects' sessions see nothing.
 here=$(cd "$(dirname "$0")" && pwd)

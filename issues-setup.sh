@@ -1,8 +1,9 @@
 #!/bin/sh
 # Makes a checkout's issues directory: a clone of the project's `issues`
-# branch, in the folder issues/ of the project's checkout, which the main
-# branch ignores ("Where the issues live" in SKILL.md). Run by a person, once
-# per checkout, from anywhere in it, in their own terminal:
+# branch, in the folder issues/ of the project's checkout, which the
+# development branch ignores ("Where the issues live" in SKILL.md). Run by a
+# person, once per checkout, from anywhere in it, on the development branch,
+# in their own terminal:
 #
 #   sh ~/.claude/skills/darais-issues-workflow/issues-setup.sh [--new]
 #
@@ -54,7 +55,8 @@ fi
 if [ -n "$(git ls-files -- "$dir" | head -1)" ]; then
   echo "$dir is tracked by this branch ($(git symbolic-ref --short HEAD 2>/dev/null \
     || echo 'no branch')): the project's issues haven't moved to a branch \`$branch\` yet" >&2
-  echo "(or this checkout hasn't pulled that move). CHANGELOG.md, 2.0.0, has the move." >&2
+  echo "(or this checkout hasn't pulled that move, or isn't on the project's development" >&2
+  echo "branch). CHANGELOG.md, 2.0.0, has the move." >&2
   exit 1
 fi
 url=$(git remote get-url origin 2>/dev/null) || url=$root
@@ -85,12 +87,12 @@ if [ $new = 1 ]; then
   else
     echo "NOT pushed: run \`git -C $dir push -u origin $branch\` when $url can be reached" >&2
   fi
-  echo "next: fill in $dir/PROJECT.md (the people, the main branch, the full checks) and"
+  echo "next: fill in $dir/PROJECT.md (the people, the branches, the full checks) and"
   echo "$dir/checks.sh, write your folder name in $dir/ME.md, and commit and push in $dir"
 elif [ $exists = 0 ]; then
   echo "no branch \`$branch\` at $url" >&2
   echo "For a project that is new to the workflow, --new starts one. For a project whose" >&2
-  echo "issues are still in its main branch, CHANGELOG.md, 2.0.0, has the move." >&2
+  echo "issues are still in its development branch, CHANGELOG.md, 2.0.0, has the move." >&2
   exit 1
 elif [ ! -e "$dir" ]; then
   git clone -q --single-branch --branch "$branch" "$url" "$dir"

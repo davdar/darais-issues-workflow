@@ -2219,9 +2219,9 @@ class Close(GitCase):
 
 @needs_git
 class Setup(unittest.TestCase):
-    """issues-setup.sh: a bare "remote" of a project whose main branch ignores
+    """issues-setup.sh: a bare "remote" of a project whose development branch ignores
     issues/ and whose `issues` branch holds the issues directory, and
-    checkouts of its main branch, where the script is run."""
+    checkouts of its development branch, where the script is run."""
 
     ISSUES = {
         ".gitignore": "/ME.md\n/TODO.md\n/locks/\n/mocks/\n",
@@ -2351,7 +2351,7 @@ class Setup(unittest.TestCase):
         self.assertNotIn("ME.md", result.stdout)
 
     def test_what_a_pull_of_the_move_left_is_filled_in(self):
-        # Someone else's checkout: pulling the main branch's commit that drops
+        # Someone else's checkout: pulling the development branch's commit that drops
         # the folder removed its tracked files, and left what git ignored.
         self.seed("issues", self.ISSUES)
         a = self.checkout("a")
@@ -2391,13 +2391,13 @@ class Setup(unittest.TestCase):
         self.git(os.path.join(b, "issues"), "pull", "-q", "--rebase", "--autostash", "origin",
                  "issues")
         self.assertRegex(self.issues_py(b, "list").stdout, r"x +David +Ready for Owner")
-        # Neither checkout's main branch has seen anything.
+        # Neither checkout's development branch has seen anything.
         for checkout in (a, b):
             self.assertEqual(self.git(checkout, "status", "--porcelain"), "")
             self.assertEqual(self.git(checkout, "rev-parse", "HEAD"),
                              self.git(self.remote, "rev-parse", "main"))
 
-    def test_refused_while_the_main_branch_tracks_the_folder(self):
+    def test_refused_while_the_development_branch_tracks_the_folder(self):
         self.seed("issues", self.ISSUES)
         a = self.checkout("a")
         self.put(a, ".gitignore", "")
@@ -2445,7 +2445,7 @@ class Setup(unittest.TestCase):
         self.assertIn("has a branch `issues` already", self.setup(c, "--new", fails=True).stderr)
         self.assertFalse(os.path.exists(os.path.join(c, "issues")))
 
-    def test_new_says_when_the_main_branch_does_not_ignore_the_folder(self):
+    def test_new_says_when_the_development_branch_does_not_ignore_the_folder(self):
         a = self.checkout("a")
         self.put(a, ".gitignore", "")
         self.git(a, "commit", "-q", "-am", "nothing ignored")
