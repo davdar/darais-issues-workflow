@@ -1,0 +1,173 @@
+[ ] Ready for Owner
+[x] Ready for Agent
+[ ] Agent Working
+[ ] Owner Blocked
+[ ] Agent Blocked
+[ ] Paused
+
+Assigned: David
+
+# The issues in a repository of their own; the development branch with its own remote, or none
+
+Filed from another project of David's, the PETs evaluation guidelines, where this was the
+issue `workflow-own-repos`. That project's issues aren't readable from here, so everything
+that was decided there is in this text.
+
+From David there (2026-12-23), on where the issues live, having chosen to keep that
+project's `issues/` a git repository of its own, with no remote:
+
+> I want (2), but also want to update the skill to allow the issues branch to be a separate
+> repo, and also to support that separate repo having its own different remote, or no remote
+> at all.
+
+And on the development branch, which is local there (the project's `origin`, Overleaf, hosts
+only the release branch):
+
+> I want (1), but also to update the skill to allow for the development branch to be its own
+> repo, either with separate remote or no remote, just like I answered in your question about
+> the issues branch.
+
+## Claude, 2026-12-30 15:54: the design, as David decided it
+
+David answered every question of the design on 2026-12-30, in `workflow-own-repos`. This
+section is the design with his answers folded in. Nothing is built yet, and I have no
+question: the issue is ready to work on.
+
+### What the skill has today (2.9.0)
+
+- **The issues are a branch of the project's repository,** always: `SKILL.md`, "Where the
+  issues live". `issues-setup.sh` clones from the project's `origin`, or, in a project with
+  no remote, from the project's repository itself, which then has the branch as
+  `refs/heads/issues`.
+- **The issues always have an `origin`** to pull from and push to: a round's step 1, every
+  hand-off, `issues.py assign --sync`, and the `Makefile`'s `issues-pull` and `issues-push`.
+- **The code is on the project's `origin`,** or the project has no remote at all (2.9.0):
+  then every pull and push of the code is skipped, and `issues.py close` leaves out its
+  hint to delete the issue's branch on the remote. The test is whether the project's
+  repository has an `origin` (`project_has_origin` in `issues.py`).
+
+A project like the PETs one fits neither half. Its repository has an `origin` that must
+never get the issues, nor the development branch, nor an issue's branch. Today
+`issues-setup.sh` would give its folder that `origin`, and `issues.py close` prints a
+deletion on it.
+
+### The decisions
+
+| Question                                          | David's answer (2026-12-30)              |
+|---------------------------------------------------|------------------------------------------|
+| What "the development branch as its own repo"     | A remote of its own, or none. All the    |
+| means                                             | branches stay in one repository on disk. |
+| Whether the skill gains "the folder is the one    | Yes, as a kind of project, beside        |
+| copy, with no `origin`"                           | 2.9.0's layout, which stays.             |
+| The names of `issues-setup.sh`'s new options      | `--from <url>`, and `--new --no-remote`. |
+| How the scripts know that the issues have no      | By the folder's repository having no     |
+| remote                                            | `origin`. They don't parse `PROJECT.md`. |
+| What part one of the collaboration guide says     | The usual layout, plus a short paragraph |
+|                                                   | "Where a project differs".               |
+| How the skill says where the code is pushed       | One setting, on the development branch:  |
+|                                                   | `origin`, another remote, or none.       |
+
+### The design: the issues' repository
+
+`PROJECT.md`'s setting "The issues directory" says which of three kinds the project has:
+
+1. **A branch of the project's repository** (the usual one, unchanged, 2.9.0's case of a
+   project with no remote included): the folder is a clone of the project's branch `issues`.
+2. **A repository of its own, with a remote:** the folder is a clone of the branch `issues`
+   of another repository, whose URL the setting gives. Every command in the folder is as
+   today, since inside the folder `origin` is whatever the folder's own repository says.
+3. **A repository of its own, with no remote:** the folder is the one copy. Nothing is
+   pulled or pushed: a round's step 1 is `issues.py commit` alone, a hand-off is committed
+   and not pushed, and assigning is `issues.py assign` alone (with one copy, no two people
+   can take one issue at once).
+
+In all three the folder is `issues/`, on a branch `issues`, and every branch that a checkout
+is switched to ignores it: by `.gitignore`, or locally by `.git/info/exclude`, for a project
+that wants no trace of the issues in its repository.
+
+What changes, by file:
+
+- **`issues-setup.sh`** gets two options, and does what it does today without them:
+  - `--from <url>`: clone from `<url>`, not from the project's `origin`. Alone, it makes the
+    clone of kind 2; with `--new`, it starts the branch in the folder and pushes it there.
+  - `--new --no-remote`: start the repository in the folder with no `origin`, and push
+    nothing (kind 3).
+- **`Makefile`:** `issues-pull` and `issues-push` skip their `git pull` and `git push` when
+  the folder's repository has no `origin`, and say so in a line.
+- **`issues.py assign --sync`,** when the folder's repository has no `origin`, does what
+  `assign` does, and says that there was nothing to pull or push.
+- **`update.sh`** is unchanged. Its line about a missing clone is for kind 1 only: for kind
+  2 the hook can't know the URL, and the project's guide says how to set up.
+- **`SKILL.md`,** "Where the issues live": the three kinds, in place of "a branch of the
+  project's repository"; and, wherever it pulls or pushes the issues, that kind 3 doesn't.
+- **`PROJECT.template.md`:** the setting's three alternatives. For kind 2 it records the
+  URL, though a new checkout can't read `PROJECT.md` before it has the clone: the person
+  gives the URL to the script, and part two of the project's guide tells them.
+- **`README.md`,** the setting up: the two options.
+
+### The design: the code's remote
+
+`PROJECT.md`'s setting "The development branch" says where the branch is pulled from and
+pushed to, one of:
+
+1. **`origin`** (the usual one, unchanged);
+2. **another remote of the project's repository,** by its name: for a project whose `origin`
+   has only its release branch;
+3. **no remote:** the branch is local.
+
+An issue's branch goes where the development branch goes: to the same remote, or nowhere.
+The release branch's remote is the project's own already, in its "pushed with" setting. All
+the branches are in one repository on disk, one checkout, since a merge needs them together.
+
+This is independent of the issues' kind. 2.9.0's "project with no remote" is then the usual
+kind of issues with a development branch that has no remote, with nothing special about it.
+
+What changes, by file:
+
+- **`SKILL.md`** writes `<remote>` where it has `origin` in the commands for the development
+  branch and for an issue's branch, as it writes `<development branch>`, and says once what
+  it stands for. Those commands are: `git pull --ff-only origin <development branch>` (a
+  round's step 1, and merging), `git push origin <development branch>` (merging), `git push
+  origin issue/<issue>` (every hand-off, and after a merge) and `git push origin --delete
+  issue/<issue>` (closing). With no remote, each of them is skipped. The rest holds, the
+  rules that come from pushing included (an issue's branch is never rebased nor amended), so
+  that a project that gets a remote later has nothing to unlearn. 2.9.0's paragraph "A
+  project with no remote" is folded into this.
+- **`issues.py close`** prints `git push <remote> --delete issue/<issue>` for each remote of
+  the project's repository that has the branch (`refs/remotes/<remote>/issue/<issue>`), and
+  nothing where none has. This replaces `project_has_origin`.
+- **`PROJECT.template.md`:** the setting's three alternatives.
+
+### The design: the collaboration guide
+
+Part one of `COLLABORATION.template.md` keeps describing the usual layout, and gains a short
+paragraph, "Where a project differs": the issues may be in a repository of their own, and
+the issues or the development branch may have no remote, and part two says which. Part two's
+template asks for both, under "Setting up here" and "The branches".
+
+Not part of this: a setting for where a project keeps its guide.
+
+### Tests, and the changelog
+
+- Tests in `test_issues.py` for each script's change: `issues-setup.sh`'s two options (which
+  need to create a repository, so they skip themselves in a sandbox, as the others like them
+  do), `assign --sync` with no `origin`, `close`'s hint with no remote, one remote and two
+  remotes that have the branch, and the `Makefile`'s two targets with no `origin`.
+- `CHANGELOG.md`, under `## Unreleased`. What a project does: nothing, unless it is of one
+  of the new kinds; then its `PROJECT.md` says so in the skill's words, in "The issues
+  directory" and "The development branch", and a copy of the `Makefile` that it changed by
+  hand for want of this can be the skill's again. Nothing to migrate.
+
+### Seen along the way
+
+`COLLABORATION.template.md`'s first line names 2.8.0 at version 2.9.0. A release sets that
+number (`README.md` here), so the release of 2.9.0 may have missed it, or left it because
+part one's text didn't change. `SKILL.md` says that the line names the version the guide was
+copied from. Not this issue's to change, since an issue's branch sets no version: for the
+next release, or a word from David.
+
+### Afterwards, in the PETs project
+
+Its issue `workflow-own-repos` stays open until the release that has this: then its
+`PROJECT.md` says "a repository of its own, with no remote" and "no remote" in the skill's
+words, its local `Makefile` is the skill's copy again, and its guide's part one is replaced.
