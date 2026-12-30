@@ -20,6 +20,7 @@ for people setting it up.
 | `test_issues.py`            | the tests of both: `python3 test_issues.py`                   |
 | `PROJECT.template.md`       | the settings each project fills in, as its `issues/PROJECT.md`|
 | `COLLABORATION.template.md` | the guide for a project's people, as its `COLLABORATION.md`   |
+| `COLLABORATION.md`          | this repository's own guide: how its work is tracked          |
 | `CHANGELOG.md`              | what changed between versions, and how to upgrade             |
 | `checkout.sh`               | brings an issue's checks checkout to its branch               |
 | `full-checks.sh`            | runs a project's full checks there, from `issues/checks.sh`   |
@@ -224,9 +225,10 @@ session, either way:
   <checkout>` for a submodule, `git pull --ff-only` inside the checkout
   for a clone, in the session's first round.
 
-To publish an improvement, commit it here with a new version in
-`SKILL.md` and an entry in `CHANGELOG.md`; each project picks it up at
-its next session.
+An improvement to the skill is an issue of this repository, tracked with
+the skill itself (`COLLABORATION.md`). It merges into `dev` with an entry
+under "Unreleased" in `CHANGELOG.md`; a release gives it a version and
+moves `main`, and each project picks it up at its next session.
 
 ## Sandboxes and permissions
 
