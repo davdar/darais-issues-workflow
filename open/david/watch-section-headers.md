@@ -1,5 +1,5 @@
-[x] Ready for Owner
-[ ] Ready for Agent
+[ ] Ready for Owner
+[x] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -112,5 +112,38 @@ first. Today's groups, and where each would go:
 
 ---------------------------------------------
 RESPONSE FROM DAVID
+
+> ### Questions
+> 
+> 1. **What is in "Blocked on Me"?** Two readings:
+>    - **(a) Today's group, renamed:** other people's issues whose empty response block names
+>      you. In a project with one person it is always empty, so the header never shows there.
+>    - **(b) Everything that waits for you:** those, and your own issues that are "Ready for
+>      Owner", or "Ready for Agent" with an empty response block for you ("awaiting
+>      response"). "My Issues" then has the rest of yours: `TODO` (always, whatever its box:
+>      "Ready for Owner" is where it rests), and those "Ready for Agent", "Agent Working",
+>      "Owner Blocked", "Agent Blocked" and "Paused".
+> 
+>    I recommend (b), though it goes past what you wrote: what waits for you is the question
+>    the watch answers, and with (a) the section, and its yellow, would show in none of your
+>    one-person projects.
+
+I want (a). Unblocking other collaborators blocked on you is the top priority in
+a collaboration.
+
+> 2. **What gets the light yellow?** The header of "Blocked on Me" alone (the other headers in
+>    reverse video), or every line of that section? I recommend the header alone: a line's
+>    status is already in a color, and green, red and above all "Paused"'s gray read poorly on
+>    yellow.
+
+I just want the light yellow on every line in the Blocked on Me section... and
+not on the section header.
+
+> 3. **"Paused" in a dark terminal:** shall this issue fix it too? It would become "bright
+>    black" (the ANSI code 90), which is a gray in light and dark themes alike, in place of
+>    white. I recommend yes; it is a line of code. (A few themes, Solarized Dark among them,
+>    show bright black nearly as their background. If you use one, say so.)
+
+Yes, go for it.
 
 ---------------------------------------------
