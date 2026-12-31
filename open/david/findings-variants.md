@@ -1,5 +1,5 @@
-[x] Ready for Owner
-[ ] Ready for Agent
+[ ] Ready for Owner
+[x] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -59,5 +59,19 @@ to `protocol-cli`. The other findings are in `findings-merging` and
 
 ---------------------------------------------
 RESPONSE FROM DAVID
+
+> ### Question
+> 
+> 1. **Does any project of yours, or of anyone you know of, use `worktrees: per-issue`?**
+>    It is for a setup where an Agent can commit in a worktree that it made itself, which
+>    Claude Code's sandbox hasn't allowed since November. If none does, I recommend
+>    removing the setting: every project then works as `temporary` says, and "Branches and
+>    worktrees" loses its last paragraph. Removing a key from `config.yaml` asks every
+>    project to delete a line, so it belongs in a major version: I'd put it in 4.0.0, with
+>    `optional-updates`, which migrates every project anyway. If one does use it, the
+>    variant stays and gets the rules that it lacks (where its checks run, who removes the
+>    worktree and when).
+
+No project uses that setting, so let's rip it out.
 
 ---------------------------------------------

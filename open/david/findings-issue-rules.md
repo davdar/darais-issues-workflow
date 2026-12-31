@@ -1,5 +1,5 @@
-[x] Ready for Owner
-[ ] Ready for Agent
+[ ] Ready for Owner
+[x] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -76,5 +76,27 @@ to `protocol-cli`. The other findings are in `findings-merging` and `findings-va
 
 ---------------------------------------------
 RESPONSE FROM DAVID
+
+> ### Questions
+> 
+> 1. **`issues.py release <issue> working`: remove it?** It ticks "Agent Working" and
+>    removes the lock, which leaves an issue that `SKILL.md` calls stale work: the box says
+>    that an Agent has it, and no Agent does. I can find no use for it, and no place in
+>    `SKILL.md` that tells an Agent to run it. I recommend removing it: `release` then
+>    takes `owner`, `agent` or `blocked`. (`new --status working` stays: that one takes
+>    the lock.)
+
+Yes, go ahead and remove it.
+
+> 2. **Reopening a closed issue: does it exist?** Today `issues.py log` prints "opened"
+>    again for a file that someone moved back from `closed/` by hand, and nothing else
+>    knows of it. I recommend that it doesn't exist: a closed issue stays closed, and
+>    further work on it is a new issue whose `Parent:` names it. That keeps an issue's name
+>    to one branch and one life, and the log's line stays, as a record of what someone did
+>    by hand. The other way is a command, `issues.py reopen <issue>`, which puts the boxes
+>    back and moves the file to its Owner's folder.
+
+Yes, agreed... we don't ever re-open issues, and instead always create new ones
+that reference closed ones if needed.
 
 ---------------------------------------------
