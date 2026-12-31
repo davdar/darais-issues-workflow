@@ -1,7 +1,7 @@
-# Watching a project's issues (README.md, "Watching the issues"): copy this
-# file to the project's root, or its targets into the project's Makefile, and
-# change the folder of the project's copy of the skill, ISSUES_SKILL, if it is
-# another one.
+# Watching a project's issues (README.md, in the project's copy of the skill,
+# "Watching the issues"): copy this file to the project's root, or its targets
+# into the project's Makefile, and change the folder of the project's copy of
+# the skill, ISSUES_SKILL, if it is another one.
 ISSUES_SKILL = skills/darais-issues-workflow-project
 ISSUES_PY = python3 $(ISSUES_SKILL)/issues.py
 

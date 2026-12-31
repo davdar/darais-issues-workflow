@@ -2,8 +2,8 @@
 # The list of the issues (`issues.py list`), printed again whenever an issue
 # file changes, with entr (https://eradman.com/entrproject/), and whenever the
 # terminal changes size, since the list is cut to the terminal's width, until
-# Ctrl-C. `make watch` runs it (README.md, "Watching the issues"); so can a
-# person, from the project's root:
+# Ctrl-C. `make watch` runs it (README.md, beside this script, "Watching the
+# issues"); so can a person, from the project's root:
 #
 #     sh skills/darais-issues-workflow-project/watch.sh [--dir DIR]
 #
