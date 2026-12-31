@@ -93,12 +93,14 @@ Above each diagram, a line names the two enums it is a picture of, as
   or of its library, are `open_file`, `shut_file` and `drop_lock`).
 
 `test_issues.py` checks it (its class `Protocol`): every diagram names
-its enums; a diagram has only the three kinds of line; the states of an
-enum's diagrams are exactly its variants; the labels of a machine's
-diagrams are exactly the variants of its transitions' enum; and every
-module with a transitions' enum has a diagram. It checks names, not
-arrows: that an arrow agrees with the function is checked by reading
-both.
+its enums; a diagram has only a state's name (`state "..." as A`) and
+the three arrows (`[*] --> A`, `A --> B: label`, `A --> [*]`); the
+states of an enum's diagrams are exactly its variants; the labels of a
+machine's diagrams are exactly the variants of its transitions' enum;
+every module with a transitions' enum has a diagram; and the findings
+that the crate's comments mark are the ones that this file's last
+section lists. It checks names, not arrows: that an arrow agrees with
+the function is checked by reading both.
 
 ## The settings
 

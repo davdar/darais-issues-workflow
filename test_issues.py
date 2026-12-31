@@ -12,8 +12,13 @@ themselves where no repository can be made: where `git init` fails in a
 temporary folder, as in a sandbox that may not write a repository's hooks and
 config, or where there is no git. Elsewhere they all run. The test of `log` to
 a terminal skips itself where no pseudo-terminal can be made, as in a sandbox.
+
+The last class, `Protocol`, runs nothing: it reads PROTOCOL.md and the Rust
+model in protocol/src, and checks that the diagrams of the one and the enums of
+the other have the same states and transitions.
 """
 
+import collections
 import importlib.util
 import os
 import re
@@ -30,6 +35,8 @@ SETUP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "issues-setup.s
 TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "PROJECT.template.md")
 WATCH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "watch.sh")
 MAKEFILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Makefile")
+PROTOCOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "PROTOCOL.md")
+MODEL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "protocol", "src")
 SH = shutil.which("sh") or "/bin/sh"
 
 LABELS = ["Ready for Owner", "Ready for Agent", "Agent Working", "Owner Blocked",
@@ -3184,6 +3191,155 @@ class MakePullAndPush(SetupCase):
         # Not taken for one that has no origin.
         self.assertNotIn("nothing to pull", self.make(self.checkout("a"), "issues-pull",
                                                       fails=True))
+
+
+# What a diagram's caption says, in the paragraph above it: the enum of states and the enum
+# of transitions that it draws, each as `<module>::<Enum>`.
+CAPTION = re.compile(r"States:\s+`(\w+)::(\w+)`\.\s+Transitions:\s+`(\w+)::(\w+)`\.")
+# The lines a diagram may have, after `stateDiagram-v2`: a state's readable name, the start,
+# the end, and a transition between two states with its label.
+NAMED = re.compile(r'state "[^"]+" as (\w+)')
+START = re.compile(r"\[\*\] --> (\w+)")
+END = re.compile(r"(\w+) --> \[\*\]")
+ARROW = re.compile(r"(\w+) --> (\w+): (\w+)( [\w ]+)?")
+
+# A diagram of PROTOCOL.md: the enums its caption names, each as (module, enum), the states
+# it has, and the transitions its arrows are labelled with (a label's first word).
+Diagram = collections.namedtuple("Diagram", "states_enum transitions_enum states labels")
+
+
+def read_diagrams(text):
+    """The Mermaid diagrams in a document's text, as Diagrams, and what is wrong with them,
+    as sentences. A diagram is a ```mermaid block; the paragraph above it is its caption."""
+    lines = text.split("\n")
+    found, wrong = [], []
+    for i, line in enumerate(lines):
+        if line.strip() != "```mermaid":
+            continue
+        end = i - 1
+        while end > 0 and not lines[end].strip():
+            end -= 1
+        start = end
+        while start > 0 and lines[start - 1].strip():
+            start -= 1
+        caption = CAPTION.search(" ".join(lines[start:end + 1]))
+        if caption is None:
+            wrong.append(f"line {i + 1}: the paragraph above the diagram names no enums")
+            continue
+        body = lines[i + 1:lines.index("```", i)]
+        if not body or body[0].strip() != "stateDiagram-v2":
+            wrong.append(f"line {i + 2}: a diagram starts with stateDiagram-v2")
+        states, labels = set(), set()
+        for n, row in enumerate(body[1:], i + 3):
+            row = row.strip()
+            named, begins, ends, arrow = (pattern.fullmatch(row)
+                                          for pattern in (NAMED, START, END, ARROW))
+            if named or begins or ends:
+                states.add((named or begins or ends).group(1))
+            elif arrow:
+                states.update(arrow.group(1, 2))
+                labels.add(arrow.group(3))
+            else:
+                wrong.append(f"line {n}: not one of a diagram's kinds of line: {row}")
+        found.append(Diagram(caption.group(1, 2), caption.group(3, 4), states, labels))
+    return found, wrong
+
+
+def variants(module, enum):
+    """The names of the variants of `pub enum <enum>` in a module of the model, in their
+    order; None when the module has no such enum."""
+    path = os.path.join(MODEL, module + ".rs")
+    if not os.path.exists(path):
+        return None
+    with open(path) as f:
+        source = f.read()
+    start = re.search(r"^pub enum %s \{$" % re.escape(enum), source, re.M)
+    if start is None:
+        return None
+    names, depth = [], 1
+    for line in source[start.end():].split("\n"):
+        code = line.split("//")[0]
+        name = re.match(r"\s*([A-Z]\w*)", code)
+        # A variant is a name at the enum's own depth: not a field of a variant, nor its type.
+        if depth == 1 and name:
+            names.append(name.group(1))
+        depth += sum(code.count(c) for c in "{(") - sum(code.count(c) for c in "})")
+        if depth == 0:
+            break
+    return names
+
+
+class Protocol(unittest.TestCase):
+    """PROTOCOL.md and the model in protocol/src say the same: a state or a transition that
+    is in a diagram and not in an enum, or the other way round, fails here. (PROTOCOL.md,
+    "How the names correspond". That the model compiles is `cargo check`'s.)"""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(PROTOCOL) as f:
+            cls.text = f.read()
+        cls.diagrams, cls.wrong = read_diagrams(cls.text)
+
+    def together(self, which, what):
+        """What the diagrams of each enum have between them: {(module, enum): names}."""
+        found = {}
+        for diagram in self.diagrams:
+            found.setdefault(getattr(diagram, which), set()).update(getattr(diagram, what))
+        return found
+
+    def test_the_diagrams_are_well_formed(self):
+        self.assertEqual(self.wrong, [])
+        self.assertTrue(self.diagrams)
+
+    def test_every_diagram_names_enums_of_the_model(self):
+        for diagram in self.diagrams:
+            for module, enum in (diagram.states_enum, diagram.transitions_enum):
+                self.assertIsNotNone(variants(module, enum), f"no enum {module}::{enum}")
+
+    def test_the_states_of_a_diagram_are_the_variants_of_its_enum(self):
+        for (module, enum), states in self.together("states_enum", "states").items():
+            self.assertEqual(sorted(states), sorted(variants(module, enum)),
+                             f"{module}::{enum}")
+
+    def test_the_labels_of_a_machine_are_the_variants_of_its_transitions(self):
+        for (module, enum), labels in self.together("transitions_enum", "labels").items():
+            self.assertEqual(sorted(labels), sorted(variants(module, enum)),
+                             f"{module}::{enum}")
+
+    def test_every_machine_of_the_model_has_a_diagram(self):
+        machines = sorted(name[:-3] for name in os.listdir(MODEL)
+                          if name.endswith(".rs") and variants(name[:-3], "Transition"))
+        self.assertEqual(machines, sorted({diagram.transitions_enum[0]
+                                           for diagram in self.diagrams}))
+        self.assertEqual({diagram.transitions_enum[1] for diagram in self.diagrams},
+                         {"Transition"})
+
+    def test_the_parser_reads_a_variant_with_fields(self):
+        self.assertEqual(variants("release", "Transition"), ["Ask", "Cut", "Push"])
+        self.assertEqual(variants("issue", "Issue"), ["NoIssue", "Open", "Closed"])
+        self.assertIsNone(variants("issue", "NoSuchEnum"))
+
+    def test_a_diagram_that_disagrees_is_seen(self):
+        text = ("States: `release::Release`. Transitions: `release::Transition`.\n\n"
+                "```mermaid\nstateDiagram-v2\n    [*] --> Idle\n    Idle --> Asked: Ask\n"
+                "    Asked --> Idle: Cut short\n    note right of Idle\n```\n")
+        (diagram,), wrong = read_diagrams(text)
+        self.assertEqual(diagram.states, {"Idle", "Asked"})
+        self.assertEqual(diagram.labels, {"Ask", "Cut"})
+        self.assertEqual(wrong, ["line 8: not one of a diagram's kinds of line: "
+                                 "note right of Idle"])
+        self.assertNotEqual(sorted(diagram.states), sorted(variants("release", "Release")))
+
+    def test_the_findings_marked_in_the_model_are_the_findings_listed(self):
+        section = self.text.split("\n## Where the prose is silent, or disagrees with itself\n")
+        self.assertEqual(len(section), 2)
+        listed = [int(n) for n in re.findall(r"^(\d+)\. \*\*", section[1], re.M)]
+        self.assertEqual(listed, list(range(1, len(listed) + 1)))
+        marked = set()
+        for name in os.listdir(MODEL):
+            with open(os.path.join(MODEL, name)) as f:
+                marked.update(int(n) for n in re.findall(r"FINDING (\d+)", f.read()))
+        self.assertEqual(sorted(marked), listed)
 
 
 if __name__ == "__main__":
