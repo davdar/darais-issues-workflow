@@ -5,6 +5,59 @@ Each version, newest first: what changed in `SKILL.md` and `issues.py`
 what to do differently after updating, and how to migrate its issues
 directory when it must.
 
+## Unreleased
+
+The workflow is written down as a protocol: `PROTOCOL.md`, and a Rust
+model of it in `protocol/`. David (2026-12-30): "I want to establish a
+somewhat formal "protocol" for how the workflow works, and what scripts
+are called when, who has permission to do what based on the protocol
+state, etc. I want this "protocol" to be parameterized by the various
+"options" we have for instantiating this skill, e.g., when there is no
+remote for the issues or development branch, we don't push, but if we do
+then we do. And things like locking issues should definitely show up in
+the protocol as well. I want this visualized with a protocol diagram, and
+then also encoded in some kind of formal protocol model, e.g., a Rust
+program that moves between "states" represented as an enum. This isn't a
+program that needs to be able to be executed, instead it's just for a
+human to read, but that is precise about state and transitions."
+
+It changes no behavior, and decides nothing: it is the workflow as it is
+today, and `SKILL.md` stays the specification for now. Where `PROTOCOL.md`
+and `SKILL.md` differ, `SKILL.md` is right.
+
+- **`PROTOCOL.md`** has five state machines: an issue (its status box,
+  whose it is, its last response block, its lock, open or closed), an
+  issue's branch (from no branch to merged and deleted, and what a merge
+  needs), a checkout against its remotes (the commits, pulls and pushes
+  of the issues and of the code), a release, and a round, which has the
+  order in which an Agent makes the others' transitions. For each
+  transition: who may make it, in which states, its guard, what it
+  changes, what carries it out today (an `issues.py` command, a git
+  command, a script, or by hand), which setting turns a part of it off,
+  and where `SKILL.md` says so. Each machine has its diagrams, in Mermaid.
+- **A guard says who enforces it:** `issues.py` or git, today, or only
+  `SKILL.md`'s words. Most of who may do what is the second kind.
+- **The project's settings are parameters.** A transition that a setting
+  turns off or changes says so: with no remote for the issues, or for the
+  development branch, each pull and push is there, as skipped. The
+  settings are named by the keys that the issue `config-yaml` gives them.
+- **`protocol/`** is the same in Rust: for each machine an enum of
+  states, an enum of transitions, and a function from a state, a
+  transition and the settings to the next state with what is run, or to a
+  refusal that says why. It has no dependencies, no `main` and no tests;
+  it is read, and `cargo check --manifest-path protocol/Cargo.toml`
+  checks that every `match` covers every state and transition.
+- **`test_issues.py`** checks that the two agree: a state or a transition
+  that is in a diagram and not in the model's enums, or the other way
+  round, fails.
+- **`PROTOCOL.md`'s last section** lists the places where writing the
+  protocol down found `SKILL.md` silent, or at odds with itself or with
+  `issues.py`: nineteen of them, each with what the model assumes for now
+  and a question for David. None is decided here, and each that changes
+  the workflow will be a change of its own.
+
+What a project does: nothing.
+
 ## 2.12.0 (2026-12-30)
 
 Every open issue has the same four header lines, always, each with its
