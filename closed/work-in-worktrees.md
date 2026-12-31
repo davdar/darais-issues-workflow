@@ -1,10 +1,3 @@
-[ ] Ready for Owner
-[x] Ready for Agent
-[ ] Agent Working
-[ ] Owner Blocked
-[ ] Agent Blocked
-[ ] Paused
-
 Assigned: David
 Parent: sharing-mocks
 
@@ -297,3 +290,18 @@ RESPONSE FROM DAVID
 Yes, go ahead and close.
 
 ---------------------------------------------
+
+## Claude, 2026-12-31 12:10: closed, with no change to the skill
+
+Closed as you said. What it found, for whoever asks this again:
+
+- **An Agent in Claude Code's sandbox can't commit in a worktree it made itself,** and no
+  setting tried here changes that: neither `.git/worktrees` in
+  `sandbox.filesystem.allowWrite` (trial 1), nor `git -C .worktrees/*` in
+  `sandbox.excludedCommands` (trial 2). Both left `git add` failing on the worktree's
+  `index.lock`.
+- **So the skill stays as it is:** the work on a branch is done by subagents in worktrees
+  that Claude Code makes, and the full checks run in a plain directory.
+- **Nothing was built:** this issue had no branch, and both throwaway worktrees were
+  removed. `.claude/settings.local.json` still has trial 2's entry, which does nothing and
+  can be deleted; it is yours, and I can't write that file.
