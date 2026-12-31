@@ -5,6 +5,182 @@ Each version, newest first: what changed in `SKILL.md` and `issues.py`
 what to do differently after updating, and how to migrate its issues
 directory when it must.
 
+## Unreleased
+
+A project's settings are in a config file, `config.yaml`, in its issues
+directory. Until now they were in `PROJECT.md`, in prose, a table of the
+people that `issues.py` parsed out of it, and a line that `update.sh`
+found the version in, with the steps of the full checks in a script of
+their own, `checks.sh`; and which variant of the workflow a project is
+could be read there only by an Agent. David (2026-12-30): "I want a proper
+"config file" for this skill. Right now, lots of settings live in and are
+parsed from PROJECT.md. I want all of the appropriate configurations to
+instead live in `config.yaml`. I also want all of the settings related to
+which "variant" of the skill being used to be explicitly reflected in this
+settings file, e.g., what the release, development and issues branches
+are, whether or not they are branches or separate repos, and whether or
+not they are pushed to remote or just purely local." By his decisions of
+the next day, the file is a subset of YAML, read by a small reader of our
+own with no dependency; `PROJECT.md` goes away, and what it said that is
+no value moves to the issues directory's `README.md`; and the steps of the
+full checks move into the file. A major version: every project is
+migrated, once, by the steps under "Migrating to config.yaml" below, and
+until then nothing else can be done in it, since `issues.py` stops in an
+issues directory that has no `config.yaml`.
+
+- **The file and its keys** (`SKILL.md`, "The project's settings"):
+  `workflow-version`; `people`; `issues`, with the directory, whose
+  repository it is, its remote, its URL and what ignores it;
+  `development` and `release`, each with a branch and a remote; `skill`,
+  with where the checkout is, what kind it is and what updates it;
+  `worktrees`; and `checks`. Each choice that a project has is a key with
+  named alternatives (`repository: project` or `own`, `remote: none`),
+  and all but `issues.url` and `checks` are in every project's file. There
+  is no new variant: the file says which of those there were a project is,
+  and an Agent goes by it as it went by `PROJECT.md`.
+- **The reader** is in `issues.py`, which still needs nothing but Python.
+  It takes comments, `key: value` lines, and one level under a `key:`,
+  either such lines or a list of records; and whatever it takes means the
+  same to a real YAML reader. It refuses everything else (a tab, a key
+  that occurs twice, deeper nesting, `[...]`, a value over several lines,
+  an anchor), with the line and what is allowed. So are an unknown key, a
+  missing one, a value that isn't one of a setting's alternatives, and a
+  placeholder of the template that is still there: a mistake in the
+  settings stops the script that reads them, in place of being passed
+  over.
+- **`issues.py config`,** a new command, checks the file and prints the
+  settings, one per line (`development.branch: dev`); `issues.py config
+  <key>` prints one of them, and `issues.py config checks` the steps of
+  the full checks, for a shell.
+- **The people** are the list `people`, with the `name`, `folder` and
+  `agent` that the table's columns had. A `folder` is in lower case, with
+  no spaces, as `SKILL.md` said, and is now refused if it isn't.
+- **The steps of the full checks** are the records of `checks`, each with
+  its `name`, its `directory` and the command line to `run`, which
+  `full-checks.sh` gives to a shell (so `a && b` needs no script). They
+  were the lines `step <name> <directory> <command ...>` of `checks.sh`,
+  which was itself a shell script. What `full-checks.sh` prints, its logs
+  and its exit status are as they were; with no steps it passes, and says
+  that there are none.
+- **`update.sh`** takes the project's version from `config.yaml`, and
+  from `PROJECT.md` where there is no `config.yaml`, so that the line it
+  prints in a project not yet migrated shows that the skill is newer.
+- **`issues-setup.sh --new`** writes `config.yaml` from the template, and
+  fills in what it knows: the issues' directory, whose repository it is,
+  its remote, and its URL. It makes no `PROJECT.md` and no `checks.sh`.
+- **The template** is `config.template.yaml`, in place of
+  `PROJECT.template.md`: a comment on each setting says what it means and
+  what it may be. It isn't valid until its placeholders are filled in.
+- **What is prose** goes in the issues directory's `README.md`, with what
+  the project adds to the workflow: who else reviews a merge, how a
+  release is cut or where that is written, how to run commands in the
+  sandbox (`SKILL.md`, "The project's settings").
+- **`watch.sh`,** and so `make watch`, watches `config.yaml`.
+- **The collaboration guide's template,** in both its parts, and
+  **`README.md`** say `config.yaml` where they said `PROJECT.md` and
+  `checks.sh`.
+
+### Migrating to config.yaml
+
+Once per project, by one person's Agent, in the first round after the
+skill's checkout has become this version. The round does this and nothing
+else. Here `<checkout>` is the skill's checkout, and the issues directory
+is `issues`.
+
+First the Agent commits what its person has changed in the issues, with
+git itself (`git -C issues add --all`, then `git -C issues commit`), since
+`issues.py commit`, like every command of `issues.py`, stops until there
+is a `config.yaml`. Then it pulls the issues (`cd issues`, `git pull
+--rebase --autostash origin issues` and `cd ..`, each a command of its
+own; not where they have no remote). If the pull brings a `config.yaml`,
+someone has migrated the project already, and the round goes on as any
+other. Otherwise the Agent asks its person to make sure that the others
+have pushed their changes to issues, and shows them the migration, before
+it applies any of it: the `config.yaml` of step 1, with step 2's steps in
+it, what step 3 moves, and the changes of step 6, which are on the
+development branch and wait for their yes.
+
+1. **Write `issues/config.yaml`,** from `config.template.yaml` and the
+   project's `PROJECT.md`:
+
+   | In `PROJECT.md`          | In `config.yaml`                          |
+   |--------------------------|-------------------------------------------|
+   | The people, a row each   | `people`, a record each: `name`, `folder` |
+   |                          | (without its backticks) and `agent`       |
+   | The issues directory:    |                                           |
+   | - the folder             | `issues.directory`                        |
+   | - where its branch is    | `issues.repository`, `issues.remote`,     |
+   |                          | `issues.url`                              |
+   | - what ignores it        | `issues.ignored-by`                       |
+   | The skill's checkout:    |                                           |
+   | - where it is            | `skill.checkout`                          |
+   | - what is there          | `skill.kind`                              |
+   | - what keeps it current  | `skill.updated-by`                        |
+   | Workflow version         | `workflow-version`: this version          |
+   | The development branch   | `development.branch`,                     |
+   |                          | `development.remote`                      |
+   | The release branch       | `release.branch`, `release.remote`: the   |
+   |                          | development branch's, when it is the same |
+   | Worktrees                | `worktrees`                               |
+   | The full checks          | `checks` (step 2)                         |
+   | Anything else            | `README.md` (step 3)                      |
+
+   In a project whose repository has no remote, and whose issues are in
+   that repository, `issues.remote` is `origin` all the same: the folder
+   is a clone, whose `origin` is the project's repository.
+2. **Turn each line of `checks.sh`,** `step <name> <directory> <command
+   ...>`, into a record of `checks`, in the same order:
+
+       step tests . cargo test --workspace
+
+   is
+
+       checks:
+         - name: tests
+           directory: .
+           run: cargo test --workspace
+
+   A command that has ` #` or `: ` in it goes in quotes. Anything else
+   that `checks.sh` did in shell (a variable, a condition, a function)
+   goes in a script in the project, which a step runs: on the development
+   branch, so with step 6's changes.
+3. **Move the prose of `PROJECT.md`** that is no value to the issues
+   directory's `README.md` (made for it, if there is none): who else
+   reviews a merge, how a release is cut, the folder of long-lived
+   worktrees, what the full checks need, sandbox rules. Where that
+   `README.md` names `PROJECT.md` or `checks.sh`, it now names
+   `config.yaml`.
+4. **Check it:** `python3 <checkout>/issues.py config`, until it prints
+   the settings. It names what is wrong, one thing at a time, and then
+   says that `PROJECT.md` and `checks.sh` are no longer read.
+5. **Remove the old files, and commit:**
+
+       git -C issues rm -q PROJECT.md checks.sh
+       git -C issues add config.yaml README.md
+       git -C issues commit -m "The settings move to config.yaml"
+
+   (Without `checks.sh`, or `README.md`, where the project has none.)
+   Then the push, as every push of the issues: `cd issues`, `git push
+   origin issues` and `cd ..`, each a command of its own, and none where
+   the issues have no remote.
+6. **On the development branch,** after its person's yes, in one commit:
+   part one of the project's `COLLABORATION.md`, copied again from the
+   template (`SKILL.md`, "The collaboration guide"); and what part two and
+   the project's `CLAUDE.md` say of `PROJECT.md` and `checks.sh`, which is
+   now said of `config.yaml`, or of the issues directory's `README.md`.
+   Then the push.
+7. **Everyone else** pulls the issues, by hand (`make issues-pull`) or in
+   their Agent's next round, as above, and does nothing else in their
+   checkout: `ME.md` and `TODO.md` are as they were. A checkout whose
+   skill is older than this version can no longer work in the migrated
+   project, since its `issues.py` finds no people there: it updates the
+   skill first, as `SKILL.md` says ("Keeping this skill current").
+
+A project of a version before 2.0.0 is migrated by 2.0.0's steps, with
+steps 1 to 3 here in place of what those do in `PROJECT.md`, and before
+their first `issues.py migrate`, which reads the people from
+`config.yaml`.
+
 ## 2.12.0 (2026-12-30)
 
 Every open issue has the same four header lines, always, each with its
@@ -786,7 +962,10 @@ gone, and no issue can be worked on. Each step says who does it. Here
 and `<checkout>` the skill's checkout. (Since 2.8.0 the main branch is
 called the development branch, and a project that has a release branch
 apart from it also does step 3 of 2.8.0's "What a project does", after
-step 4 here.)
+step 4 here. Since 3.0.0 a project's settings are in `config.yaml`, and no
+longer in `PROJECT.md` and `checks.sh`: steps 1 to 3 of 3.0.0's migration
+are done in step 2 here, before the first `issues.py migrate`, and
+`config.yaml` is what steps 2, 6 and 7 here say of the other two.)
 
 1. **The person: make sure nothing is in flight.** Everyone who works in
    the project has pushed their changes to issues, and has saved what is
