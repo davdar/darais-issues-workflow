@@ -284,7 +284,8 @@ hasn't applied yet.
 In the issues directory:
 
 - `.gitignore`: `/ME.md`, `/TODO.md` and `/locks/`, which are each
-  checkout's own, and `/mocks/`, which is published apart from the branch.
+  checkout's own, `/mocks/`, which is published apart from the branch, and
+  `.DS_Store`, which macOS's Finder writes in every folder that it shows.
 - `config.yaml`: the project's settings, and nothing else (see "The
   project's settings"). The steps of the full checks are among them:
   `full-checks.sh`, beside this file, runs them.
@@ -351,7 +352,7 @@ doesn't share. `issues.ignored-by` says which.
         .gitignore      has the line /issues/
         issues/         a clone of the branch `issues`, always on it
           .git/
-          .gitignore    has /ME.md, /TODO.md, /locks/ and /mocks/
+          .gitignore    has /ME.md, /TODO.md, /locks/, /mocks/, .DS_Store
           config.yaml  README.md  open/  closed/
 
   So git at the project's root never sees an issue file, and git in the
@@ -927,7 +928,9 @@ issues directory, at each hand-off.
   has changed, and prints the push, `git push origin
   refs/mocks/<issue>`, which goes with the push of the `issues` branch
   (step 6 of "A round", or `make issues-push`). What is published is the
-  folder as it is, a removed file or a removed folder included.
+  folder as it is, a removed file or a removed folder included. Only a
+  `.DS_Store` is no part of it, and no change to it: macOS's Finder writes
+  one in every folder that it shows.
 - **Nothing that someone changed is written over, and nothing is
   forced.** `issues.py mocks` says so in each of these cases, changes
   nothing, and says what to do:
@@ -1044,9 +1047,10 @@ person's Agents apart, and are local to one machine.)
 - **`issues.py commit`** commits every change in the issues directory,
   whatever each file's status: changed, new and deleted files, as `git
   status` shows them (the directory's `.gitignore` keeps out `TODO.md`,
-  `ME.md`, `locks/` and `mocks/`). It leaves out the file of a locked issue, even
-  one that is staged, since an Agent is writing it and commits it at its
-  hand-off. One commit, named for whose changes and which files
+  `ME.md`, `locks/`, `mocks/` and `.DS_Store`). It leaves out the file of
+  a locked issue, even one that is staged, since an Agent is writing it
+  and commits it at its hand-off. One commit, named for whose changes and
+  which files
   (`David's changes: coa-cards, demo-names, config.yaml`, the first six,
   then how many more), with a line for each file: `new`, `deleted`,
   `moved from <path>`, an issue's status when it changed (`Ready for
@@ -1069,7 +1073,8 @@ person's Agents apart, and are local to one machine.)
     changed is committed, on top of the last publication.
 
   Every file in the folder counts, one that git is told to ignore
-  elsewhere included. At the end it prints the commands that are left, to
+  elsewhere included, but for `.DS_Store`, which is Finder's and nobody's
+  change. At the end it prints the commands that are left, to
   be run in the issues directory: the push of the refs of its person's
   issues that the remote doesn't have yet, and the deletion of the closed
   issues' refs that it still has, both as of the last fetch. It neither

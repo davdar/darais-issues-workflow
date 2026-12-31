@@ -71,8 +71,9 @@ for people setting it up.
        sh ~/.claude/skills/darais-issues-workflow/issues-setup.sh --new
 
    It starts the branch in `issues/`, with a `.gitignore` (`/ME.md`,
-   `/TODO.md` and `/locks/`, each person's own, and `/mocks/`, which is
-   published apart from the branch), `config.yaml` from the template,
+   `/TODO.md` and `/locks/`, each person's own, `/mocks/`, which is
+   published apart from the branch, and `.DS_Store`, which macOS's Finder
+   writes in every folder that it shows), `config.yaml` from the template,
    `open/unassigned/` and `closed/`, and pushes it to the project's
    `origin`. (A project with no remote is set up the same way: the branch
    is kept in the project's own repository, and the issues are pulled and

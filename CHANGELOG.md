@@ -26,7 +26,8 @@ pull."
   issues (`SKILL.md`, "Copies for review"). Each publication is a commit
   of the folder `mocks/<issue>/`, on top of the last. The ref is deleted
   when the issue closes, and git then gives the space back in time. The
-  branch `issues` never has the files, and its `.gitignore` is unchanged.
+  branch `issues` never has the files: its `.gitignore` still has
+  `/mocks/`.
 - **`issues.py mocks`,** a new command, brings the folders and the refs
   into step. It updates the folders to the mocks that were fetched,
   commits the changed folders of its person's own issues, removes those of
@@ -59,15 +60,27 @@ pull."
   and how to publish on top of the other.
 - **Where the issues have no remote,** there is nowhere to publish to:
   `issues.py mocks` says so and does nothing, and the folder is as it was.
+- **`.DS_Store` is left out of everything.** macOS's Finder writes one in
+  every folder that it shows. David (2026-12-31): "Yes, I want `.DS_Store`
+  left out of everything." In `mocks/<issue>/`, at any depth, `issues.py
+  mocks` never publishes it, and it is no change to the folder. From the
+  issues' own commits, the line `.DS_Store` in the issues directory's
+  `.gitignore` keeps it out, which `issues-setup.sh --new` now writes.
 
-What a project does: set `workflow-version` in its `config.yaml`; and on
-its development branch, so after its person's yes, copy part one of its
-`COLLABORATION.md` again from the template (`SKILL.md`, "The collaboration
-guide"), since part one changed, and take the `Makefile`'s issue targets
-again, if it has a copy of them. An Agent's round and hand-off follow
-`SKILL.md`. There is nothing to migrate: the mocks that a checkout already
-has are published at their issue's next hand-off, or by its next round, if
-that comes first.
+What a project does:
+
+1. In the issues directory, set `workflow-version` in `config.yaml`, and
+   add the line `.DS_Store` to `.gitignore`. If git tracks one there
+   already, stop tracking it: `git -C issues rm --cached <path>`. Commit,
+   and push the `issues` branch (where it has a remote).
+2. On its development branch, so after its person's yes: copy part one of
+   its `COLLABORATION.md` again from the template (`SKILL.md`, "The
+   collaboration guide"), since part one changed, and take the
+   `Makefile`'s issue targets again, if it has a copy of them.
+
+An Agent's round and hand-off follow `SKILL.md`. There is nothing to
+migrate: the mocks that a checkout already has are published at their
+issue's next hand-off, or by its next round, if that comes first.
 
 ## 3.0.0 (2026-12-31)
 

@@ -92,10 +92,10 @@ Issues and people:
         issue is left out, even when it is staged: an agent is writing
         it, and commits it itself. One commit, its message naming whose
         changes and which files (an issue by its name, another file by
-        its path). It prints a line per
-        file committed, with what changed in it: `new`, `deleted`, `moved
-        from <path>`, its status as `Ready for Owner → Paused`, or
-        `changed`; then one per file left out, `locked, not committed`.
+        its path). It prints a line per file committed, with what changed
+        in it: `new`, `deleted`, `moved from <path>`, its status as
+        `Ready for Owner → Paused`, or `changed`; then one per file left
+        out, `locked, not committed`.
         With nothing to commit, it says so. It neither pulls nor pushes.
         An agent runs it first in a round, and `make issues-push` runs it
         before the push.
@@ -114,14 +114,14 @@ Issues and people:
         an issue of mine that has changed is committed, on top of what was
         published; someone else's never is. A closed issue's folder and
         refs/mocks/<issue> are removed (the folder is left if it has
-        something never published). A .DS_Store, which Finder writes in
-        every folder that it shows, is no part of a folder's files. It
-        prints a line for each of these, then the commands that are left,
-        to run in the issues directory: the push of my issues' refs, and
-        the deletion of the closed ones' on the remote. It neither
-        fetches nor pushes. With --refs, it does the same and prints only
-        the refs to push, one per line (`make issues-push`). With no
-        `origin`, it says so, and does nothing.
+        something never published). It prints a line for each of these,
+        then the commands that are left, to run in the issues directory:
+        the push of my issues' refs, and the deletion of the closed ones'
+        on the remote. It neither fetches nor pushes. With --refs, it does
+        the same and prints only the refs to push, one per line
+        (`make issues-push`). With no `origin`, it says so, and does
+        nothing. Every file in a folder counts but .DS_Store, which
+        macOS's Finder writes in every folder that it shows.
     who
         Print who I am, and the people.
     config [<key>]
