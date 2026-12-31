@@ -2,9 +2,9 @@
 # Brings the full checks' checkout of an issue, .worktrees/<issue>-checks in
 # the repository of the current directory, to its branch (issue/<issue>) or
 # to a given commit, creating it if it's missing ("Branches and worktrees"
-# in SKILL.md). Run from the repository's main checkout:
+# in SKILL.md). Run from the root of the project's main checkout:
 #
-#   sh <this checkout>/checkout.sh <issue> [<commit>]
+#   sh skills/darais-issues-workflow-project/checkout.sh <issue> [<commit>]
 #
 # The checkout is a plain directory, not a git worktree: it has its own
 # index, in .worktrees/<issue>-checks.index, and git's read-tree updates it,

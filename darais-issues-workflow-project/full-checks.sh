@@ -2,9 +2,9 @@
 # Runs a project's full checks in an issue's checks checkout,
 # .worktrees/<issue>-checks, which checkout.sh (beside this file) brings to
 # the issue's branch first ("Branches and worktrees" in SKILL.md). Run from
-# the repository's main checkout:
+# the root of the project's main checkout:
 #
-#   sh <this checkout>/full-checks.sh <issue>
+#   sh skills/darais-issues-workflow-project/full-checks.sh <issue>
 #
 # The steps are the project's: `checks` in config.yaml, in its issues
 # directory (issues/, or the ISSUES_DIR environment variable, as for
