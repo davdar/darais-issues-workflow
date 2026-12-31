@@ -1,5 +1,5 @@
-[x] Ready for Owner
-[ ] Ready for Agent
+[ ] Ready for Owner
+[x] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -166,5 +166,39 @@ the branch) shares nothing, and can't share a mock made to ask a question.
 
 ---------------------------------------------
 RESPONSE FROM DAVID
+
+> ### Questions
+> 
+> 1. **For reviewing the branch: the checks checkout, a real worktree, or both?** I recommend
+>    the checks checkout alone, for the reasons above. If you want git inside the folder, the
+>    alternative is a detached worktree at `.worktrees/<issue>`, removed and added again at
+>    each hand-off.
+
+Walk me through what the difference is between the current checks checkout and
+what a worktree would do. Also, if we did a worktree, it wouldn't need to be
+removed and added at each hand-off right? Couldn't that be the worktree where
+you (the AI) do your work in the first place, and it could exist the whole time
+while the issue is open, right?
+
+> 2. **Do the copies of the branch's files leave `mocks/`,** once a hand-off points at the
+>    folder? I recommend yes: a copy and the folder would say the same thing twice, and the
+>    copy is the one that can be stale.
+
+I'm not sure what you're asking. Can you say a little more, and/or show a tiny
+concrete example?
+
+> 3. **For sharing: one ref per issue, deleted at the close?** Or the one `mocks` branch with
+>    trims, or nothing shared through the repository (as now)? I recommend the ref per issue,
+>    if a test push shows that GitHub takes it. May I make that test, a push of a small ref
+>    `refs/mocks/test` to `origin` here, deleted right after?
+
+Yes, I like the "one ref per issue" idea. Go ahead and try things out to test if
+it works.
+
+> 4. **When is an issue's mocks published:** at every hand-off, or only when asked (by you, or
+>    when the issue is passed to another person with `issues.py ask`)? I recommend only when
+>    asked: most mocks are for their Owner alone, and what isn't published costs nothing.
+
+Let's publish at every hand-off.
 
 ---------------------------------------------
