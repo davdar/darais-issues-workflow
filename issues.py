@@ -1412,7 +1412,7 @@ def close(issue):
                for remote in remotes_with(f"issue/{issue}")] \
             + [f"rm -rf .worktrees/{issue}-checks{end}" for end in ("", ".index", ".logs")]:
         print(f"    {hint}")
-    # Without the ref as fetched, whether the remote has it isn't known: a push says nothing here.
+    # Its own ref is enough, since a push of it isn't seen in the fetched ones until a fetch.
     if "origin" in remotes(ISSUES) and (had_mocks or issue in mock_refs(FETCHED_MOCKS)):
         print_left_in_issues([delete_mocks([issue])])
     blocked = blocked_on(issue)
