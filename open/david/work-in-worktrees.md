@@ -1,5 +1,5 @@
-[x] Ready for Owner
-[ ] Ready for Agent
+[ ] Ready for Owner
+[x] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -235,5 +235,7 @@ would ask you to try the entry in the global list.
 
 ---------------------------------------------
 RESPONSE FROM DAVID
+
+Ok, I fixed it. Go ahead and try again.
 
 ---------------------------------------------

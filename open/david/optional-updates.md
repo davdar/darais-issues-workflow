@@ -1,5 +1,5 @@
-[x] Ready for Owner
-[ ] Ready for Agent
+[ ] Ready for Owner
+[x] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -130,5 +130,32 @@ It would be built on top of `skill-version-here`'s branch (the same section of
 
 ---------------------------------------------
 RESPONSE FROM DAVID
+
+Ok, let's think about this at a higher level...
+
+Right now, each human has a checkout of the skill on their own machine. I forget
+if there is anything that automatically updates that checkout or not. Then,
+projects automatically check the version of the skill the project is using, and
+migrates things as appropriate.
+
+I wonder if instead each project should include a copy of this skill local to
+the project, e.g., under `<project>/.claude/skills/`.
+
+Then, something in the project would trigger updating the skill, which would
+pull the latest skill, and migrate appropriately. And then collaborators would
+automatically get the right version of the skill when they just do regular pulls
+on the repo.
+
+This would also allow different projects to use different versions of the skill
+if they'd like, because the checkout is local to the project.
+
+Do you have feedback on if this is a good direction or not?
+
+Also, I wonder how the checkout of the skill should be maintained. It could be a
+git submodule. But then rolling it forward is a git commit, and if two people
+roll it forward concurrently, would that pose a conflict? Alternatively, can the
+skill just be a read-only (no history, no .git) copy of the lastest version, and
+then we compare hashes or something to see if we need to do a pull? Something
+more like how rsync works? Or would a git submodule just be easiest?
 
 ---------------------------------------------
