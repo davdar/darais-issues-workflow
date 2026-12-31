@@ -1,5 +1,5 @@
-[ ] Ready for Owner
-[x] Ready for Agent
+[x] Ready for Owner
+[ ] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -145,5 +145,142 @@ not on the section header.
 >    show bright black nearly as their background. If you use one, say so.)
 
 Yes, go for it.
+
+---------------------------------------------
+
+## Claude, 2026-12-30 17:20: built as answered
+
+Built on `issue/watch-section-headers`, by a subagent, with one correction that I asked for
+after reading the diff (a sentence of the changelog gave the wrong reason for the gray).
+
+### What was built
+
+- **"Blocked on Me" is today's group, renamed** (your answer 1): other people's issues whose
+  empty response block names you. No issue changed section; the sections are printed in the
+  order you gave, each under its header, with no blank lines. A section with no lines has no
+  header.
+- **The yellow is on every line of "Blocked on Me", and not on its header** (your answer 2):
+  black text on a fixed light yellow, across the window. A line's status keeps its own color.
+- **"Paused" is ANSI bright black** (your answer 3), and so is the `…` of a line that was
+  cut, in `list` and in `log`.
+- **The headers** are bars in reverse video with `--color`, and the line `== My Issues ==`
+  without. `--reverse`, which `make watch` uses, prints the sections last first, each header
+  still above its lines.
+- **`list --mine`** prints what it did, with no header: an Agent's triage is unchanged.
+
+The plain list, of a sample directory with two people (yours is David's checkout):
+
+    == Blocked on Me ==
+    names       Will   Owner Blocked    Owner Blocked On: a name from David  [...]  needs you
+    review-api  Will   Owner Blocked    Owner Blocked On: review from David  needs you
+    == My Issues ==
+    TODO        -      Ready for Owner
+    printer     David  Ready for Owner
+    parser      David  Ready for Agent
+    speed       David  Agent Working
+    waits       David  Agent Blocked    Agent Blocked On: parser
+    later       David  Paused
+    == Unassigned ==
+    idea        -      Ready for Owner
+    == Other People's Issues ==
+    docs        Will   Ready for Owner
+    cache       Will   Agent Working
+
+### Three things I decided, that you didn't answer
+
+- **Without `ME.md`** nothing is anyone's, so the list has two sections, "Unassigned" and
+  "Everyone's Issues" ("Other People's Issues" would be wrong of a checkout that doesn't know
+  whose it is).
+- **The headers and the new order are in every `list`,** not only in `make watch`: `make
+  status` has them too, and an Agent that reads the plain list sees the `== ... ==` lines.
+- **A header and a yellow line reach across the window,** padded with spaces to its width.
+
+### What I can't check from here
+
+- **How it looks.** I checked the escape codes, not a screen: the sandbox has no terminal to
+  look at. The samples below are for that, in a light theme and a dark one.
+- **A status on the yellow.** "Owner Blocked" (red) is what a line of "Blocked on Me" nearly
+  always has, since an issue that waits for your answer is "Owner Blocked" by `issues.py
+  ask`. The one most likely to read poorly is "Agent Working" (ANSI yellow, on light
+  yellow), which such a line has only if its Owner ticks the box by hand.
+
+### As it was, and still is
+
+An unassigned issue whose empty response block names you is marked "needs you", but stays
+under "Unassigned", without the yellow: the groups were so before, and your answer 1 keeps
+them. Say if it should move to "Blocked on Me"; that would be a separate, small issue.
+
+### In the history
+
+The commits between `010e666` and `14da874` fail one test (of the list after a migration,
+which held the old order), which `53a1179` updates. The branch's last commit passes all of
+them. Pushed commits aren't rewritten, so this stays.
+
+## Merge request
+
+### What the branch changes
+
+`issues.py list`: four sections under headers, "Blocked on Me" first and on light yellow,
+"Paused" in a gray for every theme; with the tests, the documents (`SKILL.md`, `README.md`,
+the comment of `watch.sh`) and the entry under `## Unreleased` in `CHANGELOG.md`. No version
+number is set.
+
+Its commits (`git log --oneline dev..issue/watch-section-headers`):
+
+    1039c12 Changelog: the right reason for the gray of "Paused"
+    53a1179 The test of the list after a migration: the sections and their headers
+    14da874 The documents: the list's sections, their headers and the yellow
+    1d9ef56 list --color: the lines of "Blocked on Me" in black on light yellow
+    010e666 list: four sections, each under a header, what is blocked on me first
+    23908cb "Paused" and the ellipsis in bright black, a gray in every theme
+
+Its files (`git diff --stat dev...issue/watch-section-headers`):
+
+    CHANGELOG.md   |  55 +++++++++++++++
+    README.md      |  24 ++++---
+    SKILL.md       |  38 +++++++----
+    issues.py      | 118 +++++++++++++++++++++-----------
+    test_issues.py | 209 +++++++++++++++++++++++++++++++++++++++++----------------
+    watch.sh       |   5 +-
+    6 files changed, 327 insertions(+), 122 deletions(-)
+
+### The full checks
+
+`full-checks.sh watch-section-headers`, on `1039c12`: `PASS tests` (`Ran 201 tests in
+37.149s`, `OK (skipped=1)`; 196 on `dev`). The one skipped is the old test that needs a pty,
+which the sandbox doesn't give. `dev` hasn't moved since the branch was made, so `1039c12`
+is the commit that `dev` would become, if this merges before `own-repos-and-remotes`.
+
+Both branches add a section `## Unreleased` at the top of `CHANGELOG.md`. So whichever
+merges second first has `dev` merged into it, with a conflict there that is mechanical (both
+entries are kept), and its checks run again.
+
+### To look at it
+
+In `issues/mocks/watch-section-headers/`, all made from the commit `1039c12`, by its
+`issues.py` on a sample directory:
+
+| Copy                  | What it is                                                     |
+|-----------------------|----------------------------------------------------------------|
+| `watch-color-80.txt`  | what `make watch` prints, 80 columns wide: `list --color       |
+|                       | --reverse`                                                     |
+| `watch-color-60.txt`  | the same, 60 columns wide, so that lines are cut               |
+| `status-color-80.txt` | what `make status` prints, 80 columns wide: `list --color`     |
+| `list.txt`            | the plain list, as quoted above                                |
+| `list-reverse.txt`    | the plain list, last first                                     |
+| `branch.diff`         | the whole change: `git diff dev...1039c12`                     |
+
+The three colored ones have the escape codes in them: `cat` shows them as your terminal
+would, in a window at least as wide as the file's number:
+
+    cat issues/mocks/watch-section-headers/watch-color-80.txt
+
+The branch is `issue/watch-section-headers`, pushed.
+
+Answer "merge" to merge it into `dev`, or say what should change first: the colors, above
+all, are yours to judge on a screen.
+
+---------------------------------------------
+RESPONSE FROM DAVID
 
 ---------------------------------------------
