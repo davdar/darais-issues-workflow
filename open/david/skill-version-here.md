@@ -1,5 +1,5 @@
-[x] Ready for Owner
-[ ] Ready for Agent
+[ ] Ready for Owner
+[x] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -312,5 +312,12 @@ should change first.
 
 ---------------------------------------------
 RESPONSE FROM DAVID
+
+This all sounds good, however I'm curious about the "skills are only loaded at
+the beginning of a session" bit. What is the best way to update to the new skill
+mid-session? Restart the session? Or does Claude Code and Codex (which a
+collaborator may be using) have a way to re-load a skill without restarting the
+session? Also, as we are discussing in `optional-updates`, I may change things
+so that the skill lives inside the project repo. Does that change any of this?
 
 ---------------------------------------------
