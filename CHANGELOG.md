@@ -5,7 +5,7 @@ Each version, newest first: what changed in `SKILL.md` and `issues.py`
 what to do differently after updating, and how to migrate its issues
 directory when it must.
 
-## Unreleased
+## 3.0.0 (2026-12-31)
 
 A project's settings are in a config file, `config.yaml`, in its issues
 directory. Until now they were in `PROJECT.md`, in prose, a table of the

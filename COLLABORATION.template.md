@@ -1,4 +1,4 @@
-<!-- Darais Issues Workflow 2.10.0: part one is copied from its COLLABORATION.template.md -->
+<!-- Darais Issues Workflow 3.0.0: part one is copied from its COLLABORATION.template.md -->
 
 # Working together on this project
 
