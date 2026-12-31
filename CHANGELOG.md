@@ -66,6 +66,40 @@ and `SKILL.md` differ, `SKILL.md` is right.
   issue of its own, and is struck from the list when that is merged. The
   twentieth, on the order of a round's first step, is still a question.
 
+And a script begins to carry the protocol out: `workflow.py`, a command
+for each step, which it runs or prints. It has the first two steps, and
+the other steps follow. David (2026-12-31): "I want one script:
+`workflow.py`. We will deprecate and remove `issues.py`." For now
+`issues.py` is as it was, with all its commands, and `SKILL.md` doesn't
+tell an Agent to use `workflow.py` yet.
+
+- **`workflow.py sync`** is the issues directory against its remote, as
+  the commands of a round's first step have it: the commit of its
+  person's changes, the pull, the push, the fetch of everyone's mocks,
+  and the mocks put in their folders. It ends with **`workflow.py
+  publish`**, which can be run by itself: the push of what is committed
+  and `origin` lacks (the branch, and the mocks of its person's issues),
+  and the deletion of the closed issues' mocks on the remote. After a
+  push or a deletion of mocks it fetches them, so that when it is asked
+  again it knows that they are done.
+- **A step runs plain commands,** and prints each, with what it printed.
+  At the first that fails it stops, says what is known of why and what
+  leads out of it, and prints what is left. Asked again, it goes on from
+  where things are: it keeps no file of its own.
+- **`--dry-run` prints the commands and runs none,** as a list that a
+  shell can run, or an Agent one call at a time. A git command is `git -C
+  <directory> ...`, with an absolute path; with `--cd`, it is a `cd` and
+  the plain command.
+- **The project's `config.yaml` decides the list:** with `issues.remote:
+  none`, what needs the remote is there as a comment, skipped.
+- **`workflow.py commit` and `workflow.py mocks`** are `issues.py`'s
+  commands of the same names, so that a list names one script.
+- **The steps come from a table,** first in the file, in the names of the
+  model in `protocol/`. `test_issues.py` checks that the table's commands
+  are the model's, with the same lines, and that a setting skips the same
+  ones. So the model and `PROTOCOL.md` now name `workflow.py` for these
+  two small commands.
+
 What a project does: nothing.
 
 ## 3.2.0 (2026-12-31)

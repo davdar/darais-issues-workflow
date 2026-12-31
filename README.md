@@ -25,6 +25,7 @@ either differs from `SKILL.md`, `SKILL.md` is right.
 | `issues.py`                 | takes, assigns, lists, logs, closes and commits issues        |
 | `issues-setup.sh`           | makes a checkout's `issues/`: a clone of the `issues` branch  |
 | `test_issues.py`            | the tests of both: `python3 test_issues.py`                   |
+| `workflow.py`               | runs a step of the workflow, or prints it: `sync`, `publish`  |
 | `config.template.yaml`      | the settings each project fills in, as `issues/config.yaml`   |
 | `COLLABORATION.template.md` | the guide for a project's people, as its `COLLABORATION.md`   |
 | `COLLABORATION.md`          | this repository's own guide: how its work is tracked          |
