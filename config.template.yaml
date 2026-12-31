@@ -1,0 +1,87 @@
+# This project's settings for the Darais Issues Workflow: config.yaml, in
+# the issues directory. Everyone who works in the project shares this file,
+# so nothing in it differs from person to person: whose checkout one is goes
+# in ME.md, beside it, which git ignores. What the project adds to the
+# workflow, in prose, goes in README.md, beside it.
+#
+# Fill in what is between < and >, keeping one of the choices where there
+# are several (a | b). `issues.py config` then checks the file and prints
+# the settings. SKILL.md, "The project's settings", has more on each. The
+# file is a small part of YAML, `key: value` on one line each: a value with
+# ` #` or `: ` in it goes in "..." or '...'.
+
+# The version of the skill whose changes this project has applied. An Agent
+# updates it, as SKILL.md says.
+workflow-version: 3.1.0
+
+# Who works in the project, a record for each. `name` is how the person is
+# named in issues, `folder` their folder in open/ (lower case, no spaces),
+# and `agent` the name their Agent signs its sections with.
+people:
+  - name: <Name>
+    folder: <folder>
+    agent: Claude
+
+# The issues: a clone of the branch `issues`, which each person makes with
+# the skill's issues-setup.sh.
+issues:
+  # The clone's folder in the project's checkout.
+  directory: issues
+  # Whose branch it is: `project`, the project's repository's; `own`, that
+  # of a repository of the issues' own.
+  repository: <project | own>
+  # The remote that the folder is pulled from and pushed to: `origin`, which
+  # is the folder's own, whatever the project's is; or `none`, only for a
+  # repository of its own (`own`, above) whose one copy is the folder.
+  remote: <origin | none>
+  # `url`, only for a repository of its own that has a remote: its URL.
+  # url: <url>
+  # What ignores the folder: `gitignore`, the development branch's
+  # .gitignore; `exclude`, each checkout's .git/info/exclude, so that the
+  # project's repository has no trace of the issues.
+  ignored-by: <gitignore | exclude>
+
+# The development branch: an issue's branch is made from it, and merged into
+# it once a person has written "merge" in the issue.
+development:
+  branch: <main | dev>
+  # The remote that it is pulled from and pushed to, and that an issue's
+  # branch goes to: `origin`; another remote of the project's repository, by
+  # its name; or `none`: both are local, never pulled nor pushed.
+  remote: <origin | another remote's name | none>
+
+# The release branch: it has the latest release, and moves only when a
+# person asks for one. In a project with no such branch apart, these are the
+# development branch's name and remote again. How a release is cut goes in
+# README.md, or where that says.
+release:
+  branch: <main>
+  remote: <origin | another remote's name | none>
+
+# The skill's checkout.
+skill:
+  # Where it is, for everyone who works in the project.
+  checkout: ~/.claude/skills/darais-issues-workflow
+  # What is there: `clone`, a clone of the skill's repository; `link`, a
+  # symbolic link to a clone that the person keeps elsewhere; `submodule`, a
+  # git submodule of the project, or a link to one.
+  kind: <clone | link | submodule>
+  # The Agent updates it at the start of every round, whichever this is.
+  # What else does: `hook`, a SessionStart hook that runs its update.sh
+  # pulls it too, at a session's start; `agent`, nothing else.
+  updated-by: <hook | agent>
+
+# Where the work on an issue's branch is done: `temporary`, in worktrees that
+# Claude Code makes for subagents, with the full checks in
+# .worktrees/<issue>-checks; `per-issue`, in one long-lived worktree for each
+# issue, where the Agent can commit in a worktree that it made itself.
+worktrees: <temporary | per-issue>
+
+# The full checks, which must pass before an issue closes: the steps that
+# full-checks.sh runs, in this order. Each has a `name`, which names its log;
+# the `directory` of the checkout that it runs in (`.` is the root); and the
+# command line to `run` there, in a shell. With no steps, leave `checks` out.
+# checks:
+#   - name: tests
+#     directory: .
+#     run: cargo test --workspace

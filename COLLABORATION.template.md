@@ -1,4 +1,4 @@
-<!-- Darais Issues Workflow 2.10.0: part one is copied from its COLLABORATION.template.md -->
+<!-- Darais Issues Workflow 3.1.0: part one is copied from its COLLABORATION.template.md -->
 
 # Working together on this project
 
@@ -47,7 +47,7 @@ status` shows the issues. In `issues/`:
 - `open/<your folder>/` has your open issues, `open/<someone>/` theirs,
   and `open/unassigned/` the ones nobody has taken;
 - `closed/` has the finished ones;
-- `PROJECT.md` has the project's settings, with the table of the people.
+- `config.yaml` has the project's settings, and lists its people.
 
 **Where a project differs.** This part describes the usual layout: the
 issues in a branch of the project's repository, and everything pushed to
@@ -73,13 +73,13 @@ Part two says which of these holds here.
 
        sh ~/.claude/skills/darais-issues-workflow/issues-setup.sh
 
-3. **Say who you are:** write your folder name, from the table of the
-   people in `issues/PROJECT.md`, as the one line of `issues/ME.md`:
+3. **Say who you are:** write your folder name, from the `people` of
+   `issues/config.yaml`, as the one line of `issues/ME.md`:
 
        echo <your folder> > issues/ME.md
 
-   If you aren't in the table yet, add your row to it, and commit and
-   push that in `issues/`.
+   If you aren't among them yet, add yourself, in the same form, and
+   commit and push that in `issues/`.
 
 ### Day to day
 
@@ -166,6 +166,10 @@ project's root.
       git -C issues pull --rebase --autostash origin issues
       git -C issues push origin issues
 
+  The two targets also bring in and share the files that agents leave
+  for people to look at (see "Branches and merging"), which these three
+  commands don't.
+
   Nothing pulls or pushes behind your back, so what others pushed shows
   after your next pull, or your agent's next round.
 - **Two people who changed one file** see the pull stop on a conflict.
@@ -182,9 +186,13 @@ project's root.
 - **What your agent wants you to look at, it copies into
   `issues/mocks/<name>/`:** a document, a page to open, a file you asked
   to see, as it is on the issue's branch. Its hand-off lists the copies,
-  so you needn't switch branches. git ignores the folder: the copies are
-  on your machine alone, they are removed when the issue closes, and
-  changing one changes nothing. Say what should change in the issue.
+  so you needn't switch branches. The copies are shared: `make
+  issues-pull`, or your agent's next round, brings those of everyone's
+  issues. They aren't in the branch `issues`, which would keep them for
+  good, and are removed everywhere when the issue closes. Changing one
+  changes nothing: say what should change in the issue. (If you did
+  change one, the next version waits until you remove your folder, and
+  the pull says so.)
 - **Branches are never rebased, and nothing is pushed with force.** To
   catch up, the development branch is merged into the issue's branch.
 - **An agent merges into the development branch only when a person has
@@ -218,8 +226,8 @@ run; any settings Claude Code needs in this project.>
 
 ### The people
 
-<The table of the people is in `issues/PROJECT.md`. Say here who to ask
-to be added, and anything about who does what.>
+<The people are listed in `issues/config.yaml`. Say here who to ask to be
+added, and anything about who does what.>
 
 ### The branches
 
@@ -230,8 +238,9 @@ Any other branch beyond the workflow's own.>
 
 ### The full checks
 
-<What `issues/checks.sh` runs, what must be installed for it, and how
-long it takes. An agent runs it before every merge request.>
+<What the `checks` of `issues/config.yaml` run, what must be installed for
+them, and how long they take. An agent runs them before every merge
+request.>
 
 ### This project's own rules
 
