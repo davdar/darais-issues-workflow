@@ -1,5 +1,5 @@
-[x] Ready for Owner
-[ ] Ready for Agent
+[ ] Ready for Owner
+[x] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -166,5 +166,48 @@ fields are the model's parameters (its question 5). If you agree there, this iss
 
 ---------------------------------------------
 RESPONSE FROM DAVID
+
+> ### Questions
+> 
+> 1. **The format: YAML, read by a small reader of our own?** Python has no YAML reader of its
+>    own, and PyYAML isn't installed on this machine. Three ways:
+>    - **(a) YAML, a subset:** what the draft uses (nested keys, lists of records, plain
+>      values, comments), read by about a page of our own Python, which refuses anything
+>      else. No dependency. `update.sh` can still get the version with `sed`.
+>    - **(b) YAML, all of it, with PyYAML:** everyone who uses the skill installs it.
+>    - **(c) TOML (`config.toml`):** Python reads it by itself since 3.11 (this machine has
+>      3.15), so no reader of our own. It isn't what you asked for, and a macOS system
+>      Python (3.9) can't read it.
+> 
+>    I recommend (a). It is the file you asked for, with no dependency. The cost is a reader
+>    to keep, and that a YAML feature outside the subset is an error, not silently accepted.
+
+Yes, (a) sounds good.
+
+> 2. **What becomes of `PROJECT.md`?** Its values move to the file. Its prose that is no value
+>    stays somewhere: who else reviews a merge, how a release is cut, "anything else".
+>    - **(a) `PROJECT.md` goes away,** and that prose moves to the issues directory's
+>      `README.md`, which already has "what the project adds to the workflow". Two files
+>      where there were three.
+>    - **(b) `PROJECT.md` stays,** for the prose, beside `config.yaml`.
+> 
+>    I recommend (a): with the values gone, what is left of `PROJECT.md` is what `README.md`
+>    is for.
+
+Yes, (a).
+
+> 3. **Do the full checks' steps move into the file,** as in the draft, in place of
+>    `checks.sh`? I recommend yes: they are configuration, the file then has all of it, and
+>    `full-checks.sh` reads them from there. The cost is that a step is a command line, no
+>    longer a line of shell that can use the shell's own syntax (a pipe, a variable), unless
+>    it names a script.
+
+Yes.
+
+> 4. **The draft's names and shape:** is anything missing, wrongly named, or better left out?
+>    `skill` and `worktrees` are there because `PROJECT.md` has them today; nothing reads
+>    them but an Agent.
+
+Everything looks good. Go ahead with next steps.
 
 ---------------------------------------------
