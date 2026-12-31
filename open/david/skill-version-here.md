@@ -1,5 +1,5 @@
-[x] Ready for Owner
-[ ] Ready for Agent
+[ ] Ready for Owner
+[x] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -108,5 +108,33 @@ is a neighbour of this, and waits for `config-yaml`.
 
 ---------------------------------------------
 RESPONSE FROM DAVID
+
+> ### Questions
+> 
+> 1. **May I apply 2.12.0 here,** with the change to `COLLABORATION.md` on `dev` shown above,
+>    once you have pulled the clone? ("Yes" is enough, and I'll check the clone's version
+>    before I do.)
+
+Not yet, I want to properly fix the workflow, and then have it updated
+automatically via the workflow.
+
+> 2. **(a) or (b)** for the releases to come? With (b): will you add the setting, so that I
+>    can try the pull?
+
+Neither, I want to properly fix the workflow, and then have it updated
+automatically via the workflow.
+
+...
+
+I have added the permission in settings.json to allow you to access
+`~/.claude/skills/darais-issues-workflow`.
+
+I want to change the skill so that it auto-updated on every "round" (i.e., every
+"make progress on issues" command), not every "session".
+
+Let's make that change first.
+
+Then, after that is done, yes, let's manually roll forward to the latest version
+here.
 
 ---------------------------------------------
