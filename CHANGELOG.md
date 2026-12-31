@@ -5,7 +5,7 @@ Each version, newest first: what changed in `SKILL.md` and `issues.py`
 what to do differently after updating, and how to migrate its issues
 directory when it must.
 
-## Unreleased
+## 3.2.0 (2026-12-31)
 
 The Agent updates the skill's checkout at the start of every round, and
 no longer once per session. Until now the checkout was made current once
