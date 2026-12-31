@@ -2588,6 +2588,18 @@ class Commit(GitCase):
         self.assertEqual(self.dirty(self.a), "")
         self.assertTrue(self.exists("TODO.md"))
 
+    def test_finders_files_are_never_committed(self):
+        # By the line in .gitignore, as `issues-setup.sh --new` writes it.
+        self.write(".gitignore", self.read(".gitignore") + ".DS_Store\n")
+        self.assertEqual(self.committed()[0], ".gitignore: changed")
+        self.write("open/david/.DS_Store", "Finder's\n")
+        self.write(".DS_Store", "Finder's\n")
+        self.assertEqual(self.ok("commit").stdout, "nothing to commit\n")
+        self.set_status("open/david/y.md", "Paused")
+        self.committed()
+        self.assertEqual(self.changed(self.a), ["issues/open/david/y.md"])
+        self.assertEqual(self.dirty(self.a), "")
+
     def test_files_outside_open(self):
         self.write("config.yaml", CONFIG + "# More.\n")
         os.makedirs(self.path("notes/x"))
@@ -3300,6 +3312,75 @@ class Mocks(SetupCase):
                          self.files(os.path.join(self.a, "mocks/y")))
         self.assertEqual(len(self.files(os.path.join(self.b, "mocks/y"))), 3)
 
+    def finder(self, issues, *folders):
+        """Finder has shown these folders."""
+        for folder in folders:
+            self.put(issues, f"mocks/{folder}/.DS_Store", "Finder's\n")
+
+    def test_finders_files_are_not_published(self):
+        self.put(self.a, "mocks/y/page.html", "<p>a page</p>\n")
+        self.put(self.a, "mocks/y/a/b/more.txt", "more\n")
+        self.put(self.a, "mocks/y/not.DS_Store", "a file like any other\n")
+        self.finder(self.a, "", "y", "y/a", "y/a/b", "y/empty")
+        self.mocks(self.a)
+        first = self.commit_of(self.a)
+        self.assertEqual(self.git(self.a, "ls-tree", "-r", "--name-only", first).splitlines(),
+                         ["a/b/more.txt", "not.DS_Store", "page.html"])
+        # One that changes, and one more, are no change.
+        self.put(self.a, "mocks/y/.DS_Store", "Finder's, again\n")
+        self.finder(self.a, "y/another")
+        self.assertEqual(self.mocks(self.a), self.left(self.a, "git push origin refs/mocks/y"))
+        self.assertEqual(self.commit_of(self.a), first)
+
+    def test_a_folder_with_only_finders_files_is_as_none(self):
+        self.finder(self.a, "y", "y/a/b", "w")
+        self.assertEqual(self.mocks(self.a), [])
+        self.assertIsNone(self.commit_of(self.a))
+        # Once the mocks were published, it is a folder that was removed.
+        self.publish(self.a)
+        os.remove(os.path.join(self.a, "mocks/y/page.html"))
+        self.finder(self.a, "y")
+        self.mocks(self.a)
+        self.assertEqual(self.git(self.a, "ls-tree", self.commit_of(self.a)), "")
+        # And for someone else, the published ones are written to it.
+        self.finder(self.b, "y")
+        self.fetch(self.b)
+        self.mocks(self.b)
+        self.assertEqual(sorted(self.files(os.path.join(self.b, "mocks/y"))),
+                         [".DS_Store", "page.html"])
+
+    def test_finders_files_dont_keep_a_folder_from_being_updated(self):
+        self.publish(self.a, files={"page.html": "<p>a page</p>\n", "gone/x": "x\n",
+                                    "deeper/more.txt": "more\n"})
+        self.fetch(self.b)
+        self.mocks(self.b)
+        self.finder(self.b, "y", "y/gone", "y/deeper")
+        self.assertEqual(self.mocks(self.b), [])
+        # They stay where they are, but for the one in a folder that is a file now.
+        second = self.publish(self.a, files={"page.html": "<p>newer</p>\n", "deeper": "a file\n"})
+        self.fetch(self.b)
+        self.assertEqual(self.mocks(self.b), [f"y: updated to {self.short(self.b, second)}"])
+        folder = os.path.join(self.b, "mocks/y")
+        self.assertEqual(self.files(folder), {
+            "page.html": b"<p>newer</p>\n", "deeper": b"a file\n", ".DS_Store": b"Finder's\n",
+            "gone/.DS_Store": b"Finder's\n"})
+        self.assertEqual(self.mocks(self.b), [])
+        # Nothing is left of a folder whose files are all gone.
+        shutil.rmtree(os.path.join(self.a, "mocks/y"))
+        self.git(self.a, *shlex.split(self.mocks(self.a)[-1])[1:], "-q")
+        self.fetch(self.b)
+        self.mocks(self.b)
+        self.assertFalse(os.path.exists(folder))
+
+    def test_a_closed_issues_folder_goes_with_finders_files(self):
+        self.publish(self.a)
+        self.finder(self.a, "y", "y/a/b", "z")
+        self.close(self.a)
+        lines = self.mocks(self.a)
+        for issue in ("y", "z"):
+            self.assertIn(f"{issue}: closed: {self.a}/mocks/{issue} is removed", lines)
+            self.assertFalse(os.path.exists(os.path.join(self.a, "mocks", issue)))
+
     def test_the_refs_to_push_alone(self):
         self.assertEqual(self.mocks(self.a, "--refs"), [])
         self.put(self.a, "open/david/also.md", issue_text("also"))
@@ -3690,7 +3771,8 @@ class Setup(SetupCase):
         self.assertEqual(sorted(self.git(issues, "ls-files").split()),
                          [".gitignore", "closed/.gitkeep", "config.yaml",
                           "open/unassigned/.gitkeep"])
-        self.assertEqual(self.get(issues, ".gitignore"), "/ME.md\n/TODO.md\n/locks/\n/mocks/\n")
+        self.assertEqual(self.get(issues, ".gitignore"),
+                         "/ME.md\n/TODO.md\n/locks/\n/mocks/\n.DS_Store\n")
         self.settings(issues, "  directory: issues", "  repository: project", "  remote: origin")
         self.assertIn("next: fill in issues/config.yaml", result.stdout)
         self.assertEqual(self.git(self.remote, "rev-parse", "issues"),

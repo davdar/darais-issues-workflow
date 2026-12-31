@@ -87,11 +87,12 @@ Issues and people:
     commit
         Commit every change in the issues directory, whatever each file's
         status: changed, new and deleted files, as `git status` shows them
-        (what .gitignore leaves out, such as TODO.md, ME.md, locks/ and
-        mocks/, stays out). The file of a locked issue is left out, even when it
-        is staged: an agent is writing it, and commits it itself. One
-        commit, its message naming whose changes and which files (an
-        issue by its name, another file by its path). It prints a line per
+        (what .gitignore leaves out, such as TODO.md, ME.md, locks/,
+        mocks/ and Finder's .DS_Store, stays out). The file of a locked
+        issue is left out, even when it is staged: an agent is writing
+        it, and commits it itself. One commit, its message naming whose
+        changes and which files (an issue by its name, another file by
+        its path). It prints a line per
         file committed, with what changed in it: `new`, `deleted`, `moved
         from <path>`, its status as `Ready for Owner → Paused`, or
         `changed`; then one per file left out, `locked, not committed`.
@@ -113,13 +114,14 @@ Issues and people:
         an issue of mine that has changed is committed, on top of what was
         published; someone else's never is. A closed issue's folder and
         refs/mocks/<issue> are removed (the folder is left if it has
-        something never published). It prints a line for each of these,
-        then the commands that are left, to run in the issues directory:
-        the push of my issues' refs, and the deletion of the closed ones'
-        on the remote. It neither fetches nor pushes. With --refs, it does
-        the same and prints only the refs to push, one per line
-        (`make issues-push`). With no `origin`, it says so, and does
-        nothing.
+        something never published). A .DS_Store, which Finder writes in
+        every folder that it shows, is no part of a folder's files. It
+        prints a line for each of these, then the commands that are left,
+        to run in the issues directory: the push of my issues' refs, and
+        the deletion of the closed ones' on the remote. It neither
+        fetches nor pushes. With --refs, it does the same and prints only
+        the refs to push, one per line (`make issues-push`). With no
+        `origin`, it says so, and does nothing.
     who
         Print who I am, and the people.
     config [<key>]
@@ -269,6 +271,9 @@ NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 # have the same names), and the remote's as last fetched.
 MOCKS = "refs/mocks/"
 FETCHED_MOCKS = "refs/fetched-mocks/"
+# A file that is no part of an issue's mocks, at any depth: macOS's Finder writes one in every
+# folder that it shows, so it is nobody's change, and nothing to share.
+FINDER_FILE = ".DS_Store"
 
 # Version 1.x's labels, in LABELS' order, for `migrate`; its files from before
 # 1.4.0 lack the last. And its header lines: what each became (None: dropped).
@@ -1593,26 +1598,33 @@ def with_folder(what, folder, index, *args):
                        *args, index=index)
 
 
+def add_files(what, folder, index):
+    """Put a folder's files in an index, all of them (whatever git ignores elsewhere: a mock is
+    often something built) but Finder's."""
+    with_folder(what, folder, index, "add", "--all", "--force", "--",
+                f":(exclude,glob)**/{FINDER_FILE}")
+
+
 def folder_tree(folder):
-    """The tree of a folder's files, all of them (whatever git ignores elsewhere: a mock is
-    often something built), written to the repository's objects. The empty tree when the folder
-    is missing or has no files, and for None."""
+    """The tree of a folder's files (`add_files`), written to the repository's objects. The
+    empty tree when the folder is missing or has no files, and for None."""
     what = f"{folder} can't be read"
     with tempfile.TemporaryDirectory() as temporary:
         index = os.path.join(temporary, "index")
         if folder and os.path.isdir(folder):
-            with_folder(what, folder, index, "add", "--all", "--force")
+            add_files(what, folder, index)
         return git_or_exit(what, "write-tree", index=index).stdout.strip()
 
 
 def write_folder(folder, commit):
     """Make a folder what a commit has, once nothing in it is to be kept: only the files that
-    differ are written, and those that the commit lacks are removed."""
+    differ are written, and those that the commit lacks are removed. (A FINDER_FILE stays where
+    it is, but for one in a folder that a file replaces, or when the commit has no files.)"""
     what = f"{folder} is not updated"
     os.makedirs(folder, exist_ok=True)
     with tempfile.TemporaryDirectory() as temporary:
         index = os.path.join(temporary, "index")
-        with_folder(what, folder, index, "add", "--all", "--force")
+        add_files(what, folder, index)
         with_folder(what, folder, index, "read-tree", "--reset", "-u", commit)
         if not with_folder(what, folder, index, "ls-files").stdout:
             shutil.rmtree(folder)

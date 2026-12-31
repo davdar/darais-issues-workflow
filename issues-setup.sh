@@ -127,7 +127,9 @@ if [ $new = 1 ]; then
   mkdir -p "$dir/open/unassigned" "$dir/closed"
   git init -q -b "$branch" "$dir"
   if [ $remote = 1 ]; then git -C "$dir" remote add origin "$url"; fi
-  [ -e "$dir/.gitignore" ] || printf '/ME.md\n/TODO.md\n/locks/\n/mocks/\n' > "$dir/.gitignore"
+  # (.DS_Store, at any depth: macOS's Finder writes one in every folder that it shows.)
+  [ -e "$dir/.gitignore" ] \
+    || printf '/ME.md\n/TODO.md\n/locks/\n/mocks/\n.DS_Store\n' > "$dir/.gitignore"
   [ -e "$dir/config.yaml" ] || config > "$dir/config.yaml"
   : >> "$dir/open/unassigned/.gitkeep"
   : >> "$dir/closed/.gitkeep"
