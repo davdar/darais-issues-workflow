@@ -1,5 +1,5 @@
-[ ] Ready for Owner
-[x] Ready for Agent
+[x] Ready for Owner
+[ ] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -237,5 +237,61 @@ would ask you to try the entry in the global list.
 RESPONSE FROM DAVID
 
 Ok, I fixed it. Go ahead and try again.
+
+---------------------------------------------
+
+## Claude, 2026-12-31 11:27: trial 2 fails too; I recommend closing this
+
+With `.claude/settings.local.json` valid (I read it: one entry, `"git -C .worktrees/*"`,
+in `sandbox.excludedCommands`), the same three steps, from the project's root:
+
+    git worktree add --detach .worktrees/wt-experiment cf9b4d4        (works)
+    (one line added to update.sh there)                               (works)
+    git -C .worktrees/wt-experiment add update.sh
+        fatal: Unable to create '.../.git/worktrees/wt-experiment/index.lock':
+        Operation not permitted
+
+That is git's own error, from inside the sandbox: the command was not taken out of it.
+(Had the entry matched, the command would have run outside, or been refused by the
+permission check with a message of its own.) I undid the edit and removed the worktree
+again; no branch was made.
+
+**Why, as far as the documentation goes.** I had it looked up (code.claude.com, the
+sandbox and settings pages), and it doesn't explain this:
+
+- An entry has the syntax of a `Bash(...)` permission rule: an exact command, a prefix
+  ending in ` *`, or a wildcard pattern. Whether a `*` inside a path (`.worktrees/*`)
+  works is not said.
+- Entries from every settings file "combine into one list", the local file's too, and a
+  change applies to a running session. So the entry was read. (Trial 1's path did reach
+  the sandbox's list from the same file.)
+- "Some call shapes stay sandboxed even then", and the shapes are not listed. Your global
+  `CLAUDE.md` already records one from experience: an option before the subcommand (`git
+  -C … push`) stays sandboxed. That is this shape, and the likeliest reason: no entry may
+  be able to take a `git -C` command out.
+- Nothing documents that `.git/worktrees` stays read-only whatever `allowWrite` says,
+  which is what trial 1 found.
+
+**Where that leaves it.** Both ways that a setting could let an Agent commit in a worktree
+of its own have failed: a writable path (trial 1), and an excluded command (trial 2). What
+is left would be a guess at a third: a plain `git add` after a `cd` into the worktree,
+with an entry like `"git add *"` and `"git commit *"`. That would take *every* `git add`
+and `git commit` of every session out of the sandbox, in the main checkout too, which is
+far more than this is worth.
+
+**I recommend closing this, with no change to the skill.** What `SKILL.md` says today is
+right, and is what works: the work on a branch is done by subagents in worktrees that
+Claude Code makes, the one kind of worktree its sandbox lets git write in; and the full
+checks run in a plain directory (`.worktrees/<issue>-checks`), which needs no worktree at
+all. The `per-issue` setting stays for a setup with no such sandbox. The one cost of
+today's way is the one this issue started from, and it stays: a subagent can't be handed
+an existing worktree, so each starts from a fresh one and switches to the branch.
+
+Your `.claude/settings.local.json` can lose its entry again: it does nothing.
+
+**Close it?** Or say what else you'd like tried.
+
+---------------------------------------------
+RESPONSE FROM DAVID
 
 ---------------------------------------------
