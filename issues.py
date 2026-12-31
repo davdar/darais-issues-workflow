@@ -152,8 +152,8 @@ Issues and people:
         folder (with git when it is tracked, and staged; nothing is
         committed). An issue goes to whoever an `--assign
         <person>=<issue>,...` names for it; else to the person its own
-        `Assigned:` line names, if it has one that names someone in the
-        table; else to the plain `--assign <person>`. It prints a line
+        `Assigned:` line names, if it has one that names one of the
+        people; else to the plain `--assign <person>`. It prints a line
         per file; --dry-run prints them and changes nothing.
 
 The issues directory is --dir DIR, or the ISSUES_DIR environment variable,
@@ -164,8 +164,12 @@ for TODO.md. A name in two folders is an error, which `list` shows. A lock
 is locks/<issue>.lock, created with O_EXCL, so two agents can't both take
 an issue; it holds who took it and when.
 
-The people are the rows of the first table in PROJECT.md whose header has
-the columns Name and Folder. <person> is one of them, by folder or by name,
+The project's settings are in config.yaml, which is a small part of YAML
+(SKILL.md, "The project's settings"). A directory without one, as before
+version 3.0.0, stops every command; one that isn't right stops the commands
+that read it, which say what is wrong.
+
+The people are its `people`. <person> is one of them, by folder or by name,
 in upper or lower case, or `unassigned` for no one. "Me" is the person
 whose folder name is the first line of ME.md, which git ignores. TODO.md,
 also ignored, is made when it is missing, with "Ready for Owner" ticked.
@@ -255,7 +259,7 @@ OLD_KEYS = {
     "Reviewer Blocked On": "Owner Blocked On",
 }
 
-# A row of the people table. NOBODY is who an unassigned issue belongs to: no
+# One of the people. NOBODY is who an unassigned issue belongs to: no
 # name, and the reserved folder.
 Person = collections.namedtuple("Person", "name folder")
 NOBODY = Person("", UNASSIGNED)
@@ -623,7 +627,6 @@ def need_config():
 def settings():
     """The project's settings, from config.yaml in the issues directory, read and checked, in
     read_config's form."""
-    need_config()
     path = in_issues("config.yaml")
     found = read_config(path)
     check_mapping(path, "", None, found, SETTINGS)
@@ -769,48 +772,10 @@ def awaiting(response):
 
 # ---------------------------------------------------------------- the people
 
-def table_row(line):
-    """A markdown table row's cells, without their spaces and backticks; None
-    for a line that isn't one."""
-    line = line.strip()
-    if not line.startswith("|"):
-        return None
-    return [cell.strip().strip("`").strip() for cell in line.strip("|").split("|")]
-
-
 def people():
-    """The people table of PROJECT.md: the rows of its first table whose
-    header has the cells Name and Folder, whatever its other columns."""
-    path = in_issues("PROJECT.md")
-    rows = [table_row(line) for line in read_lines(path)] if os.path.exists(path) else []
-    for i, header in enumerate(rows):
-        if header and "Name" in header and "Folder" in header:
-            name, folder = header.index("Name"), header.index("Folder")
-            table = []
-            for cells in rows[i + 1:]:
-                if cells is None:
-                    break
-                # Not the row of dashes under the header, nor a row with a cell missing.
-                if len(cells) > max(name, folder) and cells[name] and cells[folder] \
-                        and not all(set(cell) <= set("-: ") for cell in cells):
-                    table.append(Person(cells[name], cells[folder]))
-            return checked_people(table, path)
-    sys.exit(f"{path} has no people table: add one, with the columns Name, Folder and Agent "
-             f"and a row per person (PROJECT.template.md has one)")
-
-
-def checked_people(table, path):
-    """The table, if a folder or a name on the command line can mean only one
-    of its rows, and none is the reserved folder."""
-    for person in table:
-        if person.folder.lower() == UNASSIGNED:
-            sys.exit(f"{path}: the folder `{UNASSIGNED}` is for the issues that are no one's; "
-                     f"{person.name} needs another")
-    for words in ([p.folder.lower() for p in table], [p.name.lower() for p in table]):
-        twice = sorted(set(word for word in words if words.count(word) > 1))
-        if twice:
-            sys.exit(f"{path}: the people table has {twice[0]} twice")
-    return table
+    """The people of config.yaml, in its order: the `table` of the functions here."""
+    return [Person(person.value["name"].value, person.value["folder"].value)
+            for person in settings()["people"].value]
 
 
 def find_person(word, table, unassigned_ok):
@@ -823,13 +788,13 @@ def find_person(word, table, unassigned_ok):
     for person in table:
         if word.lower() in (person.folder.lower(), person.name.lower()):
             return person
-    sys.exit(f"no person {word} in the people table of {in_issues('PROJECT.md')}: it has "
-             f"{', '.join(p.folder for p in table) or 'no one'}")
+    sys.exit(f"no person {word} among the people of {in_issues('config.yaml')}: it has "
+             f"{', '.join(p.folder for p in table)}")
 
 
 def folder_person(folder, table):
-    """Whose folder of open/ this is: NOBODY's, a person's, or None when the
-    table has no such folder."""
+    """Whose folder of open/ this is: NOBODY's, a person's, or None when none
+    of the people has that folder."""
     if folder == UNASSIGNED:
         return NOBODY
     return next((person for person in table if person.folder == folder), None)
@@ -839,8 +804,8 @@ def me_or_why(table):
     """Who I am: the person whose folder name is ME.md's first line that isn't
     empty. Or None, and why not, in words that say how to fix it."""
     path = in_issues("ME.md")
-    how = (f"write your folder name in it, one of the people table's "
-           f"({', '.join(p.folder for p in table) or 'which is empty'}): "
+    how = (f"write your folder name in it, one of config.yaml's "
+           f"({', '.join(p.folder for p in table)}): "
            f"`echo <folder> > {path}`")
     if not os.path.exists(path):
         return None, f"{path} is missing: {how}"
@@ -848,7 +813,7 @@ def me_or_why(table):
     for person in table:
         if person.folder == first:
             return person, None
-    return None, f"{path} says \"{first}\", which is no folder of the people table: {how}"
+    return None, f"{path} says \"{first}\", which is no folder of the people in config.yaml: {how}"
 
 
 def me(table):
@@ -882,7 +847,7 @@ def owner_of(issue, path, fields, table):
 def named(who, owner, table):
     """The person a response block names: the issue's owner for a REVIEWER
     RESPONSE (who is None), else the person with that name, in any case. A
-    name that isn't in the table is someone with no folder."""
+    name that none of the people has is someone with no folder."""
     if who is None:
         return owner
     return next((p for p in table if p.name.upper() == who.upper()), Person(who, None))
@@ -958,12 +923,16 @@ def todo_is_old():
     return os.path.exists(path) and bool(boxes(read_lines(path), OLD_LABELS)[2])
 
 
-def prepare():
-    """What every command but `migrate` starts with: stop in a directory still
-    laid out for 1.x, whose files it would misread, and make TODO.md when it is
-    missing (git ignores it, so a new clone has none)."""
+def prepare(name):
+    """What every command starts with, by its name: stop in a directory with
+    no config.yaml. Then, for all but `migrate`: stop in one still laid out for
+    1.x, whose files it would misread, and make TODO.md when it is missing (git
+    ignores it, so a new clone has none)."""
     if not os.path.isdir(ISSUES):
         sys.exit(f"no issues directory {ISSUES}")
+    need_config()
+    if name == "migrate":
+        return
     if old_issues() or todo_is_old():
         sys.exit(f"{ISSUES} is laid out for version 1.x of the workflow: run `issues.py "
                  f"migrate` first (CHANGELOG.md, 2.0.0, says how)")
@@ -1494,7 +1463,7 @@ def what_changed(code, path, old):
 
 
 def whose():
-    """My name, for a commit's message; None when ME.md or the people table
+    """My name, for a commit's message; None when ME.md or config.yaml
     can't say (a commit doesn't need it)."""
     try:
         mine, _ = me_or_why(people())
@@ -1884,7 +1853,7 @@ def old_header(lines):
 def assigned_already(path, table):
     """The person a 1.x file's own `Assigned:` line names, by name or by
     folder, in any case; None when it has no such line, or one that names
-    nobody in the table. Whoever wrote the line knew whose the issue is, so
+    none of the people. Whoever wrote the line knew whose the issue is, so
     it is kept, unless the command line names the issue."""
     word = old_header(read_lines(path))[0].get("Assigned", "").lower()
     return next((p for p in table if word in (p.name.lower(), p.folder.lower())), None)
@@ -1938,8 +1907,6 @@ def rewrite(path, lines):
 
 
 def migrate(assigns, dry_run):
-    if not os.path.isdir(ISSUES):
-        sys.exit(f"no issues directory {ISSUES}")
     table = people()
     names = old_issues()
     if not names and not todo_is_old():
@@ -2075,8 +2042,7 @@ def main(args):
     run = command(args)
     if run is None:
         sys.exit(__doc__)
-    if args[0] != "migrate":
-        prepare()
+    prepare(args[0])
     run()
 
 

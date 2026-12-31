@@ -27,8 +27,8 @@
 #   1: an issue closed, so moved to closed/, or assigned, so moved to another
 #   folder) or a file is added to a watched directory (status 2: a new
 #   issue), so the loop starts it again with the new list of files. The files
-#   are TODO.md, PROJECT.md and ME.md, which the list reads, and the issues in
-#   every folder of open/. (A person's first issue, in a folder that didn't
+#   are TODO.md, config.yaml and ME.md, which the list reads, and the issues
+#   in every folder of open/. (A person's first issue, in a folder that didn't
 #   exist, shows at the next change of any watched file.)
 # - The terminal changes size: entr doesn't watch for that, so the shell does.
 #   entr runs in the background while the shell waits for it. On SIGWINCH the
@@ -66,8 +66,8 @@ trap 'r=1; kill $p 2>/dev/null' WINCH
 trap 'kill $p 2>/dev/null; exit 0' INT TERM
 while true; do
   r=0
-  find "${at}TODO.md" "${at}PROJECT.md" "${at}ME.md" "${at}open" \
-    -name '*.md' 2>/dev/null | entr -n -a -d -c -c -s "$list" & p=$!
+  find "${at}TODO.md" "${at}config.yaml" "${at}ME.md" "${at}open" \
+    \( -name '*.md' -o -name config.yaml \) 2>/dev/null | entr -n -a -d -c -c -s "$list" & p=$!
   wait $p; s=$?
   if [ $r = 1 ]; then wait $p; continue; fi
   case $s in 1|2) sleep 0.2 ;; *) break ;; esac

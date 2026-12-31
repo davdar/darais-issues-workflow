@@ -19,8 +19,10 @@
 #   and the files it lacks are checked out.
 # - Already a clone: nothing to do.
 # - --new, for a project that has no `issues` branch: the branch is started
-#   in the folder, with a .gitignore, PROJECT.md from the template, checks.sh,
-#   open/unassigned/ and closed/, as one commit, and pushed.
+#   in the folder, with a .gitignore, config.yaml (the template, with what
+#   this script knows of `issues` filled in: the folder, whose repository it
+#   is, its remote and its URL), open/unassigned/ and closed/, as one commit,
+#   and pushed.
 # - --from <url>, for a project whose issues are in a repository of their own:
 #   the branch is cloned from there, or, with --new, started here and pushed
 #   there. <url> is whatever `git clone` takes.
@@ -63,10 +65,33 @@ dir=${ISSUES_DIR:-issues}
 branch=issues
 me() {
   # Who this checkout's person is: asked for when ME.md doesn't say.
-  # (Silently, where issues.py can't say: a directory not yet migrated.)
-  if [ -f "$dir/PROJECT.md" ] && [ ! -f "$dir/ME.md" ]; then
+  # (Silently, where issues.py can't say: settings still to be filled in, a
+  # directory not yet migrated.)
+  if [ -f "$dir/config.yaml" ] && [ ! -f "$dir/ME.md" ]; then
     if said=$(python3 "$here/issues.py" --dir "$dir" who 2>&1); then echo "$said"; fi
   fi
+}
+config() {
+  # The template of config.yaml, with what is known here filled in, under its `issues:`. The
+  # line for the URL stays, no longer a comment, only where there is one to give.
+  section=
+  while IFS= read -r line; do
+    case "$line" in [a-z]*) section=${line%%:*} ;; esac
+    case "$section$line" in
+      "issues  directory: "*) line="  directory: ${dir#"$root"/}" ;;
+      "issues  repository: "*)
+        if [ $remote = 0 ] || [ -n "$from" ]
+        then line="  repository: own"
+        else line="  repository: project"
+        fi ;;
+      "issues  remote: "*)
+        if [ $remote = 0 ]; then line="  remote: none"; else line="  remote: origin"; fi ;;
+      "issues  # url: "*)
+        if [ -z "$from" ]; then continue; fi
+        line="  url: $from" ;;
+    esac
+    printf '%s\n' "$line"
+  done < "$here/config.template.yaml"
 }
 
 if [ -e "$dir/.git" ]; then
@@ -103,13 +128,10 @@ if [ $new = 1 ]; then
   git init -q -b "$branch" "$dir"
   if [ $remote = 1 ]; then git -C "$dir" remote add origin "$url"; fi
   [ -e "$dir/.gitignore" ] || printf '/ME.md\n/TODO.md\n/locks/\n/mocks/\n' > "$dir/.gitignore"
-  [ -e "$dir/PROJECT.md" ] || cp "$here/PROJECT.template.md" "$dir/PROJECT.md"
-  [ -e "$dir/checks.sh" ] || printf '%s\n' \
-    "# The project's full checks, one step per line (full-checks.sh runs them):" \
-    "#   step <name> <directory> <command ...>" > "$dir/checks.sh"
+  [ -e "$dir/config.yaml" ] || config > "$dir/config.yaml"
   : >> "$dir/open/unassigned/.gitkeep"
   : >> "$dir/closed/.gitkeep"
-  git -C "$dir" add .gitignore PROJECT.md checks.sh open/unassigned/.gitkeep closed/.gitkeep
+  git -C "$dir" add .gitignore config.yaml open/unassigned/.gitkeep closed/.gitkeep
   git -C "$dir" commit -q -m "The issues directory, for the Darais Issues Workflow"
   echo "$dir is a new repository, on a new branch \`$branch\`, with its first commit"
   if [ $remote = 0 ]; then
@@ -119,8 +141,10 @@ if [ $new = 1 ]; then
   else
     echo "NOT pushed: run \`git -C $dir push -u origin $branch\` when $url can be reached" >&2
   fi
-  echo "next: fill in $dir/PROJECT.md (the people, the branches, the full checks) and"
-  echo "$dir/checks.sh, write your folder name in $dir/ME.md, and commit$(
+  echo "next: fill in $dir/config.yaml, where it has < and > (the people, the branches, the"
+  echo "skill's checkout, the worktrees) and at its end (the full checks), until"
+  echo "    python3 $here/issues.py --dir $dir config"
+  echo "prints the settings; write your folder name in $dir/ME.md; and commit$(
     [ $remote = 0 ] || echo ' and push') in $dir"
 elif [ $exists = 0 ]; then
   echo "no branch \`$branch\` at $url" >&2
@@ -152,7 +176,7 @@ else
   fi
 fi
 
-if ! git check-ignore -q "$dir/PROJECT.md"; then
+if ! git check-ignore -q "$dir/config.yaml"; then
   echo "NOTE: this branch doesn't ignore $dir: add the line /$dir/ to $root/.gitignore," >&2
   echo "or, to keep it out of the project's repository, to $(git rev-parse --git-path \
     info/exclude)" >&2

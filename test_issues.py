@@ -27,7 +27,7 @@ import unittest
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "issues.py")
 SETUP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "issues-setup.sh")
-TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "PROJECT.template.md")
+TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.template.yaml")
 FULL_CHECKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "full-checks.sh")
 UPDATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "update.sh")
 WATCH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "watch.sh")
@@ -40,25 +40,6 @@ OLD_LABELS = ["Ready for Reviewer", "Ready for Worker", "Worker Working",
               "Blocked for Reviewer", "Blocked for Worker", "Paused by Reviewer"]
 RULE = "-" * 45
 NAMES = {"david": "David", "will": "Will", "ann": "Ann", "unassigned": "", "bob": "Bob"}
-
-# A PROJECT.md whose people table is neither its first table nor plain: the
-# folders are in backticks, as PROJECT.template.md writes them, inside a list.
-PROJECT = """# This project's settings
-
-| Setting | Value |
-|---------|-------|
-| Name    | none  |
-
-- **The people:**
-
-  | Name  | Folder  | Agent  |
-  |-------|---------|--------|
-  | David | `david` | Claude |
-  | Will  | `will`  | Claude |
-  | Ann   | `ann`   | Claude |
-
-- **Workflow version:** `2.0.0`
-"""
 
 # A config.yaml that has every setting but `issues.url`.
 CONFIG = """# This project's settings.
@@ -101,6 +82,16 @@ checks:
     directory: .
     run: python3 test_issues.py
 """
+
+
+def filled(template, choice=0):
+    """The settings' template, with its placeholders filled in: `<Name>` by "Name", and `<a |
+    b>` by the choice of that number, or the last one if it has fewer."""
+    def fill(match):
+        choices = match.group(1).split(" | ")
+        return choices[min(choice, len(choices) - 1)].replace("another remote's name", "upstream")
+    return "\n".join(line if line.lstrip().startswith("#") else re.sub("<(.*?)>", fill, line)
+                     for line in template.split("\n"))
 
 
 def block(status, labels=LABELS):
@@ -160,13 +151,13 @@ needs_git = unittest.skipUnless(
 
 
 class Case(unittest.TestCase):
-    """A temporary issues directory with the people table, and ME.md saying
+    """A temporary issues directory with a config.yaml, and ME.md saying
     david."""
 
     def setUp(self):
         self.dir = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.dir, True)
-        self.write("PROJECT.md", PROJECT)
+        self.write("config.yaml", CONFIG)
         self.write("ME.md", "david\n")
 
     def path(self, *parts, directory=None):
@@ -298,7 +289,7 @@ class Locks(Case):
         self.assertIn("david, will, ann", result.stderr)
         self.assertIn("echo <folder> >", result.stderr)
         self.i_am("nobody")
-        result = self.fails("take", "a", saying="which is no folder of the people table")
+        result = self.fails("take", "a", saying="which is no folder of the people in config.yaml")
         self.assertIn("david, will, ann", result.stderr)
         self.assertFalse(self.exists("locks/a.lock"))
 
@@ -324,7 +315,7 @@ class Locks(Case):
 
     def test_take_todo_needs_neither_me_nor_the_people(self):
         os.remove(self.path("ME.md"))
-        os.remove(self.path("PROJECT.md"))
+        self.write("config.yaml", "people: nobody\n")
         self.write("TODO.md", block("Ready for Agent") + "\n- a request\n")
         self.ok("take", "TODO")
         self.assertEqual(self.read("TODO.md"), block("Agent Working") + "\n- a request\n")
@@ -715,11 +706,10 @@ class New(Case):
         self.fails("new", "a", saying="ME.md is missing")
         self.assertFalse(self.exists("open"))
 
-    def test_needs_the_people_table(self):
-        self.write("PROJECT.md", "# Settings\n\n| Setting | Value |\n|---|---|\n| a | b |\n")
-        self.fails("new", "a", saying="has no people table")
-        os.remove(self.path("PROJECT.md"))
-        self.fails("new", "a", saying="has no people table")
+    def test_needs_the_people(self):
+        self.write("config.yaml", CONFIG.replace("folder: will", "folder: Will"))
+        self.fails("new", "a", saying="config.yaml, line 9: people.2.folder")
+        self.assertFalse(self.exists("open"))
 
 
 class Assign(Case):
@@ -1050,20 +1040,61 @@ class Who(Case):
         self.assertIn("ME.md is missing", lines[0])
         self.assertEqual("".join(lines[1:]), self.PEOPLE)
         self.i_am("zed")
-        self.assertIn("which is no folder of the people table", self.ok("who").stdout)
+        self.assertIn("which is no folder of the people in config.yaml", self.ok("who").stdout)
 
-    def test_the_people_table(self):
-        self.write("PROJECT.md", "| Folder | Notes | Name |\n|:--|--|--:|\n| `a` | x | Ada |\n"
-                   "| b | | `Bo` |\n\n| Name | Folder |\n|--|--|\n| Not | this |\n")
-        self.assertEqual("".join(self.ok("who").stdout.splitlines(True)[1:]), "a  Ada\nb  Bo\n")
+    def test_the_people_are_in_the_order_of_the_file(self):
+        self.write("config.yaml", CONFIG.replace("""\
+  - name: David
+    folder: david
+    agent: Claude
+""", "") + "# The end.\n")
+        self.assertEqual(self.ok("who").stdout.splitlines()[1:], ["will  Will", "ann   Ann"])
+        self.fails("assign", "a", "david", saying="no person david among the people of "
+                   f"{self.path('config.yaml')}: it has will, ann")
 
-    def test_tables_that_can_not_be_used(self):
-        self.write("PROJECT.md", "No table.\n")
-        self.fails("who", saying="has no people table")
-        self.write("PROJECT.md", "| Name | Folder |\n|--|--|\n| Ada | unassigned |\n")
-        self.fails("who", saying="is for the issues that are no one's")
-        self.write("PROJECT.md", "| Name | Folder |\n|--|--|\n| Ada | a |\n| Bo | A |\n")
-        self.fails("who", saying="has a twice")
+    def test_settings_that_are_not_right(self):
+        self.write("config.yaml", CONFIG.replace("folder: ann", "folder: will"))
+        self.fails("who", saying="config.yaml, line 12: people.3.folder: `will` is there twice")
+        # Any of them, not only the people: the file is right as a whole, or it isn't read.
+        self.write("config.yaml", CONFIG.replace("kind: clone", "kind: copy"))
+        self.fails("who", saying="config.yaml, line 31: skill.kind")
+
+
+class NoConfig(Case):
+    """An issues directory from before config.yaml, or with settings that aren't right."""
+
+    COMMANDS = [("take", "a"), ("take", "TODO"), ("open", "a"), ("shut", "a"),
+                ("release", "a", "owner"), ("unblock", "a"), ("drop", "a"), ("status",),
+                ("new", "b"), ("assign", "a", "will"), ("ask", "a", "will", "review"),
+                ("answer", "a"), ("close", "a"), ("commit",), ("who",), ("list",), ("log",),
+                ("config",), ("config", "checks"), ("config", "development.branch"),
+                ("migrate", "--assign", "david")]
+
+    def test_no_file_stops_every_command(self):
+        os.remove(self.path("config.yaml"))
+        self.write("PROJECT.md", "| Name | Folder |\n|--|--|\n| David | david |\n")
+        self.issue("a")
+        before = self.tree()
+        for args in self.COMMANDS:
+            message = self.fails(*args, saying="config.yaml is missing").stderr
+            self.assertIn("moved from PROJECT.md to config.yaml in version 3.0.0", message)
+            self.assertIn("CHANGELOG.md, 3.0.0", message)
+        # Before anything is said of a directory from before 2.0.0.
+        self.write("open/old.md", old_text("old", [], "Ready for Owner"))
+        self.fails("list", saying="config.yaml is missing")
+        os.remove(self.path("open/old.md"))
+        self.assertEqual(self.tree(), before)
+
+    def test_a_file_that_is_not_right_stops_the_commands_that_read_it(self):
+        self.write("config.yaml", CONFIG + "---\n")
+        self.issue("a")
+        for args in [("take", "a"), ("new", "b"), ("assign", "a", "will"), ("who",), ("list",),
+                     ("ask", "a", "will", "review"), ("answer", "a"), ("config",),
+                     ("migrate", "--assign", "david")]:
+            self.fails(*args, saying="config.yaml, line 40: a document marker")
+        self.assertEqual(self.read("open/david/a.md"), issue_text("a"))
+        self.ok("release", "a", "working")
+        self.ok("status")
 
 
 class Config(Case):
@@ -1097,11 +1128,6 @@ checks.1.name: tests
 checks.1.directory: .
 checks.1.run: python3 test_issues.py
 """
-
-    def setUp(self):
-        super().setUp()
-        os.remove(self.path("PROJECT.md"))
-        self.write("config.yaml", CONFIG)
 
     def config(self, *changes):
         """Write CONFIG with these changes, each an (old, new) of a text that it has once."""
@@ -1438,11 +1464,59 @@ checks.1.run: python3 test_issues.py
         self.write("config.yaml", CONFIG + CONFIG[CONFIG.index("  - name: tests"):])
         self.refused(40, "checks.2.name: `tests` is there twice: line 37 has it too")
 
-    def test_no_file(self):
-        os.remove(self.path("config.yaml"))
-        for args in ((), ("checks",), ("worktrees",)):
-            message = self.fails("config", *args, saying="config.yaml is missing").stderr
-            self.assertIn("CHANGELOG.md, 3.0.0", message)
+    # The template.
+
+    def test_the_template_is_refused_until_it_is_filled_in(self):
+        with open(TEMPLATE) as f:
+            template = f.read()
+        self.write("config.yaml", template)
+        self.fails("config", saying="people.1.name: not filled in: `<Name>`")
+        # Each of its placeholders is one of a value that is refused.
+        lines, whole = template.split("\n"), filled(template).split("\n")
+        places = [i for i, line in enumerate(lines) if line != whole[i]]
+        self.assertEqual(len(places), 12)
+        for i in places:
+            self.write("config.yaml", "\n".join(whole[:i] + [lines[i]] + whole[i + 1:]))
+            self.refused(i + 1, "not filled in")
+
+    def test_the_template_filled_in(self):
+        with open(TEMPLATE) as f:
+            template = f.read()
+        self.write("config.yaml", filled(template))
+        self.assertEqual(self.ok("config").stdout, """\
+workflow-version: 2.12.0
+people.1.name: Name
+people.1.folder: folder
+people.1.agent: Claude
+issues.directory: issues
+issues.repository: project
+issues.remote: origin
+issues.ignored-by: gitignore
+development.branch: main
+development.remote: origin
+release.branch: main
+release.remote: origin
+skill.checkout: ~/.claude/skills/darais-issues-workflow
+skill.kind: clone
+skill.updated-by: hook
+worktrees: temporary
+""")
+        for choice in (1, 2):
+            self.write("config.yaml", filled(template, choice))
+            self.ok("config")
+        # Its example step, and its line for the URL, are comments that become settings.
+        step = re.search(r"(?m)^# checks:\n(# .*\n)+", template).group()
+        text = template.replace(step, re.sub("(?m)^# ", "", step))
+        self.write("config.yaml", filled(text.replace("  # url: <url>", "  url: <url>"))
+                   .replace("repository: project", "repository: own"))
+        self.assertEqual(self.ok("config", "checks").stdout, "tests\t.\tcargo test --workspace\n")
+        self.assertEqual(self.ok("config", "issues.url").stdout, "url\n")
+
+    def test_the_template_has_the_version_of_skill_md(self):
+        with open(os.path.join(os.path.dirname(SCRIPT), "SKILL.md")) as f:
+            version = re.search(r"(?m)^Version ([0-9.]+)\. ", f.read()).group(1)
+        with open(TEMPLATE) as f:
+            self.assertIn(f"\nworkflow-version: {version}\n", f.read())
 
 
 def cells(line):
@@ -1565,7 +1639,7 @@ class List(Case):
         self.i_am("zed")
         sections, result = self.sections()
         self.assertEqual([section[0] for section in sections], ["Unassigned", "Everyone's Issues"])
-        self.assertIn("which is no folder of the people table", result.stderr)
+        self.assertIn("which is no folder of the people in config.yaml", result.stderr)
 
     def test_within_a_section_by_status_then_name(self):
         for name, status in [("f", "Paused"), ("e", "Agent Blocked"), ("d", "Owner Blocked"),
@@ -1668,9 +1742,9 @@ class List(Case):
         self.assertEqual(mine[0], "TODO")
         self.assertEqual(mine[-1], "broken")
 
-    def test_needs_the_people_table(self):
-        os.remove(self.path("PROJECT.md"))
-        self.fails("list", saying="has no people table")
+    def test_needs_the_people(self):
+        self.write("config.yaml", CONFIG.replace("people:", "persons:"))
+        self.fails("list", saying="persons: there is no such setting")
 
     def test_files_that_are_not_issues_are_not_listed(self):
         self.issue("a")
@@ -1840,7 +1914,7 @@ class Migrate(Case):
 
     def texts(self):
         return {relative: found[0].decode() for relative, found in self.tree().items()
-                if relative not in ("PROJECT.md", "ME.md")}
+                if relative not in ("config.yaml", "ME.md")}
 
     def test_other_commands_refuse_a_1x_directory(self):
         before = self.tree()
@@ -2015,11 +2089,15 @@ class Migrate(Case):
         self.assertEqual(self.read("open/david/h.md"), block("Ready for Owner")
                          + "\n" + header_text("David") + "\nNo title, and text at once.\n")
 
-    def test_needs_the_people_table(self):
+    def test_needs_the_settings(self):
+        self.write("config.yaml", CONFIG.replace("people:", "persons:"))
+        before = self.tree()
+        self.fails("migrate", "--assign", "david", saying="persons: there is no such setting")
+        self.assertEqual(self.tree(), before)
+        os.remove(self.path("config.yaml"))
         self.write("PROJECT.md", "- **The Reviewer's name:** David\n")
         before = self.tree()
-        result = self.fails("migrate", "--assign", "david", saying="has no people table")
-        self.assertIn("add one", result.stderr)
+        self.fails("migrate", "--assign", "david", saying="CHANGELOG.md, 3.0.0")
         self.assertEqual(self.tree(), before)
 
 
@@ -2029,7 +2107,7 @@ class GitCase(Case):
     issues/, on the branch main. The remote starts with the files of START."""
 
     START = {
-        "issues/PROJECT.md": PROJECT,
+        "issues/config.yaml": CONFIG,
         "issues/.gitignore": "ME.md\nTODO.md\nlocks/\nmocks/\n",
         "issues/open/unassigned/x.md": issue_text("x", assigned="", status="Ready for Owner"),
         "issues/open/david/y.md": issue_text("y"),
@@ -2313,7 +2391,7 @@ class AssignSync(GitCase):
 @needs_git
 class MigrateTracked(GitCase):
     START = dict({"issues/" + relative: text for relative, text in OLD.items()},
-                 **{"issues/PROJECT.md": PROJECT, "issues/.gitignore": "ME.md\nlocks/\n"})
+                 **{"issues/config.yaml": CONFIG, "issues/.gitignore": "ME.md\nlocks/\n"})
 
     def test_tracked_files_are_moved_with_git_and_nothing_is_committed(self):
         start = self.head(self.a)
@@ -2485,14 +2563,14 @@ class Commit(GitCase):
         self.assertTrue(self.exists("TODO.md"))
 
     def test_files_outside_open(self):
-        self.write("PROJECT.md", PROJECT + "- **More:** nothing.\n")
+        self.write("config.yaml", CONFIG + "# More.\n")
         os.makedirs(self.path("notes/x"))
         with open(self.path("notes/x/y.png"), "wb") as f:
             f.write(b"\x89PNG\r\n\x1a\n\xff\x00")
-        self.assertEqual(self.committed(), ["PROJECT.md: changed", "notes/x/y.png: new",
-                                            "committed: David's changes: PROJECT.md, "
+        self.assertEqual(self.committed(), ["config.yaml: changed", "notes/x/y.png: new",
+                                            "committed: David's changes: config.yaml, "
                                             "notes/x/y.png"])
-        self.assertEqual(self.changed(self.a), ["issues/PROJECT.md", "issues/notes/x/y.png"])
+        self.assertEqual(self.changed(self.a), ["issues/config.yaml", "issues/notes/x/y.png"])
 
     def test_nothing_outside_the_issues_directory(self):
         self.write("README.md", "the project\n", directory=self.a)
@@ -2532,7 +2610,7 @@ class Commit(GitCase):
     def test_needs_a_repository(self):
         directory = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, directory, True)
-        self.write("PROJECT.md", PROJECT, directory=directory)
+        self.write("config.yaml", CONFIG, directory=directory)
         self.fails("commit", saying="nothing is committed", directory=directory)
 
     def test_at_the_root(self):
@@ -2541,7 +2619,7 @@ class Commit(GitCase):
         self.git(self.root, "init", "-q", "-b", "issues", issues)
         self.settings(issues)
         self.write(".gitignore", "/ME.md\n/TODO.md\n/locks/\n/mocks/\n", directory=issues)
-        self.write("PROJECT.md", PROJECT, directory=issues)
+        self.write("config.yaml", CONFIG, directory=issues)
         self.write("open/david/y.md", issue_text("y"), directory=issues)
         self.git(issues, "add", "-A")
         self.git(issues, "commit", "-q", "-m", "start")
@@ -2568,7 +2646,7 @@ class Log(GitCase):
     """`log`, from the history of an issues directory below the repository's root, in a time
     zone of the test's own, so that the times don't depend on the machine's."""
 
-    START = {"issues/PROJECT.md": PROJECT,
+    START = {"issues/config.yaml": CONFIG,
              "issues/.gitignore": "ME.md\nTODO.md\nlocks/\nmocks/\n"}
 
     def commit_at(self, moment, committed=None):
@@ -2779,7 +2857,7 @@ class Log(GitCase):
     def test_no_history(self):
         issues = os.path.join(self.root, "issues")
         self.git(self.root, "init", "-q", issues)
-        self.write("PROJECT.md", PROJECT, directory=issues)
+        self.write("config.yaml", CONFIG, directory=issues)
         self.write("open/david/a.md", issue_text("a"), directory=issues)
         self.assertEqual(self.ok("log", directory=issues).stdout, "")
         self.assertEqual(self.log(), [])
@@ -2787,7 +2865,7 @@ class Log(GitCase):
     def test_not_in_a_repository(self):
         directory = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, directory, True)
-        self.write("PROJECT.md", PROJECT, directory=directory)
+        self.write("config.yaml", CONFIG, directory=directory)
         self.fails("log", directory=directory, saying="isn't in a git repository")
 
 
@@ -2849,11 +2927,11 @@ class Close(GitCase):
     def test_only_that_file_is_committed(self):
         self.write("open/unassigned/x.md", self.read("open/unassigned/x.md") + "Staged.\n")
         self.git(self.a, "add", "issues/open/unassigned/x.md")
-        self.write("PROJECT.md", PROJECT + "- **More:** nothing.\n")
+        self.write("config.yaml", CONFIG + "# More.\n")
         self.issue("z", status="Ready for Owner")
         self.closed("y")
         self.assertEqual(self.changed(self.a), ["issues/closed/y.md", "issues/open/david/y.md"])
-        self.assertEqual(self.dirty(self.a), " M issues/PROJECT.md\n"
+        self.assertEqual(self.dirty(self.a), " M issues/config.yaml\n"
                                              "M  issues/open/unassigned/x.md\n"
                                              "?? issues/open/david/\n")
 
@@ -2978,7 +3056,7 @@ class Close(GitCase):
     def test_refused_outside_a_repository(self):
         directory = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, directory, True)
-        self.write("PROJECT.md", PROJECT, directory=directory)
+        self.write("config.yaml", CONFIG, directory=directory)
         self.write("ME.md", "david\n", directory=directory)
         self.write("open/david/a.md", issue_text("a"), directory=directory)
         self.write("mocks/a/page.html", "<p>a copy</p>\n", directory=directory)
@@ -2996,7 +3074,7 @@ class SetupCase(unittest.TestCase):
 
     ISSUES = {
         ".gitignore": "/ME.md\n/TODO.md\n/locks/\n/mocks/\n",
-        "PROJECT.md": PROJECT,
+        "config.yaml": CONFIG,
         "open/unassigned/x.md": issue_text("x", assigned="", status="Ready for Owner"),
         "open/david/y.md": issue_text("y"),
         "closed/z.md": "# z: closed\n",
@@ -3075,6 +3153,30 @@ class SetupCase(unittest.TestCase):
 @needs_git
 class Setup(SetupCase):
     """issues-setup.sh."""
+
+    def settings(self, issues, *known):
+        """config.yaml is the template with these lines under `issues:`, and all the rest of it
+        as it was, but for the URL's line where there is none. Once a person has filled that
+        in, it is right. There is no file of before 3.0.0."""
+        text = self.get(issues, "config.yaml")
+        lines = [line for line in text[text.index("\nissues:"):text.index("\ndevelopment:")]
+                 .splitlines() if re.match("  [a-z]", line)]
+        self.assertEqual(lines[:-1], list(known))
+        self.assertEqual(lines[-1], "  ignored-by: <gitignore | exclude>")
+        with open(TEMPLATE) as f:
+            template = f.read()
+        left = [line for line in template.splitlines() if line not in text.splitlines()]
+        self.assertEqual([line.partition(": ")[0] for line in left],
+                         ["  repository", "  remote", "  # url"])
+        self.put(issues, "filled/config.yaml", filled(text))
+        result = subprocess.run([sys.executable, SCRIPT, "--dir", os.path.join(issues, "filled"),
+                                 "config"], capture_output=True, text=True, env=self.env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for line in known:
+            self.assertIn(f"issues.{line.strip()}\n", result.stdout)
+        shutil.rmtree(os.path.join(issues, "filled"))
+        self.assertFalse(os.path.exists(os.path.join(issues, "PROJECT.md")))
+        self.assertFalse(os.path.exists(os.path.join(issues, "checks.sh")))
 
     def test_no_folder_yet_it_is_cloned(self):
         self.seed("issues", self.ISSUES)
@@ -3187,7 +3289,7 @@ class Setup(SetupCase):
         self.seed("issues", self.ISSUES)
         a = self.checkout("a")
         self.put(a, ".gitignore", "")
-        self.put(a, "issues/PROJECT.md", PROJECT)
+        self.put(a, "issues/config.yaml", CONFIG)
         self.git(a, "add", "-A")
         self.git(a, "commit", "-q", "-m", "the issues, in main")
         result = self.setup(a, fails=True)
@@ -3211,11 +3313,11 @@ class Setup(SetupCase):
         issues = os.path.join(a, "issues")
         self.assertIn("pushed to", result.stdout)
         self.assertEqual(sorted(self.git(issues, "ls-files").split()),
-                         [".gitignore", "PROJECT.md", "checks.sh", "closed/.gitkeep",
+                         [".gitignore", "closed/.gitkeep", "config.yaml",
                           "open/unassigned/.gitkeep"])
         self.assertEqual(self.get(issues, ".gitignore"), "/ME.md\n/TODO.md\n/locks/\n/mocks/\n")
-        with open(TEMPLATE) as f:
-            self.assertEqual(self.get(issues, "PROJECT.md"), f.read())
+        self.settings(issues, "  directory: issues", "  repository: project", "  remote: origin")
+        self.assertIn("next: fill in issues/config.yaml", result.stdout)
         self.assertEqual(self.git(self.remote, "rev-parse", "issues"),
                          self.git(issues, "rev-parse", "HEAD"))
         self.assertEqual(self.git(issues, "rev-parse", "--abbrev-ref", "issues@{upstream}")
@@ -3224,8 +3326,8 @@ class Setup(SetupCase):
         # The next person clones it.
         b = self.checkout("b")
         self.setup(b)
-        self.assertEqual(self.get(os.path.join(b, "issues"), "checks.sh"),
-                         self.get(issues, "checks.sh"))
+        self.assertEqual(self.get(os.path.join(b, "issues"), "config.yaml"),
+                         self.get(issues, "config.yaml"))
         # And --new is refused from then on.
         c = self.checkout("c")
         self.assertIn("has a branch `issues` already", self.setup(c, "--new", fails=True).stderr)
@@ -3335,7 +3437,9 @@ class Setup(SetupCase):
         self.assertIn("has a branch `issues` already",
                       self.setup(b, "--from", own, "--new", fails=True).stderr)
         self.setup(b, "--from", own)
-        self.assertEqual(self.get(b, "issues/checks.sh"), self.get(a, "issues/checks.sh"))
+        self.assertEqual(self.get(b, "issues/config.yaml"), self.get(a, "issues/config.yaml"))
+        self.settings(issues, "  directory: issues", "  repository: own", "  remote: origin",
+                      f"  url: {own}")
 
     def test_new_with_no_remote(self):
         a = self.checkout("a")
@@ -3348,7 +3452,7 @@ class Setup(SetupCase):
         self.assertEqual(self.git(issues, "symbolic-ref", "--short", "HEAD").strip(), "issues")
         self.assertEqual(self.git(issues, "rev-list", "--count", "HEAD").strip(), "1")
         self.assertEqual(self.git(issues, "status", "--porcelain"), "")
-        self.assertTrue(os.path.exists(os.path.join(issues, "PROJECT.md")))
+        self.settings(issues, "  directory: issues", "  repository: own", "  remote: none")
         # Neither the project's repository nor its remote has anything of it.
         self.assertEqual(self.branches(a), ["main"])
         self.assertEqual(self.branches(self.remote), ["main"])
@@ -3575,7 +3679,7 @@ class Watch(Case):
     def project(self, directory):
         """An issues directory with TODO.md, two issues, and a file that
         isn't an issue; the files entr should be given."""
-        self.write("PROJECT.md", PROJECT, directory=directory)
+        self.write("config.yaml", CONFIG, directory=directory)
         self.write("ME.md", "david\n", directory=directory)
         self.write("TODO.md", "# TODO\n", directory=directory)
         self.write("open/david/a-thing.md", issue_text("a-thing"), directory=directory)
@@ -3584,7 +3688,7 @@ class Watch(Case):
                    directory=directory)
         self.write("open/david/notes.txt", "not an issue\n", directory=directory)
         return sorted(os.path.join(directory, relative) for relative in (
-            "TODO.md", "PROJECT.md", "ME.md", "open/david/a-thing.md",
+            "TODO.md", "config.yaml", "ME.md", "open/david/a-thing.md",
             "open/unassigned/b-thing.md"))
 
     def logged(self, name):
@@ -3625,6 +3729,14 @@ class Watch(Case):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.given(self.dir, files)
 
+    def test_with_a_file_missing(self):
+        files = self.project(self.dir)
+        for name in ("config.yaml", "ME.md"):
+            os.remove(self.path(name))
+            files.remove(self.path(name))
+        self.assertEqual(self.watch("--dir", self.dir).returncode, 0)
+        self.assertEqual(sorted(self.logged("stdin").splitlines()), files)
+
     def test_issues_in_the_working_directory(self):
         directory = os.path.join(self.root, "issues")
         self.project(directory)
@@ -3632,7 +3744,7 @@ class Watch(Case):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(sorted(self.logged("stdin").splitlines()), sorted(
             os.path.join("issues", relative) for relative in (
-                "TODO.md", "PROJECT.md", "ME.md", "open/david/a-thing.md",
+                "TODO.md", "config.yaml", "ME.md", "open/david/a-thing.md",
                 "open/unassigned/b-thing.md")))
         command = self.logged("args").split("\0")[-2]
         self.assertEqual(shlex.split(command)[2:4], ["--dir", "issues"])
@@ -3743,7 +3855,7 @@ class MakePullAndPush(SetupCase):
         a = self.checkout("a")
         self.setup(a, "--new", "--no-remote")
         issues = os.path.join(a, "issues")
-        self.put(issues, "PROJECT.md", PROJECT)
+        self.put(issues, "config.yaml", CONFIG)
         self.put(issues, "ME.md", "david\n")
         self.put(issues, "open/david/new.md", issue_text("new"))
         self.assertEqual(self.make(a, "issues-pull"),
@@ -3753,7 +3865,7 @@ class MakePullAndPush(SetupCase):
                          "issues has no `origin`: nothing to push")
         self.assertEqual(self.git(issues, "status", "--porcelain"), "")
         self.assertEqual(self.git(issues, "log", "-1", "--format=%s").strip(),
-                         "David's changes: PROJECT.md, new")
+                         "David's changes: config.yaml, new")
         self.assertEqual(self.branches(self.remote), ["main"])
 
     def test_with_no_issues_directory_the_pull_fails(self):
