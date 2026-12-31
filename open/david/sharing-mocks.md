@@ -1,5 +1,5 @@
-[ ] Ready for Owner
-[x] Ready for Agent
+[x] Ready for Owner
+[ ] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -200,5 +200,186 @@ it works.
 >    asked: most mocks are for their Owner alone, and what isn't published costs nothing.
 
 Let's publish at every hand-off.
+
+---------------------------------------------
+
+## Claude, 2026-12-31 09:28: worktrees tried, an example for question 2, the ref tested
+
+Nothing is built yet. I tried a worktree and the ref per issue for real, and both tests
+are cleaned up. Three questions are left, at the end.
+
+### Question 1: the checks checkout and a worktree, side by side
+
+Both are a folder under `.worktrees/` that holds an issue's branch, beside the main
+checkout, which stays on `dev`. They differ in what git knows about them.
+
+- **What git says inside the folder.**
+  - *Checks checkout* (`.worktrees/<issue>-checks`): it has no `.git` of its own, so git
+    there finds the main checkout. `git log` shows `dev`, and `git status` says nothing of
+    the folder's files. An editor's git marks are off or wrong. (This is how git finds a
+    repository; no checks checkout exists today to show it on.)
+  - *Worktree:* it has a `.git` file that names the main repository. `git log`, `git diff
+    dev...`, `git blame` and an editor's marks all show the issue's branch.
+- **How it follows the branch.**
+  - *Checks checkout:* `checkout.sh` rewrites the files that changed, to any commit, as
+    often as wanted. It writes nothing under `.git`, so an Agent runs it freely.
+  - *Worktree with the branch checked out:* it follows only commits made *in it*. Git lets
+    a branch be checked out in one worktree at a time, so nobody could commit to the
+    branch anywhere else.
+  - *Worktree at a commit, with no branch ("detached"):* it stays where it is until someone
+    moves it (`git switch --detach issue/<issue>` inside it).
+- **An edit made in the folder.**
+  - *Checks checkout:* discarded by the next `checkout.sh`.
+  - *Worktree:* a change of the branch's files, which git shows, and which can be
+    committed. So you could change the work there yourself.
+
+**Your second question: could it be the worktree where I work, for as long as the issue
+is open?** Yes, in principle, and then it would never be removed and added again: I was
+wrong to present that as the only way. The skill already has it, for a project with no
+sandbox ("Branches and worktrees", last item). What stops it here is the sandbox, and I
+tried it today, with a worktree `.worktrees/wt-experiment`:
+
+- **An Agent can make one and remove one.** `git worktree add --detach
+  .worktrees/wt-experiment dev` worked, and so did `git worktree remove`. Your settings
+  take `git worktree` out of the sandbox, but only with a relative path: the same command
+  with an absolute path failed (`could not create directory of
+  '.git/worktrees/wt-experiment': Operation not permitted`). Claude Code's documentation
+  says so, as a subagent read it for me: a `git worktree add` with an absolute path stays
+  sandboxed whatever is excluded.
+- **An Agent can edit files in it, and can't use git on it.** After an edit there, `git
+  add`, `git commit` and `git switch --detach main` each failed the same way:
+
+      fatal: Unable to create '.../.git/worktrees/wt-experiment/index.lock':
+      Operation not permitted
+
+  A worktree's index and `HEAD` are in `.git/worktrees/<name>/`, which the sandbox keeps
+  read-only except for the worktree that Claude Code made for the running subagent
+  (`.claude/worktrees/agent-<id>`), and that one lives as long as the subagent.
+
+So there are three ways, and what each costs:
+
+- **(a) A worktree to read in, at a commit.** I make `.worktrees/<issue>` at the first
+  hand-off that has a branch, with no branch checked out. At each later hand-off I bring
+  it to the branch's new commit by removing it and adding it again, since I can't run
+  `git switch` in it. The work stays where it is done now, in the subagents' own
+  worktrees. Costs: what you built or left untracked in the folder goes at each hand-off;
+  git refuses the removal when you have changed a tracked file there, and then I leave the
+  folder and say which commit it is at; and git there says "HEAD detached at `81fde77`"
+  in place of the branch's name.
+- **(b) One worktree per issue that I also work in,** as you describe. It needs your
+  settings to take `git add`, `git commit`, `git merge` and `git switch` out of the
+  sandbox for `.worktrees/`. Git runs a repository's hooks on a commit, so those would
+  run with no sandbox too. You and a subagent would also be in one folder at once: your
+  uncommitted edits and its work would mix.
+- **(c) The checks checkout, as it is,** named in each hand-off. Nothing new, and git
+  inside it says nothing useful.
+
+I recommend (a). It gives what you asked for, a folder to go to where git shows the
+branch, with what your settings allow today. I recommended (c) before I had tried `git
+worktree add`. I don't recommend (b): for reading it gives you only the branch's name
+over (a), and it takes git's writes out of the sandbox.
+
+Not tried: (b) itself, which needs a settings change. Claude Code also has a hook that
+replaces how it makes a subagent's worktree (`WorktreeCreate`), which might put that
+worktree at a fixed place. I know only that it exists, from the documentation.
+
+### Question 2, said again with an example
+
+At a hand-off today I copy files into `issues/mocks/<issue>/`. Some are copies of files
+that are on the branch, and some are things that are on no branch. The last hand-off of
+`always-headers` had both:
+
+    issues/mocks/always-headers/SKILL.md       a copy of the branch's SKILL.md
+    issues/mocks/always-headers/CHANGELOG.md   a copy of the branch's CHANGELOG.md
+    issues/mocks/always-headers/branch.diff    made for you: on no branch
+
+With a folder that has the whole branch (question 1), the first two exist twice:
+`.worktrees/always-headers/SKILL.md` is the same file, at the same commit. The question
+is whether I should stop making those copies. The hand-off would then read:
+
+    To look at it. The branch, at 81fde77, is in .worktrees/always-headers/:
+    - SKILL.md: "An issue" has the new block.
+    - CHANGELOG.md: the entry is at the top.
+    And in issues/mocks/always-headers/:
+    - branch.diff: all of the branch's changes.
+
+I recommend yes. Your answer to question 4 adds a reason: what is in `mocks/<issue>/`
+is what gets published, and a copy of a branch's file would be pushed a second time,
+beside the branch that already has it. So `mocks/` would hold only what no branch has:
+something built (a sample of what a program prints, a page), a diff, a picture made to
+ask a question.
+
+### Question 3: the ref per issue works
+
+Tried on `origin` (GitHub), from the issues clone, with a folder of two small files in
+the scratchpad standing in for `mocks/<issue>/`. Everything is deleted again.
+
+| What I tried                                         | Result                           |
+|------------------------------------------------------|----------------------------------|
+| a commit of the folder, made without touching the    | worked: its own index file, as   |
+| clone's files or its branch                          | `checkout.sh` does               |
+| `git push origin refs/mocks/test`                    | accepted: `[new reference]`      |
+| `git ls-remote origin`                               | lists `refs/mocks/test`          |
+| a plain `git fetch origin`                           | doesn't bring it                 |
+| `git fetch origin refs/mocks/test:refs/mocks/test`,  | brings it, and the files are     |
+| in a clone without it, then the files written out    | identical (`diff -r`)            |
+| a second commit on top (one file changed, one gone,  | pushed as a fast-forward:        |
+| one new), pushed                                     | `1117f6c..2a7b4ad`               |
+| a commit with no parent, pushed to the same ref      | refused: `non-fast-forward`      |
+| `git push origin --delete refs/mocks/test`           | deleted; `ls-remote` lists only  |
+|                                                      | `dev`, `issues` and `main`       |
+
+What that settles:
+
+- **GitHub takes the ref,** and nobody gets it who doesn't ask for it by name.
+- **It can't be overwritten by accident:** without force, a publication has to be on top
+  of the last one. So an issue's ref keeps every publication while the issue is open, and
+  all of it goes when the ref is deleted at the close.
+- **Not testable from here:** when GitHub frees the space of a deleted ref. It collects
+  what nothing refers to at a time of its own choosing.
+
+One side effect of my test, undone: the plain `git fetch origin` in the issues clone
+added `origin/dev` and `origin/main` to it, since the clone's settings fetch every
+branch. I removed the two refs. Their objects stay in `issues/.git` until git next
+collects garbage.
+
+### Question 4, and the plan for sharing
+
+You said: published at every hand-off. With the test's results, what I would build
+(the commands' names are placeholders):
+
+1. **`issues.py mocks-commit <issue>`** makes a commit of `mocks/<issue>/` as the local
+   ref `refs/mocks/<issue>` of the issues clone, on top of the last one. It makes none
+   when the folder hasn't changed, and it never pushes: `issues.py` doesn't, since a
+   sandbox lets only a plain `git push` through.
+2. **At every hand-off the Agent publishes:** `mocks-commit`, then, in the issues
+   directory, `git push origin refs/mocks/<issue>`, beside the push of the `issues`
+   branch. `make issues-push` pushes the mocks' refs too, for a person.
+3. **`issues.py mocks-checkout <issue>`** writes a fetched ref's files into
+   `mocks/<issue>/`. Another person runs `make issue-mocks ISSUE=<issue>`, which fetches
+   the one ref and then runs it; their Agent runs the two as plain commands.
+4. **`issues.py close`** removes the local ref with the folder, and prints `git push
+   origin --delete refs/mocks/<issue>` among what is left to do.
+5. **A project whose issues have no remote** has nowhere to publish to: the commands say
+   so, and the mocks stay local, as now.
+6. **`SKILL.md`, "Copies for review",** says all this, and no longer says that the
+   copies are each checkout's own.
+
+It would be a minor version: nothing to migrate. It adds one more push and fetch to
+what `workflow-protocol` plans to take over, and can be built before it.
+
+### Questions
+
+1. **The folder to read a branch in: (a), (b) or (c)?** I recommend (a), a worktree at
+   the hand-off's commit, removed and added again at each hand-off.
+2. **Do the copies of a branch's files leave `mocks/`,** as in the example? I recommend
+   yes, if question 1 is (a) or (c).
+3. **Fetching mocks: by name when wanted** (step 3 of the plan), **or all of them at
+   every pull** of the issues? I recommend by name. At every pull, everyone would
+   download every open issue's mocks, megabytes of them in some projects, to look at
+   few. Is the rest of the plan right?
+
+---------------------------------------------
+RESPONSE FROM DAVID
 
 ---------------------------------------------
