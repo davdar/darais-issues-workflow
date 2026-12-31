@@ -47,7 +47,7 @@ status` shows the issues. In `issues/`:
 - `open/<your folder>/` has your open issues, `open/<someone>/` theirs,
   and `open/unassigned/` the ones nobody has taken;
 - `closed/` has the finished ones;
-- `PROJECT.md` has the project's settings, with the table of the people.
+- `config.yaml` has the project's settings, and lists its people.
 
 **Where a project differs.** This part describes the usual layout: the
 issues in a branch of the project's repository, and everything pushed to
@@ -73,13 +73,13 @@ Part two says which of these holds here.
 
        sh ~/.claude/skills/darais-issues-workflow/issues-setup.sh
 
-3. **Say who you are:** write your folder name, from the table of the
-   people in `issues/PROJECT.md`, as the one line of `issues/ME.md`:
+3. **Say who you are:** write your folder name, from the `people` of
+   `issues/config.yaml`, as the one line of `issues/ME.md`:
 
        echo <your folder> > issues/ME.md
 
-   If you aren't in the table yet, add your row to it, and commit and
-   push that in `issues/`.
+   If you aren't among them yet, add yourself, in the same form, and
+   commit and push that in `issues/`.
 
 ### Day to day
 
@@ -218,8 +218,8 @@ run; any settings Claude Code needs in this project.>
 
 ### The people
 
-<The table of the people is in `issues/PROJECT.md`. Say here who to ask
-to be added, and anything about who does what.>
+<The people are listed in `issues/config.yaml`. Say here who to ask to be
+added, and anything about who does what.>
 
 ### The branches
 
@@ -230,8 +230,9 @@ Any other branch beyond the workflow's own.>
 
 ### The full checks
 
-<What `issues/checks.sh` runs, what must be installed for it, and how
-long it takes. An agent runs it before every merge request.>
+<What the `checks` of `issues/config.yaml` run, what must be installed for
+them, and how long they take. An agent runs them before every merge
+request.>
 
 ### This project's own rules
 

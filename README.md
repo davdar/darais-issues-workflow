@@ -18,12 +18,12 @@ for people setting it up.
 | `issues.py`                 | takes, assigns, lists, logs, closes and commits issues        |
 | `issues-setup.sh`           | makes a checkout's `issues/`: a clone of the `issues` branch  |
 | `test_issues.py`            | the tests of both: `python3 test_issues.py`                   |
-| `PROJECT.template.md`       | the settings each project fills in, as its `issues/PROJECT.md`|
+| `config.template.yaml`      | the settings each project fills in, as `issues/config.yaml`   |
 | `COLLABORATION.template.md` | the guide for a project's people, as its `COLLABORATION.md`   |
 | `COLLABORATION.md`          | this repository's own guide: how its work is tracked          |
 | `CHANGELOG.md`              | what changed between versions, and how to upgrade             |
 | `checkout.sh`               | brings an issue's checks checkout to its branch               |
-| `full-checks.sh`            | runs a project's full checks there, from `issues/checks.sh`   |
+| `full-checks.sh`            | runs a project's full checks there, from `issues/config.yaml` |
 | `update.sh`                 | a `SessionStart` hook that keeps a clone current ("Updating") |
 | `Makefile`                  | `make status`, `watch`, `issues-log`, `issues-pull`, `-push`  |
 | `watch.sh`                  | the loop behind `make watch`, which can be run on its own     |
@@ -71,9 +71,9 @@ for people setting it up.
        sh ~/.claude/skills/darais-issues-workflow/issues-setup.sh --new
 
    It starts the branch in `issues/`, with a `.gitignore` (`/ME.md`,
-   `/TODO.md`, `/locks/` and `/mocks/`, each person's own), `PROJECT.md` from the
-   template, `checks.sh`, `open/unassigned/` and `closed/`, and pushes
-   it to the project's `origin`. (A project with no remote is set up the
+   `/TODO.md`, `/locks/` and `/mocks/`, each person's own), `config.yaml`
+   from the template, `open/unassigned/` and `closed/`, and pushes it to
+   the project's `origin`. (A project with no remote is set up the
    same way: the branch is kept in the project's own repository, and the
    issues are pulled and pushed between `issues/` and that repository.)
    Two options are for issues that the project's repository shouldn't
@@ -88,27 +88,35 @@ for people setting it up.
    ignore lines in each checkout's `.git/info/exclude`, in place of the
    `.gitignore`. Then fill in, commit and push (where there is a remote),
    in `issues/`:
-   - `PROJECT.md`: the skill's settings for the project, and only those,
-     with the table of the people who work in it, which of these
-     repositories the issues are in, and the remote that the development
-     branch is pulled from and pushed to: `origin`, another, or none
-     (`SKILL.md`, "The development branch and the release branch");
-   - `checks.sh`: the steps of the project's full checks, one per line,
-     such as
+   - `config.yaml`: the project's settings, which say who works in it and
+     which variant of the workflow it is (`SKILL.md`, "The project's
+     settings"). Its comments say what each one is. What is between `<`
+     and `>` is for you to fill in: the people, what ignores the folder,
+     the development branch and the release branch, each with the remote
+     that it is pulled from and pushed to (`origin`, another, or `none`),
+     how you have the skill, and the worktrees. `--new` has filled in
+     which repository the issues are in. At its end, in comments until you
+     write your own, are the steps of the project's full checks, such as
 
-         step tests . cargo test --workspace
+         checks:
+           - name: tests
+             directory: .
+             run: cargo test --workspace
 
-     (a name, a directory of the checkout, and the command to run there);
+     (a name, a directory of the checkout, and the command to run there).
+     `issues.py config` checks the file, says what is wrong with it, or
+     prints the settings;
    - optionally `README.md`, for readers of the branch: what the
-     directory is, pointing to this skill and to `PROJECT.md`, and
-     whatever the project adds to the workflow, such as its own
-     conventions for issues.
+     directory is, pointing to this skill and to `config.yaml`, and
+     whatever the project has to say in prose: what it adds to the
+     workflow, such as its own conventions for issues, how a release is
+     cut, who else reviews a merge.
 4. **Say who you are,** each person in their own checkout: `issues/ME.md`,
-   one line, your folder name from the people table. `issues.py`
-   makes your `issues/TODO.md` when it is missing.
+   one line, your `folder` in `config.yaml`. `issues.py` makes your
+   `issues/TODO.md` when it is missing.
 5. **Point the project's `CLAUDE.md` at it,** in a line such as "Work is
    tracked in `issues/` with the Darais Issues Workflow skill; read its
-   `SKILL.md`, and `issues/PROJECT.md` and `issues/README.md`, before
+   `SKILL.md`, and `issues/config.yaml` and `issues/README.md`, before
    working on an issue."
 6. **Give the project its `COLLABORATION.md`,** at the root of the
    development branch, from `COLLABORATION.template.md`: an Agent fills in
@@ -205,8 +213,8 @@ standing for `python3 ~/.claude/skills/darais-issues-workflow/issues.py`:
 
 ## Updating
 
-Each project records the version it has applied (`Workflow version:` in
-its `PROJECT.md`), so a clone shared by every project can be updated in
+Each project records the version it has applied (`workflow-version` in
+its `config.yaml`), so a clone shared by every project can be updated in
 one project's session and still applied in each of the others at theirs:
 when `SKILL.md`'s version is newer than the project's, an Agent reads
 `CHANGELOG.md` and applies it. A project that several people work in is
@@ -238,8 +246,10 @@ session, either way:
         ]
       }
 
-  In a directory without `issues/PROJECT.md` it prints nothing, so other
-  projects' sessions see no line (the pull still happens).
+  In a directory without `issues/config.yaml` it prints nothing, so other
+  projects' sessions see no line (the pull still happens). In a project
+  that hasn't been migrated to 3.0.0, it finds the version in
+  `issues/PROJECT.md`.
 - **By the Agent,** otherwise: `git submodule update --remote
   <checkout>` for a submodule, `git pull --ff-only` inside the checkout
   for a clone, in the session's first round.

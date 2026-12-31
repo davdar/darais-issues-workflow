@@ -39,52 +39,91 @@ the development branch only when a person asks for the merge.
 Design decisions are the Owner's: the Agent raises them as questions,
 with a recommendation, rather than deciding them itself.
 
-`PROJECT.md` lists the people, and each one's Agent's name, such as
+`config.yaml` lists the people, and each one's Agent's name, such as
 "David" and "Claude". This file says "the Owner" and "the Agent"
 throughout; in an issue's text, the Agent uses the names.
 
 ## The project's settings
 
-Each project has a `PROJECT.md` in its issues directory, with its own
-settings, which this file refers to by name (`PROJECT.template.md`, beside
-this file, is a template):
+Each project's settings are in `config.yaml`, in its issues directory.
+They say who works in the project, and which variant of this workflow it
+is: where its issues are, what its branches are and where they are pushed,
+how it has this skill, and what its full checks run. This file refers to
+them by their keys (`development.branch`). `config.template.yaml`, beside
+this file, is a template, with a comment on each. All of them are in every
+project's file, but for the two that are marked optional:
 
-- the *people*: a table with each person's name, folder and Agent's name
-  (see "The people");
-- the *issues directory* (usually `issues/`), and where its branch
-  `issues` is: in the project's repository, or in one of its own, with a
-  remote or with none (see "Where the issues live");
-- the *skill's checkout*: where this skill is, whether it's a git
-  submodule of the project or a clone of its own, and whether a hook
-  keeps a clone current;
-- the *workflow version*: the version of this skill whose changes the
-  project has applied, as `Workflow version: 2.0.0`;
-- the *development branch*, and the remote it is pulled from and pushed
-  to (`origin`, another, or none), and the *release branch*, when the
-  project has one apart, with how a release is cut (see "The development
-  branch and the release branch");
-- how *worktrees* are used, when not as "Branches and worktrees" says;
-- the *full checks*, which must pass before an issue closes (their steps
-  are in `checks.sh`, beside `PROJECT.md`);
-- anything else the workflow needs to know to run in the project, such as
-  how to run commands in its sandbox.
+- **`workflow-version`:** the version of this skill whose changes the
+  project has applied, as `2.0.0` (see "Keeping this skill current").
+- **`people`:** a record for each person who works in the project, with
+  their `name`, their `folder` and their `agent`'s name (see "The
+  people").
+- **`issues`:** where the issues are (see "Where the issues live"):
+  - `directory`: the issues directory, by its path from the project's
+    root (usually `issues`). It is for people and Agents to read: the
+    scripts find the directory as "The script, and locks" says.
+  - `repository`: whose branch the issues are in: `project`, the
+    project's repository's, or `own`, that of a repository of their own.
+  - `remote`: the remote that the directory is pulled from and pushed to:
+    `origin`, the directory's own, or `none`, for a repository of its own
+    whose one copy it is.
+  - `url` (optional): the URL of a repository of their own. It is there
+    when `repository` is `own` and `remote` isn't `none`, and only then.
+  - `ignored-by`: what ignores the directory: `gitignore`, the
+    development branch's `.gitignore`, or `exclude`, each checkout's
+    `.git/info/exclude`.
+- **`development`:** the development branch: its name, `branch`, and the
+  `remote` that it is pulled from and pushed to (`origin`, another by its
+  name, or `none`; see "The development branch and the release branch").
+- **`release`:** the release branch, in the same way. In a project with no
+  release branch apart, it has the development branch's name and remote.
+- **`skill`:** the *skill's checkout* (see "Keeping this skill current"):
+  - `checkout`: where it is, for everyone in the project.
+  - `kind`: `clone`, a clone of the skill's repository; `link`, a symbolic
+    link to a clone that the person keeps elsewhere; or `submodule`, a git
+    submodule of the project, or a link to one.
+  - `updated-by`: what keeps it current: `hook`, or `agent`.
+- **`worktrees`:** `temporary`, as "Branches and worktrees" says, or
+  `per-issue`, its one long-lived worktree for each issue (whose folder
+  goes in the `README.md` below).
+- **`checks`** (optional): the full checks, which must pass before an
+  issue closes: a record for each step, in the order they are run, with
+  its `name` (unique, and the name of its log), the `directory` of the
+  checkout that it runs in (`.` is the root), and the command line to
+  `run` there, in a shell. With no `checks`, the project has no steps.
 
-`PROJECT.md` is shared by everyone who works in the project, so it holds
+**The file is a small part of YAML,** which `issues.py` reads by itself:
+blank lines, comments, `key: value` on one line, and under a `key:` either
+such lines, indented by two spaces, or a list of records, as `people` is.
+There is nothing else: no deeper nesting, no value over several lines, no
+`[...]`. Every value is a string. One that has ` #` or `: ` in it, or that
+starts with a character that YAML reserves, goes in quotes: `'...'`, or
+`"..."` if it has no backslash. There are no escapes.
+
+**The scripts refuse what they don't know:** a line that isn't of that
+form, a key that isn't one of these, one that is missing, a value that
+isn't one of its alternatives, and one that is still the template's
+(`<main | dev>`). They name the line and say what is allowed. `issues.py
+config` checks the file and prints the settings, and `issues.py config
+<key>` prints one of them.
+
+`config.yaml` is shared by everyone who works in the project, so it holds
 nothing that differs from person to person: who a checkout's person is
 goes in `ME.md` (see "The people").
 
-`PROJECT.md` is only that: the settings this file refers to, like a
-configuration file. What a project *adds* to the workflow (its own
-conventions for issues, such as how measurements are reported, or which
-rules of its `CLAUDE.md` apply to issues) goes in the issues directory's
-`README.md`, if it has any, which points to this skill and to
-`PROJECT.md`, then lists the additions. The Agent reads both, with this
-file, before working on an issue.
+`config.yaml` has only values. What a project has to say in prose goes in
+the issues directory's `README.md`, if there is any: what it *adds* to the
+workflow (its own conventions for issues, such as how measurements are
+reported, or which rules of its `CLAUDE.md` apply to issues), and whatever
+else the workflow needs to know to run there (who else reviews a merge,
+how a release is cut or where that is written, how to run commands in its
+sandbox). It points to this skill and to `config.yaml`, then lists these.
+The Agent reads both, with this file, before working on an issue.
 
 ## The development branch and the release branch
 
 Two of a project's branches have a part in this workflow, and its
-`PROJECT.md` names them:
+`config.yaml` names them (`development.branch` and `release.branch`):
 
 - **The development branch** is where the project's work comes together.
   Every issue's branch is made from it and merged into it, the main
@@ -100,10 +139,11 @@ Two of a project's branches have a part in this workflow, and its
 A project has them in one of two ways:
 
 - **Apart** (`dev` and `main`, say): work gathers on the development
-  branch, and reaches the release branch only when a release is cut. How
-  a release is cut is the project's own: its `PROJECT.md` says, or says
-  where it is written (who asks for one, its steps, and what is pushed:
-  the release branch, a tag). This workflow has only these rules for it:
+  branch, and reaches the release branch only when a release is cut. How a
+  release is cut is the project's own: the issues directory's `README.md`
+  says, or says where it is written (who asks for one, its steps, and what
+  is pushed: the release branch, a tag). This workflow has only these
+  rules for it:
   - **A release is cut only when a person asks for that release.** "Merge"
     in an issue asks for the merge into the development branch, and never
     for more.
@@ -120,20 +160,20 @@ A project has them in one of two ways:
   into it, and nothing here about a release branch applies.
 
 **This file never means a branch by its name.** "The development branch"
-is whichever branch `PROJECT.md` names. In an issue's text, and in its
+is whichever branch `config.yaml` names. In an issue's text, and in its
 replies, the Agent calls the project's branches by their own names (`dev`,
 `main`), as it calls the people by theirs.
 
 **Nor does it name the code's remote: `<remote>`, in its commands, is the
-one that the development branch is pulled from and pushed to,** which
-`PROJECT.md` gives in the development branch's setting. An issue's branch
-goes to the same remote. The remote is one of:
+one that the development branch is pulled from and pushed to,** which is
+`development.remote` in `config.yaml`. An issue's branch goes to the same
+remote. The remote is one of:
 
 - **`origin`,** usually;
 - **another remote of the project's repository,** by its name: in a
   project whose `origin` has only its release branch, say, and must never
   get the development branch or an issue's;
-- **none:** the development branch is local, and so is every issue's
+- **`none`:** the development branch is local, and so is every issue's
   branch. **Each command with `<remote>` in it is then skipped:** the pull
   of the development branch (in a round's step 1, and before a merge), its
   push after a merge, and an issue's branch's push (at a hand-off, and
@@ -144,9 +184,9 @@ goes to the same remote. The remote is one of:
 
 Whichever it is, the project's branches are all in one repository on
 disk, the checkout's, since a merge needs them together. The release
-branch's remote is the project's own matter, in that branch's setting.
-And the code's remote says nothing of the issues', which have their own
-setting (see "Where the issues live").
+branch's remote is the project's own matter, in `release.remote`. And the
+code's remote says nothing of the issues', which is `issues.remote` (see
+"Where the issues live").
 
 **Every branch that a checkout is switched to ignores the issues
 directory, and tracks no file in it.** The issues directory is a clone
@@ -170,8 +210,8 @@ This skill lives in its own git repository, and its checkout is kept
 current, so that improvements made in one project reach every project
 that uses it. Once per session, in its first round (the skill's text is
 loaded once per session, and a later round would see the same checkout),
-the Agent makes sure of it, as the project's *skill's checkout* setting
-says:
+the Agent makes sure of it, as the project's `skill.kind` and
+`skill.updated-by` say:
 
 - **A clone kept current by a hook** (the usual way for a clone that
   every project shares): a Claude Code `SessionStart` hook runs the
@@ -207,7 +247,7 @@ says:
   (`git add <checkout>`), with any changes the update calls for (below).
 
 Then the Agent compares the version at the top of this file (the hook's
-line has it) with the project's *workflow version*. It doesn't compare
+line has it) with the project's `workflow-version`. It doesn't compare
 with what the checkout was before the update: a shared clone may have
 been updated in another project's round, whose changes this project
 hasn't applied yet.
@@ -216,23 +256,23 @@ hasn't applied yet.
   `CHANGELOG.md` from the project's version to this one, applies what it
   says to the project (a new status, a renamed file, a migration of the
   issues directory), brings part one of the project's `COLLABORATION.md`
-  up to date (see "The collaboration guide"), sets the project's workflow
-  version to this one, commits and pushes that, and tells its person what
-  changed. **What a new version changes on the development branch waits
-  for its person's yes:** the development branch is everyone's, and this
-  is the one change to it that has no issue to ask for a merge in. So when
-  the version changes files there (the guide's part one, the `Makefile`'s
-  targets), the Agent first shows its person those changes in its reply,
-  and applies the version (the development branch's part, the issues
-  directory's part and the project's workflow version together) once they
-  say yes; until then the round goes on with the project as it is. A
-  version that changes nothing on the development branch is applied
-  without asking. A new major version means the issues directory needs
-  migrating, and the changelog says how: the Agent shows its person the
-  migration before applying it, and does nothing else in that round. A
-  project is migrated once, for everyone who works in it, after the others
-  have pushed their changes to issues: the Agent asks its person to make
-  sure of that first.
+  up to date (see "The collaboration guide"), sets the project's
+  `workflow-version` to this one, commits and pushes that, and tells its
+  person what changed. **What a new version changes on the development
+  branch waits for its person's yes:** the development branch is
+  everyone's, and this is the one change to it that has no issue to ask
+  for a merge in. So when the version changes files there (the guide's
+  part one, the `Makefile`'s targets), the Agent first shows its person
+  those changes in its reply, and applies the version (the development
+  branch's part, the issues directory's part and the project's
+  `workflow-version` together) once they say yes; until then the round
+  goes on with the project as it is. A version that changes nothing on the
+  development branch is applied without asking. A new major version means
+  the issues directory needs migrating, and the changelog says how: the
+  Agent shows its person the migration before applying it, and does
+  nothing else in that round. A project is migrated once, for everyone who
+  works in it, after the others have pushed their changes to issues: the
+  Agent asks its person to make sure of that first.
 - **The project's version is newer** (someone else migrated the project,
   and this checkout of the skill is behind): the Agent updates the skill
   before doing anything else, and stops if it can't.
@@ -243,14 +283,12 @@ In the issues directory:
 
 - `.gitignore`: `/ME.md`, `/TODO.md`, `/locks/` and `/mocks/`, which are
   each checkout's own.
-- `PROJECT.md`: the project's settings for this skill, and nothing else.
+- `config.yaml`: the project's settings, and nothing else (see "The
+  project's settings"). The steps of the full checks are among them:
+  `full-checks.sh`, beside this file, runs them.
 - `README.md` (optional): for people reading the repository, what the
-  directory is (pointing to this skill and to `PROJECT.md`), and what the
-  project adds to the workflow.
-- `checks.sh`: the steps of the full checks, one line each, as
-  `step <name> <directory> <command ...>` (the command is run in that
-  directory of the issue's checks checkout); `full-checks.sh`, beside this
-  file, runs them.
+  directory is (pointing to this skill and to `config.yaml`), what the
+  project adds to the workflow, and what else it has to say in prose.
 - `ME.md`: who this checkout's person is (ignored by git).
 - `TODO.md`: this person's new requests, not yet issues (ignored by git).
 - `open/<folder>/<issue>.md`: an open issue, named in kebab case
@@ -275,21 +313,23 @@ how to set this up and how the people in it work together.
 
 The issues are in a branch of their own, `issues`. It holds the issues
 directory's files and nothing else, and shares no history with the code.
-`PROJECT.md`'s setting for the issues directory says which repository the
+The settings under `issues`, in `config.yaml`, say which repository the
 branch is in, one of three:
 
-1. **The project's repository** (the usual one): the folder is a clone of
-   the project's branch `issues`. In a project whose repository has no
-   remote, the folder is a clone of that repository itself, which has the
-   branch as `refs/heads/issues`, and nobody checks it out there: the
-   issues are pulled and pushed as this file says, with no network.
-2. **A repository of its own, with a remote:** the folder is a clone of
-   the branch `issues` of another repository, whose URL the setting gives.
-   Every command in the folder is the same, since `origin` there is the
-   folder's own, whatever the project's is.
-3. **A repository of its own, with no remote:** the folder is the one copy
-   of the issues, and **nothing in it is pulled or pushed** ("Issues with
-   no remote", below).
+1. **The project's repository** (the usual one; `repository: project`,
+   `remote: origin`): the folder is a clone of the project's branch
+   `issues`. In a project whose repository has no remote, the folder is a
+   clone of that repository itself, which has the branch as
+   `refs/heads/issues`, and nobody checks it out there: the issues are
+   pulled and pushed as this file says, with no network.
+2. **A repository of its own, with a remote** (`repository: own`, `remote:
+   origin`): the folder is a clone of the branch `issues` of another
+   repository, whose URL is `issues.url`. Every command in the folder is
+   the same, since `origin` there is the folder's own, whatever the
+   project's is.
+3. **A repository of its own, with no remote** (`repository: own`,
+   `remote: none`): the folder is the one copy of the issues, and
+   **nothing in it is pulled or pushed** ("Issues with no remote", below).
 
 In all three the folder is `issues/`, on a branch `issues`, and no branch
 of the code has issue files. The development branch ignores the folder
@@ -297,7 +337,7 @@ of the code has issue files. The development branch ignores the folder
 the project has one apart (see "The development branch and the release
 branch"). A project that wants no trace of the issues in its repository
 has that line in each checkout's `.git/info/exclude` instead, which git
-doesn't share.
+doesn't share. `issues.ignored-by` says which.
 
 - **The issues directory is a clone of that one branch,** an ordinary
   clone (or, with no remote, an ordinary repository), inside the
@@ -309,7 +349,7 @@ doesn't share.
         issues/         a clone of the branch `issues`, always on it
           .git/
           .gitignore    has /ME.md, /TODO.md, /locks/ and /mocks/
-          PROJECT.md  README.md  checks.sh  open/  closed/
+          config.yaml  README.md  open/  closed/
 
   So git at the project's root never sees an issue file, and git in the
   issues directory (`git -C issues ...`) sees nothing else. An issue
@@ -323,7 +363,7 @@ doesn't share.
   folder; where the folder is there already, it makes it the clone in
   place, and keeps whatever is in it. Issues in a repository of their own
   are cloned with `issues-setup.sh --from <url>`. A new checkout can't
-  read the URL in `PROJECT.md`, which comes with the clone: part two of
+  read the URL in `config.yaml`, which comes with the clone: part two of
   the project's `COLLABORATION.md` has it. An Agent in a sandbox can't run
   it: a sandbox may not create a repository. An Agent that finds no issues
   directory, or one with no `.git` of its own, asks its person to run it,
@@ -378,32 +418,35 @@ doesn't share.
   that there is nothing to pull or push.
 - **A project that is new to the workflow** gets its branch from
   `issues-setup.sh --new`, which starts it in the folder with a
-  `.gitignore`, `PROJECT.md` from the template, `checks.sh`,
-  `open/unassigned/` and `closed/`, and pushes it. For issues in a
-  repository of their own, `--new --from <url>` pushes it there, to a
-  repository made for it, and `--new --no-remote` gives the folder no
-  `origin` and pushes nothing. The line `/issues/` goes in the development
-  branch's `.gitignore`.
+  `.gitignore`, `config.yaml` from the template (what is under `issues`
+  filled in, as far as the command says it), `open/unassigned/` and
+  `closed/`, and pushes it. For issues in a repository of their own,
+  `--new --from <url>` pushes it there, to a repository made for it, and
+  `--new --no-remote` gives the folder no `origin` and pushes nothing. The
+  line `/issues/` goes in the development branch's `.gitignore`.
 
 ## The people
 
-`PROJECT.md` has a table of the people who work in the project:
+`config.yaml` lists the people who work in the project:
 
-    | Name  | Folder  | Agent  |
-    |-------|---------|--------|
-    | David | `david` | Claude |
-    | Will  | `will`  | Claude |
+    people:
+      - name: David
+        folder: david
+        agent: Claude
+      - name: Will
+        folder: will
+        agent: Claude
 
-- **Name** is how the person is named in issues: in an `Assigned:` line,
+- **`name`** is how the person is named in issues: in an `Assigned:` line,
   in a response block, in a section's heading.
-- **Folder** is the person's folder in `open/`, in lower case with no
+- **`folder`** is the person's folder in `open/`, in lower case with no
   spaces. It is the name the scripts know a person by.
-- **Agent** is the name their Agent signs its sections with.
+- **`agent`** is the name their Agent signs its sections with.
 
 `ME.md`, in the issues directory and ignored by git, says whose checkout
 this is: one line, the person's folder name (`david`). `issues.py` reads
 it wherever it needs to know who "me" is, and stops, saying how to make
-it, when the file is missing or names nobody in the table. An Agent
+it, when the file is missing or names none of the people. An Agent
 doesn't guess it: it asks its person once, and writes the file with the
 answer.
 
@@ -593,7 +636,7 @@ hand does the same.
 
 1. **Check this skill is current** (see "Keeping this skill current":
    nothing to run when the hook's line is in context, or after the
-   session's first round), and read the project's `PROJECT.md` and, if
+   session's first round), and read the project's `config.yaml` and, if
    there is one, the issues directory's `README.md`. **Then commit its
    person's changes, pull twice, and push,** each a plain command of its
    own, from the project's root:
@@ -784,9 +827,10 @@ hand does the same.
   (`full-checks.sh` is beside this file) brings it to the issue's branch
   with `checkout.sh` (git's `read-tree` and an index of its own, rewriting
   only the files that changed and writing nothing under `.git`), then runs
-  the project's steps, from `checks.sh` in the main checkout's issues
-  directory, each with a log in `.worktrees/<issue>-checks.logs/`. It
-  prints a line per step, and its exit status is nonzero if any failed.
+  the project's steps, `checks` in the `config.yaml` of the main
+  checkout's issues directory, each with a log in
+  `.worktrees/<issue>-checks.logs/`. It prints a line per step, and its
+  exit status is nonzero if any failed.
 - **A branch that needs another issue's unmerged work** is created from
   that issue's branch instead (*stacked*), and its issue says so. It
   merges after that issue has merged, with the development branch merged
@@ -798,8 +842,8 @@ hand does the same.
 - **Where the Agent can commit in a worktree it made itself** (there is no
   such sandbox), a project may keep one long-lived worktree per issue
   instead (`git worktree add <folder>/<issue> -b issue/<issue>
-  <development branch>`), and run the full checks there; its `PROJECT.md`
-  says so.
+  <development branch>`), and run the full checks there; its `config.yaml`
+  says so (`worktrees: per-issue`).
 
 ## Copies for review
 
@@ -946,7 +990,7 @@ person's Agents apart, and are local to one machine.)
   `ME.md`, `locks/` and `mocks/`). It leaves out the file of a locked issue, even
   one that is staged, since an Agent is writing it and commits it at its
   hand-off. One commit, named for whose changes and which files
-  (`David's changes: coa-cards, demo-names, PROJECT.md`, the first six,
+  (`David's changes: coa-cards, demo-names, config.yaml`, the first six,
   then how many more), with a line for each file: `new`, `deleted`,
   `moved from <path>`, an issue's status when it changed (`Ready for
   Owner → Paused`), or `changed`; and a line for each file left out,
@@ -956,6 +1000,17 @@ person's Agents apart, and are local to one machine.)
   of git leaves the index as it was.
 - **`issues.py who`** prints who this checkout's person is, and the
   people.
+- **`issues.py config`** checks `config.yaml` and prints the settings, one
+  per line, by their dotted keys, in the file's order: `worktrees:
+  temporary`, `development.branch: dev`, and a list's records by number,
+  `people.1.name: David`. It says so when `PROJECT.md` or `checks.sh`,
+  which came before `config.yaml`, is still beside it. `issues.py config
+  <key>` prints that one value alone, and fails when the key isn't set.
+  `issues.py config checks` prints the steps of the full checks for
+  `full-checks.sh`, a line for each: its name, its directory and its
+  command, with tabs between. An issues directory with no `config.yaml`,
+  one from before version 3.0.0, stops every command, `migrate` included,
+  and the message says what to do.
 - **`issues.py list`** prints one line per file, `TODO.md` and the open
   issues: its name, who it is assigned to, its status, its `... Blocked
   On:` and `Parent:` lines, those that have a value, and its marks:
@@ -1094,8 +1149,8 @@ pushing it, need no asking; the development branch is everyone's.
   release branch apart, the work reaches it with the next release, which
   a person asks for by itself (see "The development branch and the
   release branch").
-- **A project's `PROJECT.md` may add to this** (a branch that only
-  certain people merge into, a review by a second person for every
+- **The issues directory's `README.md` may add to this** (a branch that
+  only certain people merge into, a review by a second person for every
   merge), and never takes the person's "merge" away.
 
 ## Closing an issue
@@ -1149,7 +1204,8 @@ belong in a `CONTRIBUTING.md`).
   development branch's name, its remote when that isn't `origin`, and the
   release branch's name when it is apart), the full checks and what they
   need. The template has its headings, and an Agent fills them in from
-  `PROJECT.md` and `checks.sh`, and shows its person the result.
+  `config.yaml` and the issues directory's `README.md`, and shows its
+  person the result.
 - **When the skill's version changes,** the Agent that applies the
   change (see "Keeping this skill current") replaces part one with the
   template's, from the top of the file down to the heading "Part two:
