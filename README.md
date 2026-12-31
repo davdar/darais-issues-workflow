@@ -71,11 +71,12 @@ for people setting it up.
        sh ~/.claude/skills/darais-issues-workflow/issues-setup.sh --new
 
    It starts the branch in `issues/`, with a `.gitignore` (`/ME.md`,
-   `/TODO.md`, `/locks/` and `/mocks/`, each person's own), `config.yaml`
-   from the template, `open/unassigned/` and `closed/`, and pushes it to
-   the project's `origin`. (A project with no remote is set up the
-   same way: the branch is kept in the project's own repository, and the
-   issues are pulled and pushed between `issues/` and that repository.)
+   `/TODO.md` and `/locks/`, each person's own, and `/mocks/`, which is
+   published apart from the branch), `config.yaml` from the template,
+   `open/unassigned/` and `closed/`, and pushes it to the project's
+   `origin`. (A project with no remote is set up the same way: the branch
+   is kept in the project's own repository, and the issues are pulled and
+   pushed between `issues/` and that repository.)
    Two options are for issues that the project's repository shouldn't
    have (`SKILL.md`, "Where the issues live"):
    - **`--new --from <url>`** keeps them in a repository of their own,
@@ -206,6 +207,11 @@ standing for `python3 ~/.claude/skills/darais-issues-workflow/issues.py`:
   round, a pause say, `make issues-push` commits the same way and
   pushes; `make issues-pull` pulls. Nothing does them behind your back:
   only a round you started, or the targets you ran.
+- **The files an Agent leaves for you to look at,** in
+  `issues/mocks/<issue>/`, are shared the same way: a pull brings those of
+  every open issue, and a push publishes those of your own issues. They
+  aren't in the `issues` branch, but in a ref for each issue, which is
+  deleted when the issue closes (`SKILL.md`, "Copies for review").
 - **Work reaches the development branch when you write "merge"** in the
   issue, in answer to your Agent's merge request. It never merges unasked.
   Where the project has a release branch apart, work reaches that when
@@ -276,7 +282,8 @@ under `.claude/skills/` (protected by default).
   where it doesn't allow them. Exclude them from the sandbox, and allow
   them, since an excluded command runs outside the sandbox, where
   `autoAllowBashIfSandboxed` doesn't approve it. (The workflow has an
-  Agent push three things, and nothing else: the `issues` branch, an
+  Agent push four things, and nothing else: the `issues` branch, the
+  issues' mocks (`refs/mocks/<issue>`, deleted when the issue closes), an
   issue's own branch, and, once a person has written "merge", the
   development branch. A project that cuts releases on a branch apart has
   it push what its own steps say, once a person has asked for the

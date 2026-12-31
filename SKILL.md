@@ -283,8 +283,8 @@ hasn't applied yet.
 
 In the issues directory:
 
-- `.gitignore`: `/ME.md`, `/TODO.md`, `/locks/` and `/mocks/`, which are
-  each checkout's own.
+- `.gitignore`: `/ME.md`, `/TODO.md` and `/locks/`, which are each
+  checkout's own, and `/mocks/`, which is published apart from the branch.
 - `config.yaml`: the project's settings, and nothing else (see "The
   project's settings"). The steps of the full checks are among them:
   `full-checks.sh`, beside this file, runs them.
@@ -299,8 +299,9 @@ In the issues directory:
 - `closed/<issue>.md`: a closed one.
 - `locks/`: the locks held, one file each (ignored by git).
 - `mocks/<issue>/`: files for an issue's Owner to look at: copies of its
-  branch's files, and mocks made to ask a question (ignored by git: see
-  "Copies for review").
+  branch's files, and mocks made to ask a question. The branch `issues`
+  ignores them: they are published by a ref of their own,
+  `refs/mocks/<issue>` (see "Copies for review").
 
 An issue's name is unique across all of these folders, open and closed:
 its branch, its lock, and other issues' `Parent:` and `Agent Blocked On:`
@@ -376,9 +377,11 @@ doesn't share. `issues.ignored-by` says which.
   A round starts by committing its person's changes, pulling it and
   pushing it, and every hand-off ends by pushing it (see "A round"); a
   person does the same by hand with `make issues-pull` and `make
-  issues-push`. Nothing else pulls or pushes it: `issues.py list` and
-  `make watch` read the local files only, and `issues.py log` the local
-  history.
+  issues-push`. The issues' mocks, each issue's in a ref of its own, are
+  fetched and pushed along with it, by the same rounds, hand-offs and
+  `make` targets (see "Copies for review"). Nothing else pulls or pushes
+  them: `issues.py list` and `make watch` read the local files only, and
+  `issues.py log` the local history.
 - **Issue files are committed in the issues directory:** its person's
   changes all together, by `issues.py commit` at the start of a round,
   and the Agent's own by name: `git -C issues add <file>`, then `git -C
@@ -412,12 +415,14 @@ doesn't share. `issues.ignored-by` says which.
   be named at the root, it is named in full: `refs/heads/issues`.
 - **Issues with no remote** (a repository of their own whose folder is
   the one copy) are committed as everywhere, and **wherever this file
-  pulls or pushes the `issues` branch, that is skipped:** a round's step 1
-  is `issues.py commit` alone, a hand-off is committed and not pushed, and
-  assigning is `issues.py assign` alone. The scripts know it by the
-  folder's repository having no `origin`: `make issues-pull`, `make
-  issues-push` (which still commits) and `issues.py assign --sync` say
-  that there is nothing to pull or push.
+  pulls or pushes the `issues` branch, that is skipped,** and so are the
+  fetch and the push of the mocks, and `issues.py mocks`, since there is
+  nowhere to publish them to: a round's step 1 is `issues.py commit`
+  alone, a hand-off is committed and not pushed, and assigning is
+  `issues.py assign` alone. The scripts know it by the folder's
+  repository having no `origin`: `make issues-pull`, `make issues-push`
+  (which still commits), `issues.py assign --sync` and `issues.py mocks`
+  say that there is nothing to pull or push, or nowhere to publish to.
 - **A project that is new to the workflow** gets its branch from
   `issues-setup.sh --new`, which starts it in the folder with a
   `.gitignore`, `config.yaml` from the template (what is under `issues`
@@ -640,14 +645,16 @@ hand does the same.
    nothing to run when the hook's line is in context, or after the
    session's first round), and read the project's `config.yaml` and, if
    there is one, the issues directory's `README.md`. **Then commit its
-   person's changes, pull twice, and push,** each a plain command of its
-   own, from the project's root:
+   person's changes, pull twice, push, and bring in the mocks,** each a
+   plain command of its own, from the project's root:
 
        python3 <checkout>/issues.py commit
        cd issues
        git pull --rebase --autostash origin issues
        git push origin issues
+       git fetch --prune origin '+refs/mocks/*:refs/fetched-mocks/*'
        cd ..
+       python3 <checkout>/issues.py mocks
        git pull --ff-only <remote> <development branch>
 
    `issues.py commit` is the round's first act in the issues directory:
@@ -665,13 +672,19 @@ hand does the same.
    others assigned, moved and answered. The push publishes the commit:
    it is run when `commit` made one, or when the folder is ahead of the
    remote for another reason, such as an earlier push that failed (after
-   the pull, `git status -sb` there says `ahead`). The pull of
-   the code lets work start from what others merged, and is always a
-   fast-forward: the main checkout has no commits of its own. If a pull
-   or the push fails for want of a network, the Agent says so and goes
-   on. (Issues with no remote are neither pulled nor pushed: see "Where
-   the issues live". Where the development branch has none, its pull is
-   skipped: see "The development branch and the release branch".)
+   the pull, `git status -sb` there says `ahead`). The fetch brings
+   everyone's mocks, and `issues.py mocks` puts them in `mocks/`, so that
+   its person can look at what any issue's Owner was given (see "Copies
+   for review"). It comes after the pull, which says which issues are
+   open and whose they are; and the commands that it prints, of a push or
+   a deletion still to do, are run then too, in the issues directory. The
+   pull of the code lets work start from what others merged, and is
+   always a fast-forward: the main checkout has no commits of its own. If
+   a pull, the fetch or a push fails for want of a network, the Agent
+   says so and goes on. (Issues with no remote are neither pulled nor
+   pushed, nor are their mocks: see "Where the issues live". Where the
+   development branch has none, its pull is skipped: see "The development
+   branch and the release branch".)
 2. **Everything its person wrote is published** at the start of every
    round, half written or not, in their own issues and in others': an
    answer they are still writing, a box they ticked (a pause, say), an
@@ -745,15 +758,23 @@ hand does the same.
    the rest: keep working on everything it doesn't affect, and hand the
    issue to the Owner only when nothing is left that doesn't need them.
 6. **Every hand-off is pushed.** Once an issue is released to its Owner,
-   its file is committed in the issues directory and the `issues` branch
-   is pushed; if the issue's branch has new commits, that branch is pushed
-   too (`git push <remote> issue/<issue>`). So is the file after an
-   `assign`, an `ask` or an `answer`, and so is its person's commit of
-   step 1. Nothing else is pushed: the development branch only by a merge
-   that a person asked for, and a release branch only by a release that a
-   person asked for. (Issues with no remote are committed at a hand-off,
-   and not pushed; and where the development branch has no remote, no
-   issue's branch is pushed.)
+   its file is committed in the issues directory, its copies for review by
+   `issues.py mocks` (once they are made, from the project's root), and
+   both are pushed, the `issues` branch and the issue's mocks:
+
+       cd issues
+       git push origin issues refs/mocks/<issue>
+       cd ..
+
+   (The branch alone, when `issues.py mocks` doesn't name the ref among
+   those to push: the issue has no mocks, or no new ones.) If the issue's
+   branch has new commits, that branch is pushed too (`git push <remote>
+   issue/<issue>`). So is the file after an `assign`, an `ask` or an
+   `answer`, and so is its person's commit of step 1. Nothing else is
+   pushed: the development branch only by a merge that a person asked for,
+   and a release branch only by a release that a person asked for. (Issues
+   with no remote are committed at a hand-off, and not pushed; and where
+   the development branch has no remote, no issue's branch is pushed.)
 7. **New work found along the way** becomes a new issue, assigned to the
    same person, with `Parent:` naming the issue it came from
    (`issues.py new <issue> --status working --parent <issue>`): written
@@ -763,16 +784,16 @@ hand does the same.
    in the round may be "Ready for Agent" again before the round's last
    issue is done. So when everything the round took is handed off, and
    none of its subagents is still working, the Agent runs step 1's
-   commands again (the commit, the pulls and the push) and the triage of
-   step 2. If `TODO.md` or an issue of its person's is ready, the round
-   goes on with it, as steps 3 to 7 say, and then looks again. The round
-   ends when a look finds nothing ready. The Agent doesn't wait for its
-   person: it looks once when its work is done, and doesn't poll. A look
-   is also due when the Agent has nothing to do but wait for a subagent:
-   an issue that became ready is taken then, if its work can go on
-   beside the subagent's. The Agent reports once, at the end, on all
-   that the round did, and says in a line what it picked up along the
-   way.
+   commands again (the commit, the pulls, the push, and the fetch of the
+   mocks with `issues.py mocks`) and the triage of step 2. If `TODO.md` or
+   an issue of its person's is ready, the round goes on with it, as steps
+   3 to 7 say, and then looks again. The round ends when a look finds
+   nothing ready. The Agent doesn't wait for its person: it looks once
+   when its work is done, and doesn't poll. A look is also due when the
+   Agent has nothing to do but wait for a subagent: an issue that became
+   ready is taken then, if its work can go on beside the subagent's. The
+   Agent reports once, at the end, on all that the round did, and says in
+   a line what it picked up along the way.
 
 ## Branches and worktrees
 
@@ -880,18 +901,49 @@ issues directory, at each hand-off.
 - **The branch stays the truth.** A copy is never edited to change the
   work, and never copied back: the Owner answers in the issue, and the
   change is made on the branch.
-- **The copies are never committed:** the issues directory's `.gitignore`
-  has `/mocks/`. A page or a built program can be megabytes, and each
-  copy committed would stay in the history of the `issues` branch, which
-  everyone clones. So the folder is each checkout's own: the copies are
-  on the Owner's machine, made there by their Agent, and nobody else has
-  them. Another person reads the branch, or has their own Agent make the
-  copies. A mock made to ask a question (a picture of a screen that
-  doesn't exist yet) is in the same folder, and is local too: what
-  everyone must see of it is said in the issue's text.
+- **A mock made to ask a question** (a picture of a screen that doesn't
+  exist yet) is in the same folder.
+- **The copies are never committed to the `issues` branch:** the issues
+  directory's `.gitignore` has `/mocks/`. A page or a built program can
+  be megabytes, and each copy committed there would stay in the history
+  of the branch, which everyone clones, for good.
+- **They are published as a ref of their own for each issue,**
+  `refs/mocks/<issue>`, on the remote of the issues. It is no branch: an
+  ordinary clone or pull doesn't bring it, and no list of branches has
+  it. Each publication is a commit of the whole folder, on top of the
+  last. The ref is deleted when the issue closes, and nothing else has
+  those commits, so git gives their space back in time.
+- **Everyone who pulls the issues gets every issue's mocks,** in the same
+  folder, `mocks/<issue>/`. After the pull, in the issues directory,
+
+      git fetch --prune origin '+refs/mocks/*:refs/fetched-mocks/*'
+
+  fetches them all, and forgets those that were deleted. Then `issues.py
+  mocks`, from the project's root, updates the folders to what was
+  fetched. A round does both in its step 1, and `make issues-pull` does
+  both for a person.
+- **Only the side of an issue's Owner publishes,** at every hand-off:
+  `issues.py mocks` commits the folder of each issue of its person's that
+  has changed, and prints the push, `git push origin
+  refs/mocks/<issue>`, which goes with the push of the `issues` branch
+  (step 6 of "A round", or `make issues-push`). What is published is the
+  folder as it is, a removed file or a removed folder included.
+- **Nothing that someone changed is written over, and nothing is
+  forced.** `issues.py mocks` says so in each of these cases, changes
+  nothing, and says what to do:
+  - The folder has changes of its own, and newer mocks are published: it
+    is updated once the folder is removed, or moved elsewhere.
+  - The folder of someone else's issue has changes of its own, and
+    nothing newer is published: they stay on this machine.
+  - Two checkouts published, neither with the other's in it (one person's
+    two machines, say): the push of the second is refused. It fetches,
+    the folder is put right by hand, and the command that it is given
+    makes the next publication go on top of the first.
 - **When the issue closes, its folder is removed,** by `issues.py close`
   (see "Closing an issue"): the development branch has the files now, and
-  a copy left behind looks like the real file.
+  a copy left behind looks like the real file. In everyone else's
+  checkout, `issues.py mocks` removes it after the pull that brings the
+  closed issue, unless it has something that was never published.
 
 ## The script, and locks
 
@@ -975,17 +1027,20 @@ person's Agents apart, and are local to one machine.)
   it is tracked, plainly when it was never committed); and commits just
   that file, with whatever was uncommitted in it (the final notes), as
   `<issue>: closed`, leaving anything else staged or changed as it was.
-  Then it removes the issue's lock, if any, and `mocks/<issue>/`. It
-  prints what it did, then what is left to do outside the issues
-  directory, which isn't the script's: the branch and the checks checkout
-  of step 3, as commands to run where they exist (the branch's deletion on
-  a remote, once for each remote of the project's repository that has it);
-  and the open issues whose `Agent Blocked On:` line names this one, each
-  with what still blocks it, or `issues.py unblock <name>` when nothing
-  does. It unblocks nothing itself, and neither pulls nor pushes. It
-  refuses `TODO`, a name that is no open issue, an issue whose
-  `closed/<issue>.md` exists, and an issues directory that isn't in a git
-  repository, and then changes nothing.
+  Then it removes the issue's lock, if any, `mocks/<issue>/` and
+  `refs/mocks/<issue>`. It prints what it did, then what is left to do
+  outside the issues directory, which isn't the script's: the branch and
+  the checks checkout of step 3, as commands to run where they exist (the
+  branch's deletion on a remote, once for each remote of the project's
+  repository that has it); then, if the issue had mocks and the issues
+  have a remote, the deletion of the published ones, to run in the issues
+  directory (`git push origin --delete refs/mocks/<issue>`); and the open
+  issues whose `Agent Blocked On:` line names this one, each with what
+  still blocks it, or `issues.py unblock <name>` when nothing does. It
+  unblocks nothing itself, and neither pulls nor pushes. It refuses
+  `TODO`, a name that is no open issue, an issue whose `closed/<issue>.md`
+  exists, and an issues directory that isn't in a git repository, and then
+  changes nothing.
 - **`issues.py commit`** commits every change in the issues directory,
   whatever each file's status: changed, new and deleted files, as `git
   status` shows them (the directory's `.gitignore` keeps out `TODO.md`,
@@ -1000,6 +1055,29 @@ person's Agents apart, and are local to one machine.)
   pulls nor pushes. It is the first step of a round, and of `make
   issues-push`. It stages only what it commits, by path, and a failure
   of git leaves the index as it was.
+- **`issues.py mocks`** brings the folders `mocks/<issue>/` and the refs
+  they are published as into step (see "Copies for review"), and prints a
+  line for each issue where it did something, or left something to its
+  person. `refs/mocks/<issue>`, here, is what the folder was last
+  published as, or last updated to; `refs/fetched-mocks/<issue>` is what
+  the remote had at the last fetch. For each issue:
+  - closed: its folder is removed, unless it has something that was never
+    published, and so is its `refs/mocks/<issue>`;
+  - open, with newer mocks fetched: the folder is updated to them, unless
+    it has changes of its own, or two checkouts have published;
+  - open and its person's, with nothing newer fetched: a folder that has
+    changed is committed, on top of the last publication.
+
+  Every file in the folder counts, one that git is told to ignore
+  elsewhere included. At the end it prints the commands that are left, to
+  be run in the issues directory: the push of the refs of its person's
+  issues that the remote doesn't have yet, and the deletion of the closed
+  issues' refs that it still has, both as of the last fetch. It neither
+  fetches nor pushes, and never touches the issues directory's index or
+  branch. `issues.py mocks --refs` does the same, and prints only the
+  refs to push, one per line, for `make issues-push`. Without `ME.md` it
+  commits nothing, and says why; and where the issues have no remote, it
+  says so and does nothing.
 - **`issues.py who`** prints who this checkout's person is, and the
   people.
 - **`issues.py config`** checks `config.yaml` and prints the settings, one
@@ -1171,8 +1249,17 @@ ready):
    keeping `Assigned:`, as the record of whose it was, and `Parent:` if
    it names one; moves the file from its folder of `open/` to `closed/`;
    commits just that file, as `<issue>: closed`; and removes the issue's
-   lock and its copies for review, `mocks/<issue>/` (see "The script, and
-   locks"). Then push the `issues` branch, if it has a remote.
+   lock and its copies for review, `mocks/<issue>/` and
+   `refs/mocks/<issue>` (see "The script, and locks"). Then, if the
+   issues have a remote, push the `issues` branch, and delete the
+   published mocks, if it had any, each a plain command in the issues
+   directory:
+
+       git push origin issues
+       git push origin --delete refs/mocks/<issue>
+
+   The branch goes first, so that whoever pulls in between finds the
+   issue closed, and doesn't publish its mocks again.
 3. Delete the issue's branch, in the main checkout: `git branch -d
    issue/<issue>`, and on the remote, if it was pushed there, `git push
    <remote> --delete issue/<issue>`, so that the remote lists only work in

@@ -166,6 +166,10 @@ project's root.
       git -C issues pull --rebase --autostash origin issues
       git -C issues push origin issues
 
+  The two targets also bring in and share the files that agents leave
+  for people to look at (see "Branches and merging"), which these three
+  commands don't.
+
   Nothing pulls or pushes behind your back, so what others pushed shows
   after your next pull, or your agent's next round.
 - **Two people who changed one file** see the pull stop on a conflict.
@@ -182,9 +186,13 @@ project's root.
 - **What your agent wants you to look at, it copies into
   `issues/mocks/<name>/`:** a document, a page to open, a file you asked
   to see, as it is on the issue's branch. Its hand-off lists the copies,
-  so you needn't switch branches. git ignores the folder: the copies are
-  on your machine alone, they are removed when the issue closes, and
-  changing one changes nothing. Say what should change in the issue.
+  so you needn't switch branches. The copies are shared: `make
+  issues-pull`, or your agent's next round, brings those of everyone's
+  issues. They aren't in the branch `issues`, which would keep them for
+  good, and are removed everywhere when the issue closes. Changing one
+  changes nothing: say what should change in the issue. (If you did
+  change one, the next version waits until you remove your folder, and
+  the pull says so.)
 - **Branches are never rebased, and nothing is pushed with force.** To
   catch up, the development branch is merged into the issue's branch.
 - **An agent merges into the development branch only when a person has
