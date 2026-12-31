@@ -24,13 +24,13 @@ an issue's branch, a checkout against its remotes, and a release. The
 fifth is a round, "make progress on issues": it has the order in which an
 Agent makes the other four's transitions. It is a machine of its own for
 two reasons. The order of a round (`SKILL.md`, "A round") is a rule about
-no single issue, branch or checkout: the skill is checked before anything
+no single issue, branch or checkout: the skill is updated before anything
 is pulled, an issue is locked before it is read, the round looks again
-before it reports. And two of the settings, `skill.kind` and
-`skill.updated-by`, change nothing but a round's first step. `TODO.md`
-and the skill's own version need no machine: `TODO.md` is an issue with
-fewer transitions (in "1. An issue"), and the skill's version is one
-transition of a round (`CheckSkill`).
+before it reports. And one of the settings, `skill.kind`, changes nothing
+but a round's first step. `TODO.md` and the skill itself need no machine:
+`TODO.md` is an issue with fewer transitions (in "1. An issue"), and the
+skill's checkout and its version are two transitions of a round
+(`UpdateSkill` and `CheckSkill`).
 
 **Who acts.** A *person* of the project; a person's *Agent*, which is the
 main session of an AI agent in that person's checkout; and a *subagent*
@@ -64,64 +64,114 @@ An unassigned issue has no Owner: everyone is another person to it.
   changes it. An entry without this part is the same in every project.
 - *From:* the sections of `SKILL.md` that it comes from.
 
-**A diagram draws the arrows that the text names.** Each is a Mermaid
-`stateDiagram-v2`, of one enum of states. A machine whose state has parts
-that change on their own (an issue's status box, its lock, its response
-block) has one diagram for each part, not one diagram of their
-combinations: an issue has six boxes, three locks, three blocks and two
-assignments, and a hundred combinations say less than four small
-diagrams and the list of what goes together ("How the parts go
-together"). In a part's diagram, a transition has an arrow where it
-changes that part. Where a transition may be made from more states than
-are drawn, its entry says so.
+**There are four diagrams, one for each thing that the protocol is
+about:** an issue (machine 1), an issue's branch (machine 2), the
+project's repository (machines 3 and 4: a checkout against its remotes,
+and a release) and a round (machine 5). Each is a Mermaid
+`stateDiagram-v2`, drawn as boxes inside boxes:
+
+- **A box with states in it is a part:** something that is in one of
+  those states at a time. An issue's status box is a part, with six
+  states; its lock is another, with three.
+- **A box with parts in it has all of them at once,** each in a state of
+  its own: an open issue has a status box, a lock, a last response block
+  and an assignment. Their combinations are over a hundred, and say less
+  than four parts side by side and the list of what goes together ("How
+  the parts go together").
+- **An arrow joins two states of one part,** or two states of which one
+  is itself a box ("no issue" to "open", "open" to "closed"). No arrow
+  goes from one part into another. A transition that changes two parts
+  has an arrow in each: `Take` ticks "Agent Working" in the status box,
+  and takes the lock.
+- **`[*]` in a part** points at the states that it can start in.
+
+A transition has an arrow where it changes a part. Where it may be made
+from more states than are drawn, its entry says so.
 
 ### How the names correspond
 
 A machine is a module of the crate (`protocol/src/issue.rs` is `issue`).
-Above each diagram, a line names the two enums it is a picture of, as
-"States: `issue::Status`. Transitions: `issue::Transition`."
+Above each diagram, after the sentence that names it, a line names the
+enums that it is a picture of, as "States: `issue::Issue`,
+`issue::Status`. Transitions: `issue::Transition`."
 
-- **A state in a diagram is a variant of the states' enum,** under the
-  same name. A line `state "Ready for Owner" as ReadyForOwner` gives one
-  its name in the workflow's words.
-- **An arrow's label starts with a variant of the transitions' enum.**
-  What follows it, if anything, says which of the transition's outcomes
-  the arrow is: `Release owner`, `PullIssues conflict`.
+- **A state in a diagram is a variant of a states' enum.** Its name
+  there is the enum's, an underscore and the variant's:
+  `Status_ReadyForOwner` is `issue::Status::ReadyForOwner`. (So a name
+  that two enums have, such as the `InStep` of the issues directory and
+  of the development branch, is two states.) A line
+  `Status_ReadyForOwner : Ready for Owner` gives a state the name that
+  the picture shows, in the workflow's words.
+- **A box is something of the model too, under its name there.** A part
+  is an enum of states: `state Status { ... }` holds the states of
+  `issue::Status`, all of them and nothing else. A box of parts is a
+  struct with a field for each part (`Branch` is `branch::Branch`, which
+  has a `Phase` and an `OnRemote`), or a state that carries such a
+  struct (`Issue_Open` is `issue::Issue::Open`, which carries an
+  `OpenIssue`). No box is in a picture only. (An enum whose states are
+  not inside another box has none drawn: a round's states are the whole
+  of its diagram.)
+- **An arrow's label starts with a variant of the transitions' enum** of
+  the module that its two states are in. What follows it, if anything,
+  says which of the transition's outcomes the arrow is, or how it is
+  made: `Release owner`, `PullIssues conflict`, `Tick by hand`. An arrow
+  that stands for several transitions has them all, with commas between.
+  The transitions that leave a state where it is share one arrow so,
+  since Mermaid draws only one arrow from a state to itself: `Append,
+  LeaveBlock`.
 - **An entry in this file is headed by the same variant,** and the
   function that decides it in the crate has its name in snake case
   (`Take` is `take`; `Open`, `Shut` and `Drop`, which are words of Rust's
-  or of its library, are `open_file`, `shut_file` and `drop_lock`).
+  or of its library, are `open_file`, `shut_file` and `drop_lock`; and a
+  pull, a fetch or a push of machine 3, whose plain name is its
+  command's in `effects.rs`, has a word more: `PullIssues` is
+  `pull_issues_clone`, and `FetchMocks` is `fetch_mocks_refs`).
 
 `test_issues.py` checks it (its class `Protocol`): every diagram names
-its enums; a diagram has only a state's name (`state "..." as A`) and
-the three arrows (`[*] --> A`, `A --> B: label`, `A --> [*]`); the
-states of an enum's diagrams are exactly its variants; the labels of a
-machine's diagrams are exactly the variants of its transitions' enum;
-every module with a transitions' enum has a diagram; and the findings
-that the crate's comments mark are the ones that this file's last
-section lists. It checks names, not arrows: that an arrow agrees with
-the function is checked by reading both.
+its enums; a diagram has only the kinds of line that these have (a name
+for a state or a box, `A : its name`; a box's opening, `state A {`, and
+its closing; and the three arrows, `[*] --> A`, `A --> B: label` and
+`A --> [*]`); every box is an enum, a struct or a state of the model,
+and holds what that has; an arrow joins two states of one enum, and a
+state has one arrow to itself; the states that the diagrams have of an
+enum are exactly its variants; the labels of a machine's arrows are
+exactly the variants of its transitions' enum; every module with a
+transitions' enum is in a diagram; and the findings that the crate's
+comments mark are the ones that this file's last section lists. It
+checks names, not arrows: that an arrow agrees with the function is
+checked by reading both.
 
 ## The settings
 
-The protocol's parameters are the project's settings. Today they are
-`PROJECT.md`'s, in prose (`SKILL.md`, "The project's settings"). They
-are named here by the keys that the issue `config-yaml` gives them in a
-`config.yaml`, so that this file needs no new names when that issue
-merges. In the crate they are `config::Config`.
+The protocol's parameters are the project's settings: the keys of
+`config.yaml`, in the project's issues directory (`SKILL.md`, "The
+project's settings"; `config.template.yaml` has a comment on each). In
+the crate they are `config::Config`.
 
-- **`people`:** who works in the project. With one person, no transition
-  between people can be made: `Ask` has no one to ask, and no issue is
-  another person's.
+**`issues.py` reads the file, and stops on one that it doesn't know**
+**(script)**: a `config.yaml` that is missing (a project from before
+version 3.0.0), a key that is unknown or missing, a value that isn't one
+of a setting's alternatives, a placeholder of the template that is still
+there. Every command of `issues.py` reads it first, so a mistake in the
+settings refuses every transition that `issues.py` carries out, and the
+entries below don't repeat it. `issues.py config` checks the file, and
+prints the settings.
+
+- **`people`:** who works in the project, a record for each: their
+  `name`, their `folder` and their `agent`'s name. With one person, no
+  transition between people can be made: `Ask` has no one to ask, and no
+  issue is another person's.
 - **`issues.repository`** (`project` | `own`): whose branch `issues` is.
   It changes how the issues directory is made (`issues-setup.sh`, or
   `issues-setup.sh --from <url>`), and no transition here: in the issues
   directory, `origin` is the directory's own either way.
 - **`issues.remote`** (`origin` | `none`): with `none`, every pull and
-  every push of the `issues` branch is skipped. A round's first step is
-  `issues.py commit` alone, a hand-off is committed and not pushed, and
-  assigning is `issues.py assign` alone. Never `none` with
-  `issues.repository: project`.
+  every push of the `issues` branch is skipped, "and so are the fetch
+  and the push of the mocks, and `issues.py mocks`, since there is
+  nowhere to publish them to". Of a round's commands in the issues
+  directory, `issues.py commit` alone is left; a hand-off is committed
+  and not pushed; and assigning is `issues.py assign` alone. Never
+  `none` with `issues.repository: project` **(script)**.
 - **`issues.ignored-by`** (`gitignore` | `exclude`): where the line
   `/issues/` is. It changes no transition.
 - **`development.branch`:** the branch that an issue's branch is made
@@ -136,18 +186,24 @@ merges. In the crate they are `config::Config`.
   branch's again, the project has no release branch apart, and machine 4
   has no transitions. With `release.remote: none`, a release is not
   pushed.
-- **`skill.kind`** (`clone` | `link` | `submodule`) and
-  **`skill.updated-by`** (`hook` | `agent`): how a round's `CheckSkill`
-  makes the skill's checkout current. Nothing else.
+- **`skill.kind`** (`clone` | `link` | `submodule`): which commands a
+  round's `UpdateSkill` updates the skill's checkout with (its entry, in
+  "5. A round", has them). Nothing else.
+- **`skill.updated-by`** (`hook` | `agent`): what updates the skill's
+  checkout besides the Agent: with `hook`, a `SessionStart` hook too, at
+  a session's start, outside every round. It changes no transition:
+  `UpdateSkill` is made at the start of every round, whichever this is.
 - **`worktrees`** (`temporary` | `per-issue`): who changes an issue's
   branch, and where (`Create`, `Commit`, `MergeDevelopmentIn`), and what
   `Delete` removes.
-- **`checks`:** the steps that `RunFullChecks` runs (today, the lines of
-  `checks.sh`). With none, it runs nothing and passes (finding 7).
+- **`checks`:** the steps that `RunFullChecks` runs, a record for each:
+  its `name`, its `directory` and the command line to `run`. With none,
+  it runs nothing and passes (finding 7).
 
 `workflow-version`, `issues.directory`, `issues.url` and
 `skill.checkout` name things, and change no transition: they are not in
-the model.
+the model. (A round's `CheckSkill` is given how `workflow-version`
+compares with the skill's own version, as a fact.)
 
 **Where a remote's setting turns a command off.** In the crate, every
 pull and every push is made by one of the functions at the end of
@@ -157,7 +213,8 @@ as skipped, with the setting that skipped it. So "no remote: nothing is
 pushed" is a value that a transition returns, `Skipped(GitPushIssues,
 IssuesHaveNoRemote)`, and finding 10 has the whole list. (The machines
 read the same settings for their states: with no remote, a clone is
-never ahead of one, and a branch is never on one.)
+never ahead of one, a branch is never on one, and an issue has no
+published mocks.)
 
 ## 1. An issue
 
@@ -187,6 +244,102 @@ four parts, which change on their own:
 Its two `... Blocked On:` lines and its `Parent:` line are not parts of
 the state: they are read by a guard (`Release` as `blocked` needs `Agent
 Blocked On:` filled) or written by a transition, and move nothing.
+
+### Diagram
+
+**An issue.**
+States: `issue::Issue`, `issue::Status`, `issue::Lock`, `issue::Response`,
+`issue::Assignment`. Transitions: `issue::Transition`.
+All of machine 1 is in it. `New` makes the issue, and each part's `[*]`
+points at what a new issue can be: one of three boxes ticked; its lock
+free, or held (an issue made with `--status working`); no response
+block; assigned or not. `Close` is drawn from "open" as a whole: it is
+made whatever the parts are, and removes them all, the lock included. In
+the status box, `Tick by hand` is its Owner's own move, drawn where the
+text names it, and every other arrow is a command's; the entry of `Tick`
+has the rest.
+
+```mermaid
+stateDiagram-v2
+    Issue_NoIssue : no issue
+    Issue_Open : open
+    Issue_Closed : closed
+    [*] --> Issue_NoIssue
+    Issue_NoIssue --> Issue_Open: New
+    Issue_Open --> Issue_Closed: Close
+    Issue_Closed --> [*]
+    state Issue_Open {
+        Status : its status box
+        state Status {
+            Status_ReadyForOwner : Ready for Owner
+            Status_ReadyForAgent : Ready for Agent
+            Status_AgentWorking : Agent Working
+            Status_OwnerBlocked : Owner Blocked
+            Status_AgentBlocked : Agent Blocked
+            Status_Paused : Paused
+            [*] --> Status_ReadyForOwner
+            [*] --> Status_ReadyForAgent
+            [*] --> Status_AgentWorking
+            Status_ReadyForOwner --> Status_ReadyForAgent: Tick by hand
+            Status_ReadyForOwner --> Status_Paused: Tick by hand
+            Status_ReadyForAgent --> Status_Paused: Tick by hand
+            Status_Paused --> Status_ReadyForOwner: Tick by hand
+            Status_Paused --> Status_ReadyForAgent: Tick by hand
+            Status_ReadyForOwner --> Status_OwnerBlocked: Tick by hand
+            Status_OwnerBlocked --> Status_ReadyForOwner: Tick by hand
+            Status_ReadyForAgent --> Status_AgentWorking: Take
+            Status_AgentWorking --> Status_ReadyForOwner: Release owner
+            Status_AgentWorking --> Status_ReadyForAgent: Release agent
+            Status_AgentWorking --> Status_AgentBlocked: Release blocked
+            Status_AgentWorking --> Status_AgentWorking: Release working
+            Status_AgentBlocked --> Status_ReadyForAgent: Unblock
+            Status_AgentBlocked --> Status_ReadyForOwner: Unblock awaiting its Owner
+            Status_AgentBlocked --> Status_OwnerBlocked: Unblock awaiting someone else
+            Status_ReadyForOwner --> Status_OwnerBlocked: Ask
+            Status_OwnerBlocked --> Status_ReadyForOwner: Answer
+            Status_ReadyForOwner --> Status_ReadyForAgent: Answer
+        }
+        Lock : its lock
+        state Lock {
+            Lock_Free : free
+            Lock_HeldReadOnly : held, file read-only
+            Lock_HeldWritable : held, file writable
+            [*] --> Lock_Free
+            [*] --> Lock_HeldReadOnly
+            Lock_Free --> Lock_HeldReadOnly: Take
+            Lock_HeldReadOnly --> Lock_HeldWritable: Open
+            Lock_HeldWritable --> Lock_HeldReadOnly: Shut
+            Lock_HeldWritable --> Lock_HeldWritable: Append, LeaveBlock
+            Lock_HeldReadOnly --> Lock_Free: Release
+            Lock_HeldWritable --> Lock_Free: Release
+            Lock_HeldReadOnly --> Lock_Free: Drop
+            Lock_HeldWritable --> Lock_Free: Drop
+        }
+        Response : its last response block
+        state Response {
+            Response_NoBlock : no block
+            Response_Empty : empty, naming a person
+            Response_Written : written in
+            [*] --> Response_NoBlock
+            Response_NoBlock --> Response_Empty: LeaveBlock
+            Response_Written --> Response_Empty: LeaveBlock
+            Response_NoBlock --> Response_Empty: Ask
+            Response_Written --> Response_Empty: Ask
+            Response_Empty --> Response_Written: WriteAnswer
+            Response_Empty --> Response_NoBlock: DeleteBlock
+        }
+        Assignment : whom it is assigned to
+        state Assignment {
+            Assignment_Unassigned : unassigned
+            Assignment_Assigned : assigned to a person
+            [*] --> Assignment_Unassigned
+            [*] --> Assignment_Assigned
+            Assignment_Unassigned --> Assignment_Assigned: Assign
+            Assignment_Assigned --> Assignment_Unassigned: Assign to no one
+            Assignment_Assigned --> Assignment_Assigned: Assign to someone else
+        }
+    }
+```
 
 ### How the parts go together
 
@@ -369,14 +522,19 @@ has no Owner yet: its entry says who makes one for whom.
       text doesn't say what it is for (finding 8).
   - *Changes:* the box; the lock is removed; the file is writable. A
     release to the Owner is a *hand-off*: the file is committed in the
-    issues directory, by name, and the `issues` branch is pushed.
-    `TODO.md` is never committed: git ignores it. For the other three
-    releases the text has no commit and no push (finding 8).
+    issues directory, by name; the issue's copies for review are
+    committed by `issues.py mocks`; "and both are pushed, the `issues`
+    branch and the issue's mocks". `TODO.md` is never committed: git
+    ignores it. For the other three releases the text has no commit and
+    no push (finding 8).
   - *Today:* `issues.py release <issue> owner|agent|blocked|working`;
     then, for a hand-off, `git -C issues add <file>`, `git -C issues
-    commit`, and the push of `PushIssues`.
+    commit`, `issues.py mocks`, and the pushes of `PushIssues` and
+    `PushMocks` as one command, `git push origin issues
+    refs/mocks/<issue>` (the branch alone, when the issue has no new
+    mocks).
   - *Settings:* `issues.remote: none`: the hand-off is committed, and
-    not pushed.
+    not pushed, and its copies stay in their folder.
   - *From:* "The script, and locks"; "A round", steps 5 and 6; "An
     issue".
 - **`Unblock`: an "Agent Blocked" issue becomes ready.**
@@ -477,124 +635,19 @@ has no Owner yet: its entry says who makes one for whom.
   - *Changes:* the final notes are appended; the status boxes and the
     `... Blocked On:` lines are removed, `Assigned:` stays; the file
     moves to `closed/<issue>.md`, as one commit of just that file,
-    `<issue>: closed`; the issue's lock and its `mocks/<issue>/` are
-    removed; the `issues` branch is pushed. Then the branch is deleted
-    (`Delete`, in machine 2), and the issues that were blocked on this
-    one are unblocked (`Unblock`).
-  - *Today:* `issues.py close <issue>`, then the push of `PushIssues`.
-    It prints what is left to do outside the issues directory.
-  - *Settings:* `issues.remote: none`: not pushed.
+    `<issue>: closed`; the issue's lock, its `mocks/<issue>/` and its
+    `refs/mocks/<issue>` are removed; the `issues` branch is pushed;
+    then the published mocks are deleted, if it had any (`DeleteMocks`,
+    in machine 3). Then the branch is deleted (`Delete`, in machine 2),
+    and the issues that were blocked on this one are unblocked
+    (`Unblock`).
+  - *Today:* `issues.py close <issue>`, then the push of `PushIssues`,
+    then `git push origin --delete refs/mocks/<issue>`. `issues.py
+    close` prints what is left to do, outside the issues directory and
+    in it.
+  - *Settings:* `issues.remote: none`: not pushed, and there are no
+    published mocks to delete.
   - *From:* "Closing an issue"; "The script, and locks".
-
-### Diagrams
-
-**An issue, open or closed.** States: `issue::Issue`. Transitions:
-`issue::Transition`.
-
-```mermaid
-stateDiagram-v2
-    state "no issue" as NoIssue
-    [*] --> NoIssue
-    NoIssue --> Open: New
-    Open --> Closed: Close
-    Closed --> [*]
-```
-
-**The status box, as the commands move it.** States: `issue::Status`.
-Transitions: `issue::Transition`. A new issue starts in one of three
-boxes, and `Close` is drawn from "Agent Working", where an Agent that
-closes an issue has it.
-
-```mermaid
-stateDiagram-v2
-    state "Ready for Owner" as ReadyForOwner
-    state "Ready for Agent" as ReadyForAgent
-    state "Agent Working" as AgentWorking
-    state "Owner Blocked" as OwnerBlocked
-    state "Agent Blocked" as AgentBlocked
-    [*] --> ReadyForOwner
-    [*] --> ReadyForAgent
-    [*] --> AgentWorking
-    ReadyForAgent --> AgentWorking: Take
-    AgentWorking --> ReadyForOwner: Release owner
-    AgentWorking --> ReadyForAgent: Release agent
-    AgentWorking --> AgentBlocked: Release blocked
-    AgentWorking --> AgentWorking: Release working
-    AgentBlocked --> ReadyForAgent: Unblock
-    AgentBlocked --> ReadyForOwner: Unblock
-    AgentBlocked --> OwnerBlocked: Unblock
-    ReadyForOwner --> OwnerBlocked: Ask
-    OwnerBlocked --> ReadyForOwner: Answer
-    ReadyForOwner --> ReadyForAgent: Answer
-    AgentWorking --> [*]
-```
-
-**The status box, as its Owner ticks it by hand.** States:
-`issue::Status`. Transitions: `issue::Transition`. These are the moves
-that the text names; the entry of `Tick` has the rest.
-
-```mermaid
-stateDiagram-v2
-    state "Ready for Owner" as ReadyForOwner
-    state "Ready for Agent" as ReadyForAgent
-    state "Owner Blocked" as OwnerBlocked
-    ReadyForOwner --> ReadyForAgent: Tick
-    ReadyForOwner --> Paused: Tick
-    ReadyForAgent --> Paused: Tick
-    Paused --> ReadyForOwner: Tick
-    Paused --> ReadyForAgent: Tick
-    ReadyForOwner --> OwnerBlocked: Tick
-    OwnerBlocked --> ReadyForOwner: Tick
-```
-
-**The lock.** States: `issue::Lock`. Transitions: `issue::Transition`.
-An issue made with `--status working` starts held; `Close` removes the
-lock of the issue it closes.
-
-```mermaid
-stateDiagram-v2
-    state "held, read-only" as HeldReadOnly
-    state "held, writable" as HeldWritable
-    [*] --> Free
-    [*] --> HeldReadOnly
-    Free --> HeldReadOnly: Take
-    HeldReadOnly --> HeldWritable: Open
-    HeldWritable --> HeldReadOnly: Shut
-    HeldWritable --> HeldWritable: Append
-    HeldWritable --> HeldWritable: LeaveBlock
-    HeldReadOnly --> Free: Release
-    HeldWritable --> Free: Release
-    HeldReadOnly --> Free: Drop
-    HeldWritable --> Free: Drop
-    HeldWritable --> [*]
-```
-
-**The last response block.** States: `issue::Response`. Transitions:
-`issue::Transition`.
-
-```mermaid
-stateDiagram-v2
-    state "no block" as NoBlock
-    [*] --> NoBlock
-    NoBlock --> Empty: LeaveBlock
-    Written --> Empty: LeaveBlock
-    NoBlock --> Empty: Ask
-    Written --> Empty: Ask
-    Empty --> Written: WriteAnswer
-    Empty --> NoBlock: DeleteBlock
-```
-
-**The assignment.** States: `issue::Assignment`. Transitions:
-`issue::Transition`. An issue is made in either state.
-
-```mermaid
-stateDiagram-v2
-    [*] --> Unassigned
-    [*] --> Assigned
-    Unassigned --> Assigned: Assign
-    Assigned --> Unassigned: Assign
-    Assigned --> Assigned: Assign
-```
 
 ### `TODO.md`
 
@@ -644,6 +697,60 @@ and the checks having passed on the branch's last commit is its phase.
 The first two are facts that the transitions `RequestMerge` and `Merge`
 are given (`person_wrote_merge`, `contains_development`).
 
+### Diagram
+
+**An issue's branch.**
+States: `branch::Phase`, `branch::OnRemote`. Transitions:
+`branch::Transition`.
+All of machine 2 is in it: a branch's two parts. A transition that makes
+a new commit (`Commit`, `MergeDevelopmentIn`) has an arrow in both: the
+branch is in progress again, and the remote is behind. With
+`development.remote: none`, what the remote has stays absent.
+
+```mermaid
+stateDiagram-v2
+    Branch : the branch of an issue
+    state Branch {
+        Phase : its phase
+        state Phase {
+            Phase_NoBranch : no branch
+            Phase_InProgress : in progress
+            Phase_Checked : checked
+            Phase_MergeRequested : merge requested
+            Phase_Merged : merged
+            Phase_Deleted : deleted
+            [*] --> Phase_NoBranch
+            Phase_NoBranch --> Phase_InProgress: Create
+            Phase_InProgress --> Phase_InProgress: Commit, MergeDevelopmentIn, RunFullChecks failed
+            Phase_InProgress --> Phase_Checked: RunFullChecks passed
+            Phase_Checked --> Phase_InProgress: Commit
+            Phase_Checked --> Phase_InProgress: MergeDevelopmentIn
+            Phase_Checked --> Phase_MergeRequested: RequestMerge
+            Phase_MergeRequested --> Phase_InProgress: Commit
+            Phase_MergeRequested --> Phase_InProgress: MergeDevelopmentIn
+            Phase_Checked --> Phase_Merged: Merge
+            Phase_MergeRequested --> Phase_Merged: Merge
+            Phase_Merged --> Phase_InProgress: Commit
+            Phase_Merged --> Phase_Deleted: Delete
+            Phase_Deleted --> [*]
+        }
+        OnRemote : what the remote has of it
+        state OnRemote {
+            OnRemote_Absent : absent
+            OnRemote_Behind : behind
+            OnRemote_Current : current
+            [*] --> OnRemote_Absent
+            OnRemote_Absent --> OnRemote_Current: Push
+            OnRemote_Behind --> OnRemote_Current: Push
+            OnRemote_Current --> OnRemote_Behind: Commit
+            OnRemote_Current --> OnRemote_Behind: MergeDevelopmentIn
+            OnRemote_Behind --> OnRemote_Current: Merge
+            OnRemote_Current --> OnRemote_Absent: Delete
+            OnRemote_Behind --> OnRemote_Absent: Delete
+        }
+    }
+```
+
 ### Who may do what to a branch
 
 - **A subagent of the Owner's Agent, in a temporary worktree:**
@@ -653,8 +760,8 @@ are given (`person_wrote_merge`, `contains_development`).
 
 The Owner and everyone else read the branch: on the remote, with `git
 diff <development branch>...issue/<issue>`, and through the copies in
-`mocks/<issue>/`. "Nobody works on an issue that isn't assigned to
-them." None of it is checked.
+`mocks/<issue>/`, which every checkout gets (machine 3). "Nobody works
+on an issue that isn't assigned to them." None of it is checked.
 
 ### Transitions
 
@@ -719,7 +826,8 @@ them." None of it is checked.
     result in a line (and the commit they ran on)".
   - *Today:* `sh <checkout>/full-checks.sh <issue>`, from the main
     checkout: it brings `.worktrees/<issue>-checks` to the branch
-    (`checkout.sh`), and runs the project's steps there.
+    (`checkout.sh`), and runs the project's steps there, which are the
+    `checks` of its `config.yaml`.
   - *Settings:* `checks`: with no steps, the script checks the branch
     out, runs nothing, and passes (finding 7). `worktrees: per-issue`:
     "run the full checks there", in the issue's worktree.
@@ -797,56 +905,14 @@ them." None of it is checked.
     first, and there is no checks checkout.
   - *From:* "Closing an issue", step 3.
 
-### Diagrams
-
-**The branch's phase.** States: `branch::Phase`. Transitions:
-`branch::Transition`.
-
-```mermaid
-stateDiagram-v2
-    state "no branch" as NoBranch
-    state "in progress" as InProgress
-    state "merge requested" as MergeRequested
-    [*] --> NoBranch
-    NoBranch --> InProgress: Create
-    InProgress --> InProgress: Commit
-    InProgress --> InProgress: MergeDevelopmentIn
-    InProgress --> InProgress: RunFullChecks failed
-    InProgress --> Checked: RunFullChecks passed
-    Checked --> InProgress: Commit
-    Checked --> InProgress: MergeDevelopmentIn
-    Checked --> MergeRequested: RequestMerge
-    MergeRequested --> InProgress: Commit
-    MergeRequested --> InProgress: MergeDevelopmentIn
-    Checked --> Merged: Merge
-    MergeRequested --> Merged: Merge
-    Merged --> InProgress: Commit
-    Merged --> Deleted: Delete
-    Deleted --> [*]
-```
-
-**What the remote has of the branch.** States: `branch::OnRemote`.
-Transitions: `branch::Transition`. With `development.remote: none`, it
-stays absent.
-
-```mermaid
-stateDiagram-v2
-    [*] --> Absent
-    Absent --> Current: Push
-    Behind --> Current: Push
-    Current --> Behind: Commit
-    Current --> Behind: MergeDevelopmentIn
-    Behind --> Current: Merge
-    Current --> Absent: Delete
-    Behind --> Absent: Delete
-```
-
 ## 3. A checkout against its remotes
 
 A person's checkout has two clones that are pulled and pushed: the
 issues directory, on the branch `issues`, and the project's own
-checkout, on the development branch. In the crate: `checkout.rs`. (What
-a remote has of an issue's branch is machine 2's.)
+checkout, on the development branch. And the issues directory has each
+issue's mocks, the copies for its Owner to look at, which are fetched
+and pushed as a ref of their own. In the crate: `checkout.rs`. (What a
+remote has of an issue's branch is machine 2's.)
 
 ### Its state
 
@@ -854,22 +920,115 @@ a remote has of an issue's branch is machine 2's.)
   no commit that its remote lacks), *ahead* (it has), or *rebase
   stopped* (a pull stopped on a conflict). What others have pushed is
   not in the state: only a pull shows it.
+- **An issue's mocks** (`checkout::Mocks`): the folder `mocks/<issue>/`
+  and its ref in this checkout, `refs/mocks/<issue>`, against the ref of
+  the same name on the issues' remote. *No mocks* (neither has a ref:
+  the issue has no mocks, or none that were published, or it is closed);
+  *ahead* (the folder is committed as this checkout's ref, and the push
+  is left); *in step*; *behind* (a fetch brought newer mocks, which the
+  folder doesn't have yet); or *diverged* (two checkouts published,
+  neither with the other's in it). A checkout has this part once for
+  each issue. The branch `issues` never has the files: its `.gitignore`
+  has `/mocks/`.
 - **The development branch** (`checkout::DevelopmentBranch`): *in step*,
   *ahead* (it has moved, and isn't pushed), or *diverged* (its push was
   refused: each side has commits that the other lacks).
 
 "The remote's `issues` branch is the one master copy of the issues", and
-nothing is ever pushed with force, to either.
+nothing is ever pushed with force: not the issues, not their mocks, not
+the code.
+
+### Diagram
+
+**The project's repository.**
+States: `checkout::IssuesClone`, `checkout::Mocks`,
+`checkout::DevelopmentBranch`, `release::Release`. Transitions:
+`checkout::Transition`, `release::Transition`.
+Machines 3 and 4 are in it. The box "a checkout, against its remotes" is
+machine 3, with its three parts. The other box is machine 4, a release,
+which takes what the development branch has to the release branch ("4. A
+release" has its states and its transitions). With `issues.remote:
+none`, the issues directory stays in step, and an issue's mocks stay at
+"no mocks"; with `development.remote: none`, the development branch
+stays in step. No arrow leaves the development branch's "diverged":
+finding 1.
+
+```mermaid
+stateDiagram-v2
+    Checkout : a checkout, against its remotes
+    state Checkout {
+        IssuesClone : the issues directory, on the branch issues
+        state IssuesClone {
+            IssuesClone_InStep : in step
+            IssuesClone_Ahead : ahead
+            IssuesClone_RebaseStopped : rebase stopped
+            [*] --> IssuesClone_InStep
+            IssuesClone_InStep --> IssuesClone_Ahead: CommitPersonsChanges
+            IssuesClone_InStep --> IssuesClone_Ahead: CommitIssueFile
+            IssuesClone_InStep --> IssuesClone_InStep: PullIssues done
+            IssuesClone_Ahead --> IssuesClone_RebaseStopped: PullIssues conflict
+            IssuesClone_RebaseStopped --> IssuesClone_Ahead: AbortRebase
+            IssuesClone_RebaseStopped --> IssuesClone_InStep: SkipRebase
+            IssuesClone_Ahead --> IssuesClone_InStep: TakeBackAssignment
+            IssuesClone_Ahead --> IssuesClone_InStep: PushIssues accepted
+            IssuesClone_Ahead --> IssuesClone_Ahead: PullIssues done, PushIssues refused
+        }
+        Mocks : the mocks of one issue
+        state Mocks {
+            Mocks_NoMocks : no mocks
+            Mocks_Ahead : ahead
+            Mocks_InStep : in step
+            Mocks_Behind : behind
+            Mocks_Diverged : diverged
+            [*] --> Mocks_NoMocks
+            Mocks_NoMocks --> Mocks_Ahead: ReconcileMocks committed
+            Mocks_InStep --> Mocks_Ahead: ReconcileMocks committed
+            Mocks_Ahead --> Mocks_InStep: PushMocks accepted
+            Mocks_Ahead --> Mocks_Ahead: PushMocks refused
+            Mocks_NoMocks --> Mocks_Behind: FetchMocks newer
+            Mocks_InStep --> Mocks_Behind: FetchMocks newer
+            Mocks_Behind --> Mocks_InStep: ReconcileMocks updated
+            Mocks_Ahead --> Mocks_Diverged: FetchMocks newer
+            Mocks_Diverged --> Mocks_InStep: SettleMocks
+            Mocks_InStep --> Mocks_NoMocks: DeleteMocks
+            Mocks_InStep --> Mocks_NoMocks: ReconcileMocks removed
+        }
+        DevelopmentBranch : the development branch
+        state DevelopmentBranch {
+            DevelopmentBranch_InStep : in step
+            DevelopmentBranch_Ahead : ahead
+            DevelopmentBranch_Diverged : diverged
+            [*] --> DevelopmentBranch_InStep
+            DevelopmentBranch_InStep --> DevelopmentBranch_InStep: PullDevelopment
+            DevelopmentBranch_InStep --> DevelopmentBranch_Ahead: MergeIssueBranch
+            DevelopmentBranch_InStep --> DevelopmentBranch_Ahead: CommitWorkflowFiles
+            DevelopmentBranch_Ahead --> DevelopmentBranch_InStep: PushDevelopment accepted
+            DevelopmentBranch_Ahead --> DevelopmentBranch_Diverged: PushDevelopment refused
+        }
+    }
+    Release : a release, from the development branch to the release branch
+    state Release {
+        Release_Idle : idle
+        Release_Asked : asked
+        Release_Cut : cut
+        [*] --> Release_Idle
+        Release_Idle --> Release_Asked: Ask
+        Release_Asked --> Release_Cut: Cut
+        Release_Cut --> Release_Idle: Push
+    }
+```
 
 ### Who may do what in a checkout
 
 In the issues directory: the checkout's person (`make issues-pull`,
 `make issues-push`, `issues.py assign --sync`), and their Agent, each
 command plain and on its own, since a sandbox lets only that through.
-Never a subagent, which has no issue files. On the development branch:
-the Agent's main session, which "stays in the main checkout" and never
-leaves the development branch. `issues.py list`, `make watch` and
-`issues.py log` read local files only: nothing else pulls or pushes.
+Never a subagent, which has no issue files. Everyone fetches every
+issue's mocks, and only the side of an issue's Owner publishes them. On
+the development branch: the Agent's main session, which "stays in the
+main checkout" and never leaves the development branch. `issues.py
+list`, `make watch` and `issues.py log` read local files only: nothing
+else pulls or pushes.
 
 ### Transitions
 
@@ -900,7 +1059,8 @@ leaves the development branch. `issues.py list`, `make watch` and
   - *From:* "Where the issues live"; "A round", step 2.
 - **`PullIssues`: the issues are pulled.**
   - *Who:* an Agent, as three plain commands (`cd issues`, the pull, `cd
-    ..`); or the person, with `make issues-pull`.
+    ..`); or the person, with `make issues-pull`, which goes on to
+    `FetchMocks` and `ReconcileMocks`.
   - *When:* in step, or ahead. A round commits its person's changes
     first, so that a conflict stops on a commit (finding 17: `make
     issues-pull` doesn't).
@@ -937,7 +1097,7 @@ leaves the development branch. `issues.py list`, `make watch` and
   - *From:* "Assignment".
 - **`PushIssues`: the issues are pushed.**
   - *Who:* an Agent, as plain commands; or the person, with `make
-    issues-push`.
+    issues-push`, which pushes their issues' mocks with it (`PushMocks`).
   - *When:* ahead: "it is run when `commit` made one, or when the folder
     is ahead of the remote for another reason, such as an earlier push
     that failed". After a round's commit, and after every hand-off,
@@ -948,6 +1108,94 @@ leaves the development branch. `issues.py list`, `make watch` and
   - *Today:* `git push origin issues`.
   - *Settings:* `issues.remote: none`: skipped.
   - *From:* "Where the issues live"; "A round", steps 1 and 6.
+- **`FetchMocks`: every issue's mocks are fetched.**
+  - *Who:* an Agent, as a plain command in the issues directory, after
+    the pull; or the person, with `make issues-pull`.
+  - *When:* any state: in a round's first step, and at every look.
+  - *Changes:* `refs/fetched-mocks/<issue>` says what the remote has, for
+    every issue, and those that were deleted there are forgotten. An
+    issue whose mocks someone published is behind; one that this
+    checkout has published too, without the other's, is diverged. Only
+    this brings the mocks: their ref "is no branch: an ordinary clone or
+    pull doesn't bring it". For want of a network: nothing, "the Agent
+    says so and goes on".
+  - *Today:* `git fetch --prune origin
+    '+refs/mocks/*:refs/fetched-mocks/*'`.
+  - *Settings:* `issues.remote: none`: skipped.
+  - *From:* "Copies for review"; "A round", step 1.
+- **`ReconcileMocks`: the folders and the refs are brought into step.**
+  - *Who:* as `FetchMocks`. An Agent runs it after the fetch, and at a
+    hand-off, before the push.
+  - *When:* any state.
+  - *Guard:* it commits the folder of its person's issue, and of no one
+    else's **(script)**, by the checkout's `ME.md`: "Only the side of an
+    issue's Owner publishes". It writes over no folder that has changes
+    of its own **(script)**.
+  - *Changes:* for every issue at once, one of:
+    - closed: its folder is removed, "unless it has something that was
+      never published", and its ref here; the deletion of the published
+      ref is printed, if the remote still has it;
+    - open, and behind: the folder is updated to the mocks that were
+      fetched, and is in step. A folder that "has changes of its own" is
+      left, and stays behind until its person removes it, or moves it
+      elsewhere;
+    - open and its person's, with nothing newer fetched: a folder that
+      has changed is committed, "on top of the last publication", and is
+      ahead; the push is printed;
+    - open and someone else's, with a folder that has changed: nothing,
+      and the changes "stay on this machine";
+    - diverged: nothing. It says so, and gives the command that settles
+      it (`SettleMocks`).
+
+    It "neither fetches nor pushes, and never touches the issues
+    directory's index or branch".
+  - *Today:* `issues.py mocks`, from the project's root. (`issues.py
+    mocks --refs` does the same, and prints only the refs to push, for
+    `make issues-push`.)
+  - *Settings:* `issues.remote: none`: "it says so and does nothing".
+  - *From:* "The script, and locks"; "Copies for review".
+- **`PushMocks`: an issue's mocks are published.**
+  - *Who:* the side of the issue's Owner: their Agent, at every hand-off,
+    and in a round's first step for a push that is still left; or the
+    Owner, with `make issues-push`.
+  - *When:* ahead.
+  - *Guard:* the issue is the checkout's person's **(rule)**: `issues.py
+    mocks` names only their issues' refs, and nothing checks the push
+    itself. Never with force **(rule)**.
+  - *Changes:* accepted: in step. Refused: another checkout of the
+    Owner's published first; it stays ahead, and the next fetch shows
+    that the two have diverged. For want of a network: still ahead, and
+    the next round's `issues.py mocks` prints the push again.
+  - *Today:* `git push origin refs/mocks/<issue>`; at a hand-off, as one
+    command with the branch: `git push origin issues refs/mocks/<issue>`.
+  - *Settings:* `issues.remote: none`: skipped.
+  - *From:* "A round", steps 1 and 6; "Copies for review".
+- **`SettleMocks`: two publications are put in order, by hand.**
+  - *Who:* the checkout's person, or their Agent when told: `issues.py
+    mocks` changes nothing, and leaves it to its person.
+  - *When:* diverged.
+  - *Changes:* "the folder is put right by hand, and the command that it
+    is given makes the next publication go on top of the first". This
+    checkout's ref is then the remote's, and the next `ReconcileMocks`
+    commits the folder on top of it.
+  - *Today:* by hand; then `git -C issues update-ref refs/mocks/<issue>
+    refs/fetched-mocks/<issue>`, which `issues.py mocks` prints.
+  - *From:* "Copies for review".
+- **`DeleteMocks`: machine 1's `Close`, as the issue's mocks see it.**
+  - *Who:* whoever closes the issue: the Owner's Agent, or the Owner.
+  - *When:* any state, at the issue's `Close`.
+  - *Guard:* `Close`'s. And the published ref is deleted after the push
+    of the `issues` branch **(rule)**: "The branch goes first, so that
+    whoever pulls in between finds the issue closed, and doesn't publish
+    its mocks again."
+  - *Changes:* the folder and the ref here are removed, by `issues.py
+    close`; the published ref is deleted, if the issue had mocks; and
+    "nothing else has those commits, so git gives their space back in
+    time". Everyone else's folder goes at their next `ReconcileMocks`.
+  - *Today:* `issues.py close <issue>` (machine 1's `Close`), then `git
+    push origin --delete refs/mocks/<issue>`, in the issues directory.
+  - *Settings:* `issues.remote: none`: nothing is deleted on a remote.
+  - *From:* "Closing an issue", step 2; "Copies for review".
 - **`PullDevelopment`: the code is pulled.**
   - *Who:* the Agent's main session.
   - *When:* in step, or ahead: last in a round's first step, and first
@@ -995,44 +1243,6 @@ leaves the development branch. `issues.py list`, `make watch` and
   - *From:* "Merging into the development branch", step 3; "A round",
     step 6.
 
-### Diagrams
-
-**The issues directory.** States: `checkout::IssuesClone`. Transitions:
-`checkout::Transition`. With `issues.remote: none`, it stays in step,
-and the pulls and pushes are skipped.
-
-```mermaid
-stateDiagram-v2
-    state "in step" as InStep
-    state "rebase stopped" as RebaseStopped
-    [*] --> InStep
-    InStep --> Ahead: CommitPersonsChanges
-    InStep --> Ahead: CommitIssueFile
-    InStep --> InStep: PullIssues done
-    Ahead --> Ahead: PullIssues done
-    Ahead --> RebaseStopped: PullIssues conflict
-    RebaseStopped --> Ahead: AbortRebase
-    RebaseStopped --> InStep: SkipRebase
-    Ahead --> InStep: TakeBackAssignment
-    Ahead --> InStep: PushIssues accepted
-    Ahead --> Ahead: PushIssues refused
-```
-
-**The development branch.** States: `checkout::DevelopmentBranch`.
-Transitions: `checkout::Transition`. No arrow leaves *diverged*: finding
-1.
-
-```mermaid
-stateDiagram-v2
-    state "in step" as InStep
-    [*] --> InStep
-    InStep --> InStep: PullDevelopment
-    InStep --> Ahead: MergeIssueBranch
-    InStep --> Ahead: CommitWorkflowFiles
-    Ahead --> InStep: PushDevelopment accepted
-    Ahead --> Diverged: PushDevelopment refused
-```
-
 ## 4. A release
 
 Where a project has a release branch apart from its development branch,
@@ -1065,11 +1275,11 @@ steps are done in the checkout, and nothing is pushed yet).
   - *Guard:* "The main checkout doesn't leave the development branch for
     it" **(rule)**. "No issue's branch is made from the release branch,
     nor merged into it" **(rule)**.
-  - *Changes:* what the project's steps say: its `PROJECT.md` has them,
-    or says where they are. In this repository
-    (`CLAUDE.md`, "Releases"): a release commit on `dev` that gives the
-    changelog's "Unreleased" entries a version, then the tests at that
-    commit.
+  - *Changes:* what the project's steps say: the issues directory's
+    `README.md` has them, or says where they are written. In this
+    repository (`CLAUDE.md`, "Releases"): a release commit on `dev` that
+    gives the changelog's "Unreleased" entries a version, then the tests
+    at that commit.
   - *Today:* the project's steps.
 - **`Push`: the release is pushed.**
   - *Who:* the Agent's main session.
@@ -1092,16 +1302,9 @@ development branch").
 
 ### Diagram
 
-**A release.** States: `release::Release`. Transitions:
-`release::Transition`.
-
-```mermaid
-stateDiagram-v2
-    [*] --> Idle
-    Idle --> Asked: Ask
-    Asked --> Cut: Cut
-    Cut --> Idle: Push
-```
+A release is in the picture of the project's repository, under "3. A
+checkout against its remotes": the box "a release, from the development
+branch to the release branch".
 
 ## 5. A round
 
@@ -1112,64 +1315,149 @@ nothing checks their order: it is the Agent's to keep. In the crate:
 
 ### Its state
 
-`round::Round`: *start*; *skill checked*; *synced* (its person's changes
-committed, the issues pulled and pushed, the code pulled); *triaged*
-(the Agent knows what is ready, and holds nothing); *working* (it holds
-an issue, or `TODO.md`, or several); *nothing ready* (a look found
-nothing); *reported*; and *stopped* (the round ended before its work,
-because its person must do something first).
+`round::Round`: *start*; *skill updated* (the skill's checkout is
+current, or the Agent goes on with it as it is); *skill checked* (the
+settings are read, the round goes by the skill's text as the checkout
+has it, and the project has applied its version); *synced* (its person's
+changes committed, the issues pulled and pushed, the mocks brought in,
+the code pulled); *triaged* (the Agent knows what is ready, and holds
+nothing); *working* (it holds an issue, or `TODO.md`, or several);
+*nothing ready* (a look found nothing); *reported*; and *stopped* (the
+round ended before its work, because its person must do something
+first).
+
+### Diagram
+
+**A round.**
+States: `round::Round`. Transitions: `round::Transition`.
+All of machine 5 is in it. A round is one thing in one state, so the
+picture has no boxes inside boxes. `CheckSkill stops` is its outcome for
+a new major version, or a project whose version is newer than the
+skill's; the two `conflict` arrows are a pull of the issues that stops
+on a conflict (finding 11).
+
+```mermaid
+stateDiagram-v2
+    Round_Start : start
+    Round_SkillUpdated : skill updated
+    Round_SkillChecked : skill checked
+    Round_Synced : synced
+    Round_Triaged : triaged
+    Round_Working : working
+    Round_NothingReady : nothing ready
+    Round_Reported : reported
+    Round_Stopped : stopped
+    [*] --> Round_Start
+    Round_Start --> Round_SkillUpdated: UpdateSkill
+    Round_Start --> Round_Stopped: FindNoIssuesDirectory
+    Round_SkillUpdated --> Round_Stopped: FindNoIssuesDirectory
+    Round_SkillUpdated --> Round_SkillChecked: CheckSkill
+    Round_SkillUpdated --> Round_Stopped: CheckSkill stops
+    Round_SkillChecked --> Round_Synced: Synchronize
+    Round_SkillChecked --> Round_Stopped: Synchronize conflict
+    Round_Synced --> Round_Triaged: Triage
+    Round_Synced --> Round_NothingReady: Triage
+    Round_Triaged --> Round_Working: TakeNext
+    Round_Working --> Round_Working: TakeNext, HandOff, LookAgain
+    Round_Working --> Round_Triaged: HandOff
+    Round_Triaged --> Round_Synced: LookAgain
+    Round_Triaged --> Round_Stopped: LookAgain conflict
+    Round_NothingReady --> Round_Reported: Report
+    Round_Reported --> [*]
+    Round_Stopped --> [*]
+```
 
 ### Transitions
 
 - **`FindNoIssuesDirectory`: there is nothing to work in.**
-  - *When:* start, and the checkout has no issues directory, or one with
-    no `.git` of its own.
+  - *When:* start, or skill updated (before the settings are read: they
+    are in the issues directory), and the checkout has no issues
+    directory, or one with no `.git` of its own.
   - *Changes:* the Agent asks its person to run `sh
     <checkout>/issues-setup.sh` in their own terminal, "and does nothing
     else": the round is stopped.
   - *From:* "Where the issues live".
-- **`CheckSkill`: the skill is current, and the project has applied its
-  version.**
-  - *When:* start. Once per session: in a later round of the session,
-    nothing is run.
-  - *Changes:* first the skill's checkout is made current; then its
-    version is compared with the project's `workflow-version`:
-    - the same: nothing;
-    - the skill's is newer, and changes nothing on the development
-      branch: the Agent applies `CHANGELOG.md`, sets the project's
-      version, commits and pushes that in the issues directory, and
-      tells its person;
-    - the skill's is newer, and changes files on the development
-      branch: the Agent shows its person those changes, and applies the
-      version once they say yes (`CommitWorkflowFiles` and
-      `PushDevelopment`, in machine 3); "until then the round goes on
-      with the project as it is";
-    - a new major version: the Agent shows its person the migration
-      before applying it, "and does nothing else in that round": stopped;
-    - the project's is newer: "the Agent updates the skill before doing
-      anything else, and stops if it can't".
-  - *Today:* by `skill.updated-by` and `skill.kind`, below.
-  - *Settings:* `skill.updated-by: hook`: `update.sh` ran when the
-    session started, and its line is in context: the Agent runs
-    nothing. (If the line is missing, the hook isn't set up: as
-    `agent`.) `skill.updated-by: agent`, with `skill.kind: clone` or
-    `link`: `cd <checkout>`, `git pull --ff-only`, `cd` back, each a
-    command of its own. With `skill.kind: submodule`: `git submodule
-    update --remote <checkout>`, and if the checkout moved, a commit of
-    it on the development branch (finding 15).
+- **`UpdateSkill`: the skill's checkout is updated.** This entry is the
+  one place where this file says how the skill's checkout is made
+  current: every other mention of it points here.
+  - *When:* start: first in every round, and once in a round. A look
+    doesn't repeat it (`LookAgain`).
+  - *Guard:* for a clone: "The Agent pulls only if `pwd` prints the
+    checkout's path" **(rule)**, since "where the `cd` didn't carry
+    over, the shell is still in the project, whose own branch the pull
+    would move".
+  - *Changes:* the checkout is at the latest commit of the branch that
+    it tracks. "That the clone is up to date already is the usual
+    result". Where the update can't be run (the `cd` didn't carry over,
+    or the command is blocked), or fails (offline, say), "the Agent goes
+    on with the checkout as it is, and says so in its report, once in a
+    session, with the setting that would allow it", and "doesn't try
+    another form". The round is at skill updated either way. A submodule
+    that moved is committed on the development branch (finding 15).
+  - *Today:* by `skill.kind`, below.
+  - *Settings:* `skill.kind: clone` or `link`: `cd <checkout>`, `pwd`,
+    `git pull --ff-only`, then `cd` back to the project, "each a call of
+    its own". `skill.kind: submodule`: `git submodule update --remote
+    <checkout>`, from the project's root; and if the checkout moved,
+    `git add <checkout>` and a commit. `skill.updated-by` changes
+    nothing: "The Agent pulls at the start of a round whether or not the
+    hook's line is in context." These settings are in `config.yaml`, and
+    step 1 has the update "before the project's settings are read":
+    finding 20.
+  - *From:* "Keeping this skill current"; "A round", step 1.
+- **`CheckSkill`: the round goes by the skill's text as the checkout has
+  it, and the project has applied its version.**
+  - *When:* skill updated. Once in a round.
+  - *Changes:* three things, in order.
+    1. **The text.** "A session may have this skill's old text." The
+       Agent reads the version at the top of `SKILL.md` in the checkout,
+       "the file, not the text that the session loaded", and compares it
+       with the version of the text that it last read in the session.
+       "If the file's version is the newer," it "reads the whole of
+       `SKILL.md` again, from the file, before it does anything else in
+       the round". "The round then goes by the file. So the file is read
+       again once for each new version, and not once a round."
+    2. **The settings.** It reads the project's `config.yaml` "and, if
+       there is one, the issues directory's `README.md`".
+    3. **The versions.** It compares the file's version with the
+       project's `workflow-version`:
+       - the same: nothing;
+       - the skill's is newer, and changes nothing on the development
+         branch: the Agent applies `CHANGELOG.md`, sets the project's
+         version, commits and pushes that in the issues directory, and
+         tells its person;
+       - the skill's is newer, and changes files on the development
+         branch: the Agent shows its person those changes, and applies
+         the version once they say yes (`CommitWorkflowFiles` and
+         `PushDevelopment`, in machine 3); "until then the round goes on
+         with the project as it is";
+       - a new major version: the Agent shows its person the migration
+         before applying it, "and does nothing else in that round":
+         stopped;
+       - the project's is newer: "the Agent updates the skill before
+         doing anything else, and stops if it can't". The round has
+         updated it already, or found that it can't (`UpdateSkill`), so
+         in the model the round is stopped, and the Agent tells its
+         person that this checkout of the skill is behind the project.
+  - *Today:* by hand. `issues.py config` checks the project's settings,
+    and prints them.
   - *From:* "Keeping this skill current"; "A round", step 1.
 - **`Synchronize`: step 1's commands.**
   - *When:* skill checked.
   - *Changes:* in order, each a plain command of its own:
-    `CommitPersonsChanges`, `PullIssues`, `PushIssues`,
-    `PullDevelopment` (machine 3). A failure for want of a network: "the
-    Agent says so and goes on". A pull that stops on a conflict:
-    `AbortRebase`, and in the model the round is stopped (finding 11).
+    `CommitPersonsChanges`, `PullIssues`, `PushIssues`, `FetchMocks`,
+    `ReconcileMocks`, the `PushMocks` and the deletions that it printed
+    as still to do, and `PullDevelopment` (machine 3). A failure for
+    want of a network: "the Agent says so and goes on". A pull that
+    stops on a conflict: `AbortRebase`, and in the model the round is
+    stopped (finding 11).
   - *Today:* `issues.py commit`; `cd issues`; `git pull --rebase
-    --autostash origin issues`; `git push origin issues`; `cd ..`; `git
-    pull --ff-only <remote> <development branch>`.
-  - *Settings:* `issues.remote: none`: `issues.py commit` alone, of the
-    first three. `development.remote: none`: the last is skipped.
+    --autostash origin issues`; `git push origin issues`; `git fetch
+    --prune origin '+refs/mocks/*:refs/fetched-mocks/*'`; `cd ..`;
+    `issues.py mocks`; `git pull --ff-only <remote> <development
+    branch>`.
+  - *Settings:* `issues.remote: none`: `issues.py commit` alone, of all
+    but the last. `development.remote: none`: the last is skipped.
   - *From:* "A round", step 1.
 - **`Triage`: what is ready.**
   - *When:* synced.
@@ -1208,15 +1496,19 @@ because its person must do something first).
     affect" before it hands the issue over.
   - *Changes:* in order: the copies for review are put in
     `mocks/<issue>/`, from the branch's commits; machine 1's `Release`;
-    `CommitIssueFile` and `PushIssues`; and, "if the issue's branch has
-    new commits", machine 2's `Push`. `TODO.md` is released, and nothing
-    else. The round is triaged again when the Agent holds nothing more.
+    machine 3's `CommitIssueFile` and `ReconcileMocks`, then its
+    `PushIssues` and `PushMocks` as one push; and machine 2's `Push`:
+    "If the issue's branch has new commits, that branch is pushed too".
+    `TODO.md` is released, and nothing else. The round is triaged again
+    when the Agent holds nothing more.
   - *Today:* `git show issue/<issue>:<path> >
     issues/mocks/<issue>/<name>`; `issues.py release <issue> owner`;
-    `git -C issues add <file>`; `git -C issues commit`; `git push origin
-    issues`; `git push <remote> issue/<issue>`.
-  - *Settings:* `issues.remote: none`: committed, not pushed.
-    `development.remote: none`: the branch isn't pushed.
+    `git -C issues add <file>`; `git -C issues commit`; `issues.py
+    mocks`; `git push origin issues refs/mocks/<issue>`; `git push
+    <remote> issue/<issue>`.
+  - *Settings:* `issues.remote: none`: committed, not pushed, and the
+    copies stay in their folder. `development.remote: none`: the branch
+    isn't pushed.
   - *From:* "A round", steps 5 and 6; "Copies for review".
 - **`LookAgain`: step 1's commands again, and the triage.**
   - *When:* triaged, with nothing left of the last triage and no
@@ -1226,8 +1518,11 @@ because its person must do something first).
     its work is done, and doesn't poll."
   - *Changes:* as `Synchronize`, and the round is synced again: `Triage`
     follows. (While it waits for a subagent, the look has the triage in
-    it, and the round stays working.) "If `TODO.md` or an issue of its
-    person's is ready, the round goes on with it".
+    it, and the round stays working.) It is step 1's commands "of the
+    issues, the mocks and the code, and not the update of this skill's
+    checkout, which is done once in a round": no `UpdateSkill`, and no
+    `CheckSkill`. "If `TODO.md` or an issue of its person's is ready,
+    the round goes on with it".
   - *From:* "A round", step 8.
 - **`Report`: the round ends.**
   - *When:* nothing ready: "The round ends when a look finds nothing
@@ -1235,34 +1530,6 @@ because its person must do something first).
   - *Changes:* "The Agent reports once, at the end, on all that the
     round did, and says in a line what it picked up along the way."
   - *From:* "A round", step 8.
-
-### Diagram
-
-**A round.** States: `round::Round`. Transitions: `round::Transition`.
-
-```mermaid
-stateDiagram-v2
-    state "skill checked" as SkillChecked
-    state "nothing ready" as NothingReady
-    [*] --> Start
-    Start --> Stopped: FindNoIssuesDirectory
-    Start --> SkillChecked: CheckSkill
-    Start --> Stopped: CheckSkill
-    SkillChecked --> Synced: Synchronize
-    SkillChecked --> Stopped: Synchronize conflict
-    Synced --> Triaged: Triage
-    Synced --> NothingReady: Triage
-    Triaged --> Working: TakeNext
-    Working --> Working: TakeNext
-    Working --> Working: HandOff
-    Working --> Triaged: HandOff
-    Working --> Working: LookAgain
-    Triaged --> Synced: LookAgain
-    Triaged --> Stopped: LookAgain conflict
-    NothingReady --> Reported: Report
-    Reported --> [*]
-    Stopped --> [*]
-```
 
 ## How the machines constrain each other
 
@@ -1273,9 +1540,16 @@ stateDiagram-v2
   has no issue files: its brief carries what it needs from the issue,
   and the main session writes what it reports.
 - **A hand-off is three machines' transitions, in order:** the issue's
-  `Release` to its Owner; the checkout's `CommitIssueFile` and
-  `PushIssues`; and the branch's `Push`, if it has new commits. A round
-  has them as `HandOff`. "Nothing else is pushed."
+  `Release` to its Owner; the checkout's `CommitIssueFile`,
+  `ReconcileMocks`, `PushIssues` and `PushMocks`; and the branch's
+  `Push`, if it has new commits. A round has them as `HandOff`. "Nothing
+  else is pushed."
+- **An issue's mocks go by the issue.** `ReconcileMocks` reads what
+  machine 1 says of every issue, after the pull, "which says which
+  issues are open and whose they are": it publishes for its person's
+  issues only, and removes a closed issue's folder. So the mocks are
+  published at a hand-off (`PushMocks`), by the Owner's side, and are
+  gone once the issue is closed (`DeleteMocks`).
 - **Whoever commits what in the issues directory is decided by the
   lock.** `CommitPersonsChanges` takes every changed file but those of
   held issues; a held issue's file is committed by its Agent, by name,
@@ -1295,18 +1569,20 @@ stateDiagram-v2
 - **A close needs the branch merged, or no branch.** `Close` is refused
   while the branch is in progress, checked or merge requested: "close"
   asks for the merge too, and the merge comes first. After `Close`: the
-  branch's `Delete`, and the `Unblock` of every issue whose `Agent
-  Blocked On:` line named this one and names no other open issue.
+  checkout's `PushIssues`, and only then its `DeleteMocks`; the branch's
+  `Delete`; and the `Unblock` of every issue whose `Agent Blocked On:`
+  line named this one and names no other open issue.
 - **Assigning is the checkout's sync around the issue's `Assign`:**
   `PullIssues`, `Assign` (which is a `CommitIssueFile`), `PushIssues`,
   "and only then work". A lost race is settled in the checkout
   (`SkipRebase`, `TakeBackAssignment`), and the issue is the other
   person's.
-- **A round's order:** `CheckSkill`; `Synchronize`; `Triage`; then, one
-  at a time, `TakeNext`, the work, `HandOff` (`TODO.md` first, then an
-  issue that asks for a merge, then the rest); `LookAgain` until a
-  triage finds nothing; `Report`. An Agent never works on an issue that
-  it hasn't taken, and never changes one that it has released.
+- **A round's order:** `UpdateSkill`; `CheckSkill`; `Synchronize`;
+  `Triage`; then, one at a time, `TakeNext`, the work, `HandOff`
+  (`TODO.md` first, then an issue that asks for a merge, then the rest);
+  `LookAgain` until a triage finds nothing; `Report`. An Agent never
+  works on an issue that it hasn't taken, and never changes one that it
+  has released.
 - **A release is outside every round's order.** It is asked for by
   itself, and takes whatever the development branch has when it is cut.
 
@@ -1315,6 +1591,13 @@ stateDiagram-v2
 Each finding has the place, what it says or leaves out, how the model
 treats it for now, and a question for David with the answer I would
 recommend. In the crate, a comment `FINDING <n>` marks each spot.
+
+**David has answered findings 1 to 19: "Yes to all" (2026-12-31).** The
+recommended answers are accepted. Each becomes a change of the workflow,
+made by an issue of its own; and a finding is struck from this file, and
+its marks from the model, when its change is merged. Until then the
+model treats each as it says here. Finding 20 came after the answer, and
+is still a question.
 
 1. **A refused push of the development branch has no way back.**
    - *Place:* "Merging into the development branch", step 3: "If the
@@ -1452,7 +1735,7 @@ recommend. In the crate, a comment `FINDING <n>` marks each spot.
      prints the commit and keeps logs, and writes no result. It checks
      out the branch as it is when it starts, so a subagent that is
      still committing moves the branch under it. And where a project has
-     no steps (a `checks.sh` with no `step` line), a branch is checked
+     no steps (a `config.yaml` with no `checks`), a branch is checked
      without anything running.
    - *The model:* `Phase::Checked` is "`full-checks.sh` passed on the
      branch's last commit"; any new commit goes back to in progress;
@@ -1467,7 +1750,8 @@ recommend. In the crate, a comment `FINDING <n>` marks each spot.
    - *Place:* "A round", steps 5 and 6; "The script, and locks"
      (`release`, `unblock`).
    - *What it leaves out:* "Once an issue is released to its Owner, its
-     file is committed [...] and the `issues` branch is pushed", and
+     file is committed [...] and both are pushed, the `issues` branch
+     and the issue's mocks", and the file
      likewise after `assign`, `ask` and `answer`. Nothing is said for a
      release as "Ready for Agent" (a session that ends mid-issue), a
      release as "Agent Blocked", or `unblock`. Left uncommitted, such a
@@ -1512,8 +1796,10 @@ recommend. In the crate, a comment `FINDING <n>` marks each spot.
       pulls or pushes the `issues` branch, that is skipped". The model
       skips: the pull and the push of a round's first step and of every
       look; the push of a hand-off, of an `ask`, an `answer` and a
-      `close`; the pull and the push around an `assign`; and the push of
-      a new version's change to the issues directory. With
+      `close`; the pull and the push around an `assign`; the push of
+      a new version's change to the issues directory; and, of an issue's
+      mocks, the fetch, `issues.py mocks`, the push and the deletion on
+      the remote. With
       `development.remote: none`, "Each command with `<remote>` in it
       is then skipped", and the text lists them: the pull of the
       development branch (step 1, and before a merge), its push after a
@@ -1665,7 +1951,8 @@ recommend. In the crate, a comment `FINDING <n>` marks each spot.
       `--autostash`, and a conflict with it "would leave conflict
       markers in their file, with no rebase to abort and a pull that
       reports success". That is why a round commits first. `make
-      issues-pull`, a person's own pull, is the pull alone.
+      issues-pull`, a person's own pull, is the pull with no commit
+      before it (and then the mocks: `FetchMocks`, `ReconcileMocks`).
     - *The model:* `PullIssues` has no guard on what is uncommitted,
       for a person or for an Agent.
     - *Question:* should a person's pull commit first? Recommended:
@@ -1705,3 +1992,29 @@ recommend. In the crate, a comment `FINDING <n>` marks each spot.
       only if a project uses it, and then give it what the temporary
       variant has: who works there, how the checks run, and what a
       close removes.
+20. **A round's first step: the settings, the versions and the pull.**
+    - *Place:* "A round", step 1; "Keeping this skill current".
+    - *What it says:* step 1 updates the skill's checkout "before the
+      project's settings are read", and the update goes "as the
+      project's `skill.kind` and `skill.updated-by` say": by settings,
+      which are in `config.yaml`, as is the checkout's path
+      (`skill.checkout`). So the Agent has read them before the update
+      after all. (And `skill.updated-by` says nothing of the update any
+      more: a clone is pulled "whether or not a hook pulls it too".)
+      Then the settings are read, and the skill's version is compared
+      with the project's `workflow-version`, before the pull of the
+      issues, which is what brings another person's change to
+      `config.yaml`. So an Agent whose colleague's Agent applied a new
+      version an hour ago finds the old `workflow-version` in its own
+      checkout, and applies the version again: its commit then meets
+      theirs at the pull, as the same change twice, or as a conflict.
+      And "The project's version is newer" is seen a round late.
+    - *The model:* `UpdateSkill` is given the settings as the checkout
+      has them. `CheckSkill` comes before `Synchronize`, as the text
+      orders them, and is given how the versions compare, as a fact.
+    - *Question:* in what order does a round's first step read, update
+      and pull? Recommended: the Agent reads `config.yaml` as the
+      checkout has it, for `skill.kind` and `skill.checkout` alone;
+      updates the skill; commits its person's changes and pulls the
+      issues; and only then reads the settings and compares the
+      versions.

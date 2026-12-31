@@ -4371,19 +4371,29 @@ class MakePullAndPush(SetupCase):
                                                       fails=True))
 
 
-# What a diagram's caption says, in the paragraph above it: the enum of states and the enum
-# of transitions that it draws, each as `<module>::<Enum>`.
-CAPTION = re.compile(r"States:\s+`(\w+)::(\w+)`\.\s+Transitions:\s+`(\w+)::(\w+)`\.")
-# The lines a diagram may have, after `stateDiagram-v2`: a state's readable name, the start,
-# the end, and a transition between two states with its label.
-NAMED = re.compile(r'state "[^"]+" as (\w+)')
+# What a diagram's caption is, in the paragraph above it: a first line that names the
+# diagram, in bold and by itself, then the enums of states and the enums of transitions that
+# it draws, each as `<module>::<Enum>`.
+TITLE = re.compile(r"\*\*([^*]+)\.\*\*")
+CAPTION = re.compile(r"States:\s+((?:`\w+::\w+`,\s+)*`\w+::\w+`)\.\s+"
+                     r"Transitions:\s+((?:`\w+::\w+`,\s+)*`\w+::\w+`)\.")
+ENUM = re.compile(r"`(\w+)::(\w+)`")
+# The lines a diagram may have, after `stateDiagram-v2`: the name that the picture shows for
+# a state or a box, a box's opening and its closing, the start, the end, and an arrow between
+# two states with its label: a transition's name and, if anything, the words that say which
+# of its outcomes it is; or several of these, with commas between.
+NAMED = re.compile(r"(\w+) : \S.*")
+OPENS = re.compile(r"state (\w+) \{")
 START = re.compile(r"\[\*\] --> (\w+)")
 END = re.compile(r"(\w+) --> \[\*\]")
-ARROW = re.compile(r"(\w+) --> (\w+): (\w+)( [\w ]+)?")
+ARROW = re.compile(r"(\w+) --> (\w+): (\w+(?: \w+)*(?:, \w+(?: \w+)*)*)")
 
-# A diagram of PROTOCOL.md: the enums its caption names, each as (module, enum), the states
-# it has, and the transitions its arrows are labelled with (a label's first word).
-Diagram = collections.namedtuple("Diagram", "states_enum transitions_enum states labels")
+# A diagram of PROTOCOL.md: its title; the enums its caption names, each as (module, enum);
+# where each of its names is written, as (name, the box it is written in), with "" for no
+# box; its boxes, each with the box it is in; and its arrows, each as (from, to, the name
+# of a transition in its label).
+Diagram = collections.namedtuple(
+    "Diagram", "title states_enums transitions_enums places boxes arrows")
 
 
 def read_diagrams(text):
@@ -4400,6 +4410,10 @@ def read_diagrams(text):
         start = end
         while start > 0 and lines[start - 1].strip():
             start -= 1
+        title = TITLE.fullmatch(lines[start].strip())
+        if title is None:
+            wrong.append(f"line {start + 1}: a diagram's caption starts with its name, in bold, "
+                         "on a line of its own")
         caption = CAPTION.search(" ".join(lines[start:end + 1]))
         if caption is None:
             wrong.append(f"line {i + 1}: the paragraph above the diagram names no enums")
@@ -4407,50 +4421,160 @@ def read_diagrams(text):
         body = lines[i + 1:lines.index("```", i)]
         if not body or body[0].strip() != "stateDiagram-v2":
             wrong.append(f"line {i + 2}: a diagram starts with stateDiagram-v2")
-        states, labels = set(), set()
+        places, boxes, arrows, inside = set(), {}, [], [""]
         for n, row in enumerate(body[1:], i + 3):
             row = row.strip()
-            named, begins, ends, arrow = (pattern.fullmatch(row)
-                                          for pattern in (NAMED, START, END, ARROW))
+            named, opens, begins, ends, arrow = (
+                pattern.fullmatch(row) for pattern in (NAMED, OPENS, START, END, ARROW))
             if named or begins or ends:
-                states.add((named or begins or ends).group(1))
+                places.add(((named or begins or ends).group(1), inside[-1]))
+            elif opens:
+                box = opens.group(1)
+                if box in boxes:
+                    wrong.append(f"line {n}: a box is opened once: {box}")
+                places.add((box, inside[-1]))
+                boxes[box] = inside[-1]
+                inside.append(box)
+            elif row == "}" and len(inside) > 1:
+                inside.pop()
             elif arrow:
-                states.update(arrow.group(1, 2))
-                labels.add(arrow.group(3))
+                source, target, label = arrow.groups()
+                places.update((name, inside[-1]) for name in (source, target))
+                # Mermaid draws one arrow from a state to itself, and no second.
+                if source == target and (source, target) in {held[:2] for held in arrows}:
+                    wrong.append(f"line {n}: a state has one arrow to itself: {source}")
+                arrows.extend((source, target, transition.split()[0])
+                              for transition in label.split(", "))
             else:
                 wrong.append(f"line {n}: not one of a diagram's kinds of line: {row}")
-        found.append(Diagram(caption.group(1, 2), caption.group(3, 4), states, labels))
+        if len(inside) > 1:
+            wrong.append(f"line {i + 1}: a box is never closed: {inside[-1]}")
+        found.append(Diagram(title.group(1) if title else None, ENUM.findall(caption.group(1)),
+                             ENUM.findall(caption.group(2)), places, boxes, arrows))
     return found, wrong
 
 
-def variants(module, enum):
-    """The names of the variants of `pub enum <enum>` in a module of the model, in their
-    order; None when the module has no such enum."""
+def declared(module, kind, name):
+    """What is between the braces of `pub <kind> <name>` (an enum or a struct) in a module of
+    the model; None when the module has none."""
     path = os.path.join(MODEL, module + ".rs")
     if not os.path.exists(path):
         return None
     with open(path) as f:
         source = f.read()
-    start = re.search(r"^pub enum %s \{$" % re.escape(enum), source, re.M)
-    if start is None:
+    found = re.search(r"^pub %s %s \{\n(.*?)^\}" % (kind, re.escape(name)), source, re.M | re.S)
+    return found and found.group(1)
+
+
+def variants(module, enum):
+    """The names of the variants of `pub enum <enum>` in a module of the model, in their
+    order; None when the module has no such enum."""
+    source = declared(module, "enum", enum)
+    if source is None:
         return None
-    names, depth = [], 1
-    for line in source[start.end():].split("\n"):
+    names, depth = [], 0
+    for line in source.split("\n"):
         code = line.split("//")[0]
         name = re.match(r"\s*([A-Z]\w*)", code)
         # A variant is a name at the enum's own depth: not a field of a variant, nor its type.
-        if depth == 1 and name:
+        if depth == 0 and name:
             names.append(name.group(1))
         depth += sum(code.count(c) for c in "{(") - sum(code.count(c) for c in "})")
-        if depth == 0:
-            break
     return names
+
+
+def carried(module, enum, variant):
+    """The type that a variant of an enum carries, as `Open(OpenIssue)` carries `OpenIssue`;
+    None when it carries none."""
+    found = re.search(r"^\s*%s\((\w+)\),$" % re.escape(variant),
+                      declared(module, "enum", enum) or "", re.M)
+    return found and found.group(1)
+
+
+def fields(module, struct):
+    """The types of the fields of `pub struct <struct>` in a module of the model; None when
+    the module has no such struct."""
+    source = declared(module, "struct", struct)
+    if source is None:
+        return None
+    return set(re.findall(r"^\s*pub \w+: (\w+),$", source, re.M))
+
+
+def state_of(diagram, name):
+    """The state of the model that a name in a diagram stands for, as (module, enum,
+    variant): `Status_Paused` is the variant `Paused` of the enum `Status`, in the module
+    that the diagram's caption names it in. None for a name that is no state."""
+    enum, _, variant = name.partition("_")
+    for module, named in diagram.states_enums:
+        if named == enum and variant in (variants(module, enum) or []):
+            return module, enum, variant
+    return None
+
+
+def wrong_boxes(diagram):
+    """What is wrong with where a diagram's names are, as sentences. No box is in a picture
+    only: each is something of the model, under its name there, and holds what that has.
+    - A box named for an enum of states holds that enum's states, and nothing else.
+    - A box named for a struct holds a box for a field of the struct, each named for the
+      field's type, and nothing else. So does a box named for a state that carries a struct.
+    And a state is in the box of its enum, when the diagram has one; when it has none, the
+    enum's states are all in one place."""
+    wrong = []
+    modules = sorted({module for module, _ in diagram.states_enums})
+    enums = {enum: module for module, enum in diagram.states_enums}
+    holds = {}
+    for name, box in diagram.places:
+        holds.setdefault(box, set()).add(name)
+        if name not in diagram.boxes and state_of(diagram, name) is None:
+            wrong.append(f"{name} is no state of the model, and no box")
+    for box in diagram.boxes:
+        state = state_of(diagram, box)
+        if box in enums:
+            for name in sorted(holds.get(box, ())):
+                if (state_of(diagram, name) or ())[:2] != (enums[box], box):
+                    wrong.append(f"{name} is in the box {box}, and is no state of that enum")
+            continue
+        if state:
+            parts = fields(state[0], carried(*state) or "")
+        else:
+            parts = next((found for found in (fields(module, box) for module in modules)
+                          if found is not None), None)
+        if parts is None:
+            wrong.append(f"the box {box} is no enum of states, no struct and no state that "
+                         "carries one: it is in the picture only")
+            continue
+        for name in sorted(holds.get(box, ())):
+            if name not in diagram.boxes or name not in parts:
+                wrong.append(f"{name} is in the box {box}, and is no box of one of its fields")
+    homes = {}
+    for name, box in diagram.places:
+        state = state_of(diagram, name)
+        if state:
+            homes.setdefault(state[1], set()).add(box)
+    for enum, boxes in sorted(homes.items()):
+        if enum in diagram.boxes and boxes != {enum}:
+            wrong.append(f"a state of {enum} is outside the box {enum}")
+        elif len(boxes) > 1:
+            wrong.append(f"the states of {enum} are in more than one place")
+    return wrong
+
+
+def wrong_arrows(diagram):
+    """What is wrong with a diagram's arrows, as sentences: an arrow joins two states of one
+    enum, so none goes from one part into another."""
+    wrong = []
+    for source, target, label in diagram.arrows:
+        ends = [state_of(diagram, name) for name in (source, target)]
+        if None in ends or ends[0][:2] != ends[1][:2]:
+            wrong.append(f"{source} --> {target}: {label} doesn't join two states of one enum")
+    return wrong
 
 
 class Protocol(unittest.TestCase):
     """PROTOCOL.md and the model in protocol/src say the same: a state or a transition that
-    is in a diagram and not in an enum, or the other way round, fails here. (PROTOCOL.md,
-    "How the names correspond". That the model compiles is `cargo check`'s.)"""
+    is in a diagram and not in an enum, or the other way round, fails here, and so does a
+    box that the model doesn't have. (PROTOCOL.md, "How the names correspond". That the
+    model compiles is `cargo check`'s.)"""
 
     @classmethod
     def setUpClass(cls):
@@ -4458,55 +4582,146 @@ class Protocol(unittest.TestCase):
             cls.text = f.read()
         cls.diagrams, cls.wrong = read_diagrams(cls.text)
 
-    def together(self, which, what):
-        """What the diagrams of each enum have between them: {(module, enum): names}."""
+    def states(self):
+        """The states that the diagrams have between them, by enum: {(module, enum): names}."""
         found = {}
         for diagram in self.diagrams:
-            found.setdefault(getattr(diagram, which), set()).update(getattr(diagram, what))
+            for enum in diagram.states_enums:
+                found.setdefault(tuple(enum), set())
+            for name, _ in diagram.places:
+                state = state_of(diagram, name)
+                if state:
+                    found[state[:2]].add(state[2])
+        return found
+
+    def labels(self):
+        """The transitions that the diagrams' arrows are labelled with, by the module of the
+        states they join: {module: names}."""
+        found = {}
+        for diagram in self.diagrams:
+            for source, _, label in diagram.arrows:
+                state = state_of(diagram, source)
+                if state:
+                    found.setdefault(state[0], set()).add(label)
         return found
 
     def test_the_diagrams_are_well_formed(self):
         self.assertEqual(self.wrong, [])
         self.assertTrue(self.diagrams)
 
+    def test_every_diagram_has_a_name_of_its_own(self):
+        titles = [diagram.title for diagram in self.diagrams]
+        self.assertNotIn(None, titles)
+        self.assertEqual(len(titles), len(set(titles)))
+
     def test_every_diagram_names_enums_of_the_model(self):
         for diagram in self.diagrams:
-            for module, enum in (diagram.states_enum, diagram.transitions_enum):
+            for module, enum in diagram.states_enums + diagram.transitions_enums:
                 self.assertIsNotNone(variants(module, enum), f"no enum {module}::{enum}")
+            # The transitions are those of the modules that the states are in.
+            self.assertEqual(sorted({module for module, _ in diagram.states_enums}),
+                             sorted(module for module, _ in diagram.transitions_enums))
 
-    def test_the_states_of_a_diagram_are_the_variants_of_its_enum(self):
-        for (module, enum), states in self.together("states_enum", "states").items():
+    def test_the_states_of_the_diagrams_are_the_variants_of_their_enums(self):
+        for (module, enum), states in self.states().items():
             self.assertEqual(sorted(states), sorted(variants(module, enum)),
                              f"{module}::{enum}")
 
     def test_the_labels_of_a_machine_are_the_variants_of_its_transitions(self):
-        for (module, enum), labels in self.together("transitions_enum", "labels").items():
-            self.assertEqual(sorted(labels), sorted(variants(module, enum)),
-                             f"{module}::{enum}")
+        labels = self.labels()
+        for diagram in self.diagrams:
+            for module, enum in diagram.transitions_enums:
+                self.assertEqual(sorted(labels.get(module, ())), sorted(variants(module, enum)),
+                                 f"{module}::{enum}")
 
     def test_every_machine_of_the_model_has_a_diagram(self):
         machines = sorted(name[:-3] for name in os.listdir(MODEL)
                           if name.endswith(".rs") and variants(name[:-3], "Transition"))
-        self.assertEqual(machines, sorted({diagram.transitions_enum[0]
-                                           for diagram in self.diagrams}))
-        self.assertEqual({diagram.transitions_enum[1] for diagram in self.diagrams},
-                         {"Transition"})
+        named = [enum for diagram in self.diagrams for enum in diagram.transitions_enums]
+        self.assertEqual(machines, sorted(module for module, _ in named))
+        self.assertEqual({enum for _, enum in named}, {"Transition"})
+
+    def test_every_box_is_of_the_model_and_holds_what_it_has(self):
+        for diagram in self.diagrams:
+            self.assertEqual(wrong_boxes(diagram), [], diagram.title)
+
+    def test_an_arrow_joins_two_states_of_one_enum(self):
+        for diagram in self.diagrams:
+            self.assertEqual(wrong_arrows(diagram), [], diagram.title)
 
     def test_the_parser_reads_a_variant_with_fields(self):
         self.assertEqual(variants("release", "Transition"), ["Ask", "Cut", "Push"])
         self.assertEqual(variants("issue", "Issue"), ["NoIssue", "Open", "Closed"])
         self.assertIsNone(variants("issue", "NoSuchEnum"))
+        self.assertEqual(carried("issue", "Issue", "Open"), "OpenIssue")
+        self.assertIsNone(carried("issue", "Issue", "Closed"))
+        self.assertEqual(fields("branch", "Branch"), {"Phase", "Base", "OnRemote"})
+        self.assertIsNone(fields("branch", "NoSuchStruct"))
 
     def test_a_diagram_that_disagrees_is_seen(self):
-        text = ("States: `release::Release`. Transitions: `release::Transition`.\n\n"
-                "```mermaid\nstateDiagram-v2\n    [*] --> Idle\n    Idle --> Asked: Ask\n"
-                "    Asked --> Idle: Cut short\n    note right of Idle\n```\n")
+        text = ("**A release.**\nStates: `release::Release`. Transitions: "
+                "`release::Transition`.\n\n"
+                "```mermaid\nstateDiagram-v2\n    Release_Idle : idle\n"
+                "    [*] --> Release_Idle\n    Release_Idle --> Release_Asked: Ask\n"
+                "    Release_Asked --> Release_Idle: Cut short\n"
+                "    Release_Idle --> Release_Idle: Push, Ask again\n"
+                "    Release_Idle --> Release_Idle: Cut\n"
+                "    note right of Release_Idle\n```\n")
         (diagram,), wrong = read_diagrams(text)
-        self.assertEqual(diagram.states, {"Idle", "Asked"})
-        self.assertEqual(diagram.labels, {"Ask", "Cut"})
-        self.assertEqual(wrong, ["line 8: not one of a diagram's kinds of line: "
-                                 "note right of Idle"])
-        self.assertNotEqual(sorted(diagram.states), sorted(variants("release", "Release")))
+        self.assertEqual(diagram.title, "A release")
+        self.assertEqual({name for name, _ in diagram.places}, {"Release_Idle", "Release_Asked"})
+        self.assertEqual([label for _, _, label in diagram.arrows],
+                         ["Ask", "Cut", "Push", "Ask", "Cut"])
+        self.assertEqual(wrong, ["line 11: a state has one arrow to itself: Release_Idle",
+                                 "line 12: not one of a diagram's kinds of line: "
+                                 "note right of Release_Idle"])
+        self.assertEqual(wrong_boxes(diagram), [])
+        self.assertEqual(wrong_arrows(diagram), [])
+        self.assertNotEqual(sorted(state_of(diagram, name)[2] for name, _ in diagram.places),
+                            sorted(variants("release", "Release")))
+
+    def test_a_box_that_the_model_lacks_is_seen(self):
+        # `Waiting` is a box of the picture only; `Release_Cut` is outside its enum's box;
+        # `Phase_Merged` is in a box of another enum; one arrow leaves its box, and one names
+        # no state. And a caption with no name of its own, a box opened twice, a box left
+        # open.
+        text = ("States: `release::Release`, `branch::Phase`. Transitions: "
+                "`release::Transition`, `branch::Transition`.\n\n"
+                "```mermaid\nstateDiagram-v2\n    state Waiting {\n        state Release {\n"
+                "            Release_Idle --> Release_Asked: Ask\n"
+                "            Phase_Merged : merged\n        }\n    }\n"
+                "    Release_Asked --> Release_Cut: Cut\n"
+                "    Release_Cut --> Phase_Merged: Push\n"
+                "    Release_Cut --> Nowhere: Push\n"
+                "    state Release {\n```\n")
+        (diagram,), wrong = read_diagrams(text)
+        self.assertEqual(wrong, [
+            "line 1: a diagram's caption starts with its name, in bold, on a line of its own",
+            "line 14: a box is opened once: Release",
+            "line 3: a box is never closed: Release"])
+        self.assertEqual(sorted(wrong_boxes(diagram)), [
+            "Nowhere is no state of the model, and no box",
+            "Phase_Merged is in the box Release, and is no state of that enum",
+            "a state of Release is outside the box Release",
+            "the box Waiting is no enum of states, no struct and no state that carries one: "
+            "it is in the picture only",
+            "the states of Phase are in more than one place"])
+        self.assertEqual(wrong_arrows(diagram), [
+            "Release_Cut --> Phase_Merged: Push doesn't join two states of one enum",
+            "Release_Cut --> Nowhere: Push doesn't join two states of one enum"])
+        # A box of a struct holds boxes of its fields, and no state.
+        text = ("**A branch.**\nStates: `branch::Phase`. Transitions: `branch::Transition`.\n\n"
+                "```mermaid\nstateDiagram-v2\n    state Branch {\n        state Phase {\n"
+                "            Phase_Merged : merged\n        }\n        state Later {\n"
+                "        }\n        Phase_Deleted : deleted\n    }\n```\n")
+        (diagram,), wrong = read_diagrams(text)
+        self.assertEqual(wrong, [])
+        self.assertEqual(sorted(wrong_boxes(diagram)), [
+            "Later is in the box Branch, and is no box of one of its fields",
+            "Phase_Deleted is in the box Branch, and is no box of one of its fields",
+            "a state of Phase is outside the box Phase",
+            "the box Later is no enum of states, no struct and no state that carries one: "
+            "it is in the picture only"])
 
     def test_the_findings_marked_in_the_model_are_the_findings_listed(self):
         section = self.text.split("\n## Where the prose is silent, or disagrees with itself\n")
