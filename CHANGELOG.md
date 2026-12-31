@@ -47,9 +47,10 @@ background".
   the bottom of the window is now "Blocked on Me", and above it a
   person's own issues, with `TODO` the lowest of them.
 - **"Paused" is gray in every theme:** ANSI "bright black" (90), in
-  place of white (37), which is hard to see on a light background. The
-  `…` of a line that was cut, in `list` and in `log`, has the same
-  color.
+  place of white (37). A light theme shows white as a light gray, which
+  recedes as "Paused" should, but a dark theme shows it as bold white,
+  the most prominent text of the list. The `…` of a line that was cut,
+  in `list` and in `log`, has the same color.
 - **`SKILL.md`** ("The script, and locks"), **`README.md`** ("Watching
   the issues") and `watch.sh`'s comment say so.
 
