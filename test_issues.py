@@ -4582,6 +4582,21 @@ class ProjectSetup(SkillCase):
         self.assertEqual(self.files(), files)
         self.assertEqual(self.status(), before)
 
+    def test_the_issues_directory_is_next_where_there_is_none(self):
+        # A folder with no .git is none yet.
+        self.put(self.a, "issues/config.yaml", CONFIG)
+        self.assertTrue(self.project_setup().endswith(
+            f"    git add {' '.join([COPY, *self.LINKS])}\nthen make the issues directory:\n"
+            f"    sh {COPY}/issues-setup.sh\n"
+            "(with --new, for a project that is new to the workflow)\n"))
+
+    def test_an_issues_directory_that_is_there_is_not_next(self):
+        self.git(self.root, "clone", "-q", self.skill, os.path.join(self.a, "issues"))
+        said = self.project_setup()
+        self.assertTrue(said.endswith(f"    git add {' '.join([COPY, *self.LINKS])}\n"), said)
+        self.assertNotIn("issues directory", said)
+        self.assertNotIn("issues-setup.sh", said)
+
     def test_what_is_missing_is_made(self):
         self.project_setup()
         os.remove(os.path.join(self.a, self.LINKS[1]))

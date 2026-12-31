@@ -96,6 +96,9 @@ for path in "$copy" "$claude" "$agents"; do
 done
 echo "next: commit these on the development branch, unless they are committed already:"
 echo "    git add $copy $claude $agents"
-echo "then make the issues directory:"
-echo "    sh $copy/issues-setup.sh"
-echo "(with --new, for a project that is new to the workflow)"
+# (A project that is moved from an earlier version has its issues directory already.)
+if [ ! -e issues/.git ]; then
+  echo "then make the issues directory:"
+  echo "    sh $copy/issues-setup.sh"
+  echo "(with --new, for a project that is new to the workflow)"
+fi
