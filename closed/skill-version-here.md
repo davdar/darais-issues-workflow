@@ -1,10 +1,3 @@
-[ ] Ready for Owner
-[x] Ready for Agent
-[ ] Agent Working
-[ ] Owner Blocked
-[ ] Agent Blocked
-[ ] Paused
-
 Assigned: David
 
 # skill-version-here: this project runs the skill at 2.9.0, three releases behind
@@ -394,3 +387,21 @@ RESPONSE FROM DAVID
 Go ahead and merge, release and close.
 
 ---------------------------------------------
+
+## Claude, 2026-12-31 12:14: merged, released as 3.2.0, closed
+
+- **Merged:** `dev` moved to `303ce53` by a fast-forward, the commit that the full checks
+  passed on (291 tests, `OK (skipped=1)`), and was pushed.
+- **Released:** `1a396c3`, "3.2.0: the Agent updates the skill's checkout at the start of
+  every round", on `dev` and on `main`. A minor version: the workflow changes, and nothing
+  is migrated. The tests passed on it (291, `OK (skipped=1)`). The first line of
+  `COLLABORATION.template.md` stays at 3.1.0, since its part one didn't change.
+- **As it was handed to you:** the sentence about a restart after a major version is not
+  in it; you didn't ask for it.
+- **Closed,** with its branch and its checks checkout deleted.
+
+**What this issue began with is still to do, and comes next:** this project runs the skill
+at 2.9.0, from a release clone that hasn't been pulled since. Rolling it forward to 3.2.0
+is the migration of 3.0.0, a major version, so I show it to you in the session's reply
+first, and apply it on your yes. It needs no issue of its own: it is what "Keeping this
+skill current" says for a new version.
