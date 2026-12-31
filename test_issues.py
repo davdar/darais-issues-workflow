@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Tests of issues.py, run as `python3 test_issues.py` (add -v for the names).
+"""Tests of issues.py, and of workflow.py, run as `python3 test_issues.py` (add -v
+for the names).
 
 Each test builds a small issues directory under a temporary folder and runs
 issues.py on it as a command, with --dir, as an agent or a person would.
@@ -7,7 +8,8 @@ issues.py on it as a command, with --dir, as an agent or a person would.
 The tests that need a git repository (`assign` on tracked files, `assign
 --sync` against a bare "remote" with two clones, `migrate` with `git mv`,
 `commit`, `log`, `close`, `mocks`, issues-setup.sh, which makes the issues
-directory's clone, and the Makefile's pull and push of the issues) skip
+directory's clone, the steps of workflow.py, and the Makefile's pull and push
+of the issues) skip
 themselves where no repository can be made: where `git init` fails in a
 temporary folder, as in a sandbox that may not write a repository's hooks and
 config, or where there is no git. Elsewhere they all run. The test of `log` to
@@ -15,7 +17,9 @@ a terminal skips itself where no pseudo-terminal can be made, as in a sandbox.
 
 The last class, `Protocol`, runs nothing: it reads PROTOCOL.md and the Rust
 model in protocol/src, and checks that the diagrams of the one and the enums of
-the other have the same states and transitions.
+the other have the same states and transitions. And that the table which
+workflow.py's steps come from has the model's commands, their lines, and what
+a setting skips.
 """
 
 import collections
@@ -31,6 +35,7 @@ import tempfile
 import unittest
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "issues.py")
+WORKFLOW = os.path.join(os.path.dirname(os.path.abspath(__file__)), "workflow.py")
 SETUP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "issues-setup.sh")
 TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.template.yaml")
 FULL_CHECKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "full-checks.sh")
@@ -2678,6 +2683,14 @@ class Commit(GitCase):
         self.assertEqual(self.git(issues, "status", "--porcelain"), "")
 
 
+def load_workflow():
+    """workflow.py as a module, for its table."""
+    spec = importlib.util.spec_from_file_location("workflow", WORKFLOW)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def load_issues():
     """issues.py as a module, for what is tested by calling it: what `log` shows its lines in."""
     spec = importlib.util.spec_from_file_location("issues_under_test", SCRIPT)
@@ -4371,6 +4384,523 @@ class MakePullAndPush(SetupCase):
                                                       fails=True))
 
 
+class StepsCase(SetupCase):
+    """workflow.py's steps, in the issues directories of two people's checkouts, `a` (David's)
+    and `b` (Will's), each a clone of the branch `issues` of a bare remote."""
+
+    def setUp(self):
+        super().setUp()
+        self.seed("issues", dict(self.ISSUES, **{"open/will/w.md": issue_text("w",
+                                                                              assigned="Will")}))
+        self.a, self.b = self.person("a", "david"), self.person("b", "will")
+
+    def person(self, name, me):
+        checkout = self.checkout(name)
+        self.setup(checkout)
+        issues = os.path.join(checkout, "issues")
+        self.put(issues, "ME.md", me + "\n")
+        return issues
+
+    def alone(self):
+        """The issues directory of a project whose issues have no remote, with a change in it."""
+        checkout = self.checkout("alone")
+        self.setup(checkout, "--new", "--no-remote")
+        issues = os.path.join(checkout, "issues")
+        self.put(issues, "config.yaml", CONFIG.replace(
+            "project      # project | own\n  remote: origin", "own\n  remote: none"))
+        self.put(issues, "ME.md", "david\n")
+        self.put(issues, "open/david/new.md", issue_text("new"))
+        return issues
+
+    def workflow(self, issues, *args, status=0, cwd=None):
+        """Run workflow.py on an issues directory; what it printed."""
+        result = subprocess.run([sys.executable, WORKFLOW, "--dir", issues, *args],
+                                cwd=cwd or self.root, capture_output=True, text=True,
+                                env=self.env)
+        self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+        return result
+
+    def lines(self, issues, *args, **options):
+        result = self.workflow(issues, *args, **options)
+        self.assertEqual(result.stderr, "")
+        return result.stdout.splitlines()
+
+    def commands(self, lines):
+        """The commands of a list, with the scripts and the directories cut: what is not a
+        comment, nor what a command printed."""
+        return [re.sub(r"^python3 \S+/workflow\.py --dir \S+ |^git -C \S+ ", "", line)
+                for line in lines if re.match(r"python3 |git |cd ", line)]
+
+    def change(self, issues, text, issue="y", folder="david"):
+        self.put(issues, f"open/{folder}/{issue}.md", issue_text(issue, assigned=NAMES[folder],
+                                                                 body=text))
+
+    def everything(self, issues):
+        """All that a step could change: the remote, the directory's refs, and its files."""
+        return (self.git(self.remote, "for-each-ref"), self.git(issues, "for-each-ref"),
+                self.git(issues, "status", "--porcelain"), sorted(self.files(issues).items()))
+
+    def files(self, directory):
+        found = {}
+        for folder, folders, files in os.walk(directory):
+            if ".git" in folders:
+                folders.remove(".git")
+            for name in files:
+                path = os.path.join(folder, name)
+                with open(path, "rb") as f:
+                    found[os.path.relpath(path, directory)] = f.read()
+        return found
+
+    def on_remote(self, *refs):
+        return self.git(self.remote, "for-each-ref", "--format=%(refname)", *refs).split()
+
+    def subject(self, repository, ref="issues"):
+        return self.git(repository, "log", "-1", "--format=%s", ref).strip()
+
+
+@needs_git
+class DryRun(StepsCase):
+    """The lists that a dry run prints, whole."""
+
+    def dry_run(self, issues, *args):
+        """What a dry run prints, once it is checked that it changed nothing."""
+        before = self.everything(issues)
+        lines = self.lines(issues, *args)
+        self.assertEqual(self.everything(issues), before)
+        return lines
+
+    def test_sync(self):
+        self.change(self.a, "My answer.\n")
+        a, root = self.a, os.path.dirname(self.a)
+        expected = f"""\
+# sync: David's changes are committed, the issues pulled and pushed, and everyone's mocks
+# fetched (checkout::CommitPersonsChanges, checkout::PullIssues, checkout::PushIssues,
+# checkout::FetchMocks, checkout::ReconcileMocks)
+python3 {WORKFLOW} --dir {a} commit
+git -C {a} pull --rebase --autostash origin issues
+git -C {a} push origin issues
+git -C {a} fetch --prune origin '+refs/mocks/*:refs/fetched-mocks/*'
+python3 {WORKFLOW} --dir {a} mocks
+# then: python3 {WORKFLOW} --dir {a} publish --dry-run
+"""
+        self.assertEqual(self.dry_run(a, "sync", "--dry-run"), expected.splitlines())
+        self.assertEqual(self.dry_run(a, "sync", "-n"), expected.splitlines())
+        # By the directory's name, from the project's root, the paths are absolute all the same.
+        self.assertEqual(self.lines("issues", "sync", "--dry-run", cwd=root),
+                         expected.splitlines())
+        self.assertEqual(self.dry_run(a, "sync", "--dry-run", "--cd"), f"""\
+# sync: David's changes are committed, the issues pulled and pushed, and everyone's mocks
+# fetched (checkout::CommitPersonsChanges, checkout::PullIssues, checkout::PushIssues,
+# checkout::FetchMocks, checkout::ReconcileMocks)
+python3 {WORKFLOW} --dir {a} commit
+cd {a}
+git pull --rebase --autostash origin issues
+git push origin issues
+git fetch --prune origin '+refs/mocks/*:refs/fetched-mocks/*'
+python3 {WORKFLOW} --dir {a} mocks
+cd {root}
+# then: python3 {WORKFLOW} --dir {a} publish --dry-run --cd
+""".splitlines())
+
+    def test_sync_with_no_remote(self):
+        issues = self.alone()
+        head = f"""\
+# sync: David's changes are committed (checkout::CommitPersonsChanges,
+# checkout::PullIssues, checkout::PushIssues, checkout::FetchMocks,
+# checkout::ReconcileMocks)
+python3 {WORKFLOW} --dir {issues} commit
+# skipped, issues.remote: none:
+"""
+        self.assertEqual(self.dry_run(issues, "sync", "--dry-run"), (head + f"""\
+#     git -C {issues} pull --rebase --autostash origin issues
+#     git -C {issues} push origin issues
+#     git -C {issues} fetch --prune origin '+refs/mocks/*:refs/fetched-mocks/*'
+#     python3 {WORKFLOW} --dir {issues} mocks
+""").splitlines())
+        self.assertEqual(self.dry_run(issues, "sync", "--dry-run", "--cd"), (head + f"""\
+#     git pull --rebase --autostash origin issues
+#     git push origin issues
+#     git fetch --prune origin '+refs/mocks/*:refs/fetched-mocks/*'
+#     python3 {WORKFLOW} --dir {issues} mocks
+""").splitlines())
+
+    def test_a_push_with_nothing_to_push(self):
+        self.assertEqual(self.dry_run(self.a, "sync", "--dry-run")[4:8], [
+            f"git -C {self.a} pull --rebase --autostash origin issues",
+            "# not needed, origin has every commit of the issues:",
+            f"#     git -C {self.a} push origin issues",
+            f"git -C {self.a} fetch --prune origin '+refs/mocks/*:refs/fetched-mocks/*'"])
+        # A locked issue's file isn't committed, so there is still nothing.
+        self.issues_py(os.path.dirname(self.a), "take", "y")
+        self.assertIn("# not needed, origin has every commit of the issues:",
+                      self.dry_run(self.a, "sync", "--dry-run"))
+        # A commit that an earlier push didn't get to the remote.
+        self.issues_py(os.path.dirname(self.a), "assign", "x")
+        self.assertIn(f"git -C {self.a} push origin issues",
+                      self.dry_run(self.a, "sync", "--dry-run"))
+
+    def test_publish(self):
+        a, root = self.a, os.path.dirname(self.a)
+        nothing = ["# publish: nothing that is committed here is left to push, of the issues or "
+                   "of the mocks", "# of David's issues"]
+        self.assertEqual(self.dry_run(a, "publish", "--dry-run"), nothing)
+        # What isn't committed isn't its to push.
+        self.change(a, "My answer.\n")
+        self.assertEqual(self.dry_run(a, "publish", "--dry-run", "--cd"), nothing)
+        head = ["# publish: what is committed here, and origin lacks, is pushed "
+                "(checkout::PushIssues,", "# checkout::PushMocks, checkout::DeleteMocks)"]
+        self.lines(a, "commit")
+        self.assertEqual(self.dry_run(a, "publish", "--dry-run"),
+                         head + [f"git -C {a} push origin issues"])
+        # With mocks: one push for the two. Those of someone else's issue are not published.
+        self.put(a, "open/david/also.md", issue_text("also"))
+        for issue in ("y", "also", "w"):
+            self.put(a, f"mocks/{issue}/page.html", "<p>a page</p>\n")
+        self.lines(a, "commit")
+        self.lines(a, "mocks")
+        fetch = "fetch --prune origin '+refs/mocks/*:refs/fetched-mocks/*'"
+        self.assertEqual(self.dry_run(a, "publish", "--dry-run"), head + [
+            f"git -C {a} push origin issues refs/mocks/also refs/mocks/y", f"git -C {a} {fetch}"])
+        self.assertEqual(self.dry_run(a, "publish", "--dry-run", "--cd"), head + [
+            f"cd {a}", "git push origin issues refs/mocks/also refs/mocks/y", f"git {fetch}",
+            f"cd {root}"])
+
+    def test_publish_with_no_remote(self):
+        issues = self.alone()
+        self.assertEqual(self.dry_run(issues, "publish", "--dry-run"), f"""\
+# publish: the issues have no remote to push to (checkout::PushIssues,
+# checkout::PushMocks, checkout::DeleteMocks)
+# skipped, issues.remote: none:
+#     git -C {issues} push origin issues
+#     git -C {issues} push origin refs/mocks/<issue>
+#     git -C {issues} push origin --delete refs/mocks/<issue>
+#     git -C {issues} fetch --prune origin '+refs/mocks/*:refs/fetched-mocks/*'
+""".splitlines())
+
+    def test_a_list_is_a_shell_script(self):
+        # From anywhere, in both styles, and with a path that needs quotes.
+        spaced = os.path.join(self.root, "a person's")
+        os.rename(os.path.dirname(self.a), spaced)
+        issues = os.path.join(spaced, "issues")
+        for style, text in (([], "One.\n"), (["--cd"], "Two.\n")):
+            self.change(issues, text)
+            script = "\n".join(self.lines(issues, "sync", "--dry-run", *style))
+            result = subprocess.run([SH, "-e"], input=script, cwd=self.root, env=self.env,
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(self.git(self.remote, "show", "issues:open/david/y.md"),
+                             issue_text("y", body=text))
+
+
+@needs_git
+class Steps(StepsCase):
+    """The runs: what they do, what they print, and where they stop."""
+
+    def test_sync(self):
+        for i, style in enumerate(([], ["--cd"])):
+            self.change(self.b, f"Will's {i}.\n", "w", "will")
+            self.lines(self.b, "sync")
+            self.change(self.a, f"My answer {i}.\n")
+            lines = self.lines(self.a, "sync", *style)
+            self.assertEqual(self.subject(self.remote), "David's changes: y")
+            self.assertIn(f"Will's {i}.", self.get(self.a, "open/will/w.md"))
+            self.assertEqual(self.git(self.a, "status", "--porcelain"), "")
+            # The dry run's lines, each with what it printed under it.
+            self.assertEqual(lines[:3], [f"python3 {WORKFLOW} --dir {self.a} commit",
+                                         "    y: changed", "    committed: David's changes: y"])
+            self.assertEqual(self.commands(lines), [
+                "commit", *[f"cd {self.a}"] * i,
+                *("git " * i + line for line in (
+                    "pull --rebase --autostash origin issues", "push origin issues",
+                    "fetch --prune origin '+refs/mocks/*:refs/fetched-mocks/*'")),
+                "mocks", *[f"cd {os.path.dirname(self.a)}"] * i])
+            self.assertEqual(lines[-1], "sync: done. Nothing is left to push.")
+            # Asked again, it has nothing to commit, and nothing to push.
+            before = self.git(self.remote, "for-each-ref")
+            again = self.lines(self.a, "sync", *style)
+            self.assertIn("    nothing to commit", again)
+            self.assertFalse([line for line in self.commands(again) if "push" in line])
+            self.assertEqual(self.git(self.remote, "for-each-ref"), before)
+
+    def test_sync_goes_on_to_publish(self):
+        self.put(self.a, "mocks/y/page.html", "<p>a page</p>\n")
+        lines = self.lines(self.a, "sync")
+        self.assertEqual(self.commands(lines)[-3:], [
+            "mocks", "push origin refs/mocks/y",
+            "fetch --prune origin '+refs/mocks/*:refs/fetched-mocks/*'"])
+        self.assertEqual(self.on_remote("refs/mocks"), ["refs/mocks/y"])
+        self.assertFalse([line for line in self.commands(self.lines(self.a, "sync"))
+                          if "push" in line])
+        self.lines(self.b, "sync")
+        self.assertEqual(self.get(self.b, "mocks/y/page.html"), "<p>a page</p>\n")
+
+    def test_sync_with_no_remote(self):
+        issues = self.alone()
+        lines = self.lines(issues, "sync")
+        self.assertEqual(self.commands(lines), ["commit"])
+        self.assertIn("# skipped, issues.remote: none:", lines)
+        self.assertEqual(lines[-1],
+                         "sync: done. Nothing is pulled or pushed (issues.remote: none).")
+        self.assertEqual(self.git(issues, "status", "--porcelain"), "")
+        head = self.git(issues, "rev-parse", "HEAD")
+        self.assertIn("    nothing to commit", self.lines(issues, "sync"))
+        self.assertEqual(self.git(issues, "rev-parse", "HEAD"), head)
+        self.assertEqual(self.lines(issues, "publish")[-1],
+                         "publish: done. Nothing is pulled or pushed (issues.remote: none).")
+
+    def test_publish(self):
+        nothing = ["publish: nothing that is committed here is left to push, of the issues or of "
+                   "the mocks of David's issues"]
+        self.assertEqual(self.lines(self.a, "publish"), nothing)
+        self.change(self.a, "My answer.\n")
+        self.lines(self.a, "commit")
+        self.assertEqual(self.commands(self.lines(self.a, "publish")), ["push origin issues"])
+        self.assertEqual(self.subject(self.remote), "David's changes: y")
+        self.assertEqual(self.lines(self.a, "publish"), nothing)
+        # An issue's mocks.
+        self.put(self.a, "mocks/y/page.html", "<p>a page</p>\n")
+        self.lines(self.a, "mocks")
+        self.assertEqual(self.commands(self.lines(self.a, "publish"))[0],
+                         "push origin refs/mocks/y")
+        self.assertEqual(self.on_remote("refs/mocks"), ["refs/mocks/y"])
+        self.assertEqual(self.lines(self.a, "publish"), nothing)
+        # Closed: the branch goes first, then the deletion.
+        self.issues_py(os.path.dirname(self.a), "close", "y")
+        self.assertEqual(self.commands(self.lines(self.a, "publish"))[:2],
+                         ["push origin issues", "push origin --delete refs/mocks/y"])
+        self.assertEqual(self.on_remote("refs/mocks"), [])
+        self.assertEqual(self.subject(self.remote), "y: closed")
+        # Deleting them twice would fail.
+        self.assertEqual(self.lines(self.a, "publish"), nothing)
+
+    def test_publish_leaves_mocks_that_are_not_newer(self):
+        # Those of someone else's issue, and those that two checkouts published.
+        self.put(self.b, "mocks/w/page.html", "<p>Will's</p>\n")
+        self.lines(self.b, "sync")
+        self.lines(self.a, "sync")
+        self.assertEqual(len(self.lines(self.a, "publish")), 1)
+        other = self.person("c", "david")
+        for issues in (other, self.a):
+            self.put(issues, "mocks/y/page.html", f"<p>{issues}</p>\n")
+        self.lines(other, "sync")
+        self.lines(self.a, "mocks")
+        self.assertIn("two checkouts have published", "\n".join(self.lines(self.a, "sync")))
+        self.assertEqual(len(self.lines(self.a, "publish")), 1)
+
+    def racing(self):
+        """Someone else's push lands just before the next one from `a`."""
+        self.change(self.b, "Will's.\n", "w", "will")
+        self.lines(self.b, "commit")
+        hooks = os.path.join(self.a, ".git", "hooks")
+        os.makedirs(hooks, exist_ok=True)
+        with open(os.path.join(hooks, "pre-push"), "w") as f:
+            f.write("#!/bin/sh\ncat > /dev/null\nunset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE "
+                    f"GIT_PREFIX\nrm '{hooks}/pre-push'\nexec git -C '{self.b}' push -q origin "
+                    "issues\n")
+        os.chmod(os.path.join(hooks, "pre-push"), 0o755)
+
+    def test_a_push_that_is_refused(self):
+        self.change(self.a, "My answer.\n")
+        self.racing()
+        result = self.workflow(self.a, "sync", status=1)
+        a = self.a
+        self.assertEqual(result.stderr, f"""\
+sync stopped: `git -C {a} push origin issues` failed (status 1).
+Nothing after it was run.
+Nothing is left half done: what is committed here stays committed. If origin refused the push,
+someone else pushed first: this pulls what they pushed, then pushes again:
+    python3 {WORKFLOW} --dir {a} sync
+""")
+        lines = result.stdout.splitlines()
+        self.assertEqual(lines[lines.index("Left:"):], [
+            "Left:", f"git -C {a} push origin issues",
+            f"git -C {a} fetch --prune origin '+refs/mocks/*:refs/fetched-mocks/*'",
+            f"python3 {WORKFLOW} --dir {a} mocks",
+            f"# then: python3 {WORKFLOW} --dir {a} publish --dry-run"])
+        self.assertEqual(self.subject(self.remote), "Will's changes: w")
+        self.assertEqual(self.subject(a), "David's changes: y")
+        self.assertEqual(self.git(a, "for-each-ref", "refs/fetched-mocks"), "")
+        # `publish` pushes the same again, and is refused again; `sync` pulls first.
+        self.assertIn("publish stopped: ", self.workflow(a, "publish", status=1).stderr)
+        self.lines(a, "sync")
+        self.assertEqual(self.git(self.remote, "log", "-2", "--format=%s", "issues").splitlines(),
+                         ["David's changes: y", "Will's changes: w"])
+
+    def test_what_is_left_starts_in_its_directory(self):
+        self.change(self.a, "My answer.\n")
+        self.racing()
+        result = self.workflow(self.a, "sync", "--cd", status=1)
+        self.assertIn(f"sync stopped: `git push origin issues` failed (status 1), in {self.a}.\n",
+                      result.stderr)
+        self.assertTrue(result.stderr.endswith(" sync --cd\n"))
+        lines = result.stdout.splitlines()
+        self.assertEqual(lines[lines.index("Left:"):], [
+            "Left:", f"cd {self.a}", "git push origin issues",
+            "git fetch --prune origin '+refs/mocks/*:refs/fetched-mocks/*'",
+            f"python3 {WORKFLOW} --dir {self.a} mocks", f"cd {os.path.dirname(self.a)}",
+            f"# then: python3 {WORKFLOW} --dir {self.a} publish --dry-run --cd"])
+
+    def test_a_pull_that_stops_on_a_conflict(self):
+        self.change(self.b, "Will's words.\n")
+        self.lines(self.b, "sync")
+        self.change(self.a, "David's words.\n")
+        a = self.a
+        out = f"""\
+A pull stopped on a conflict in open/david/y.md, at this checkout's own
+commit "David's changes: y". To put the directory back as it was before
+the pull, with that commit whole:
+    git -C {a} rebase --abort
+    # by hand: David settles open/david/y.md, which someone else changed too, and pushed first
+Then ask again:
+    python3 {WORKFLOW} --dir {a} sync
+"""
+        result = self.workflow(a, "sync", status=1)
+        self.assertEqual(result.stderr, f"sync stopped: `git -C {a} pull --rebase --autostash "
+                         f"origin issues` failed (status 1).\nNothing after it was run.\n" + out)
+        lines = result.stdout.splitlines()
+        self.assertEqual(self.commands(lines[lines.index("Left:"):])[0],
+                         "pull --rebase --autostash origin issues")
+        self.assertEqual(self.subject(self.remote), "Will's changes: y")
+        # While it is stopped, each step is refused, with the same way out and no list.
+        before = self.everything(a)
+        for args in (["sync"], ["sync", "--dry-run"], ["publish"]):
+            result = self.workflow(a, *args, status=1)
+            self.assertEqual(result.stdout, "")
+            self.assertEqual(result.stderr, f"{args[0]} is refused. "
+                             + out.replace(f"{a} sync\n", f"{a} {args[0]}\n"))
+        self.assertIn(f"    cd {a}\n    git rebase --abort\n    cd {os.path.dirname(a)}\n",
+                      self.workflow(a, "sync", "--cd", status=1).stderr)
+        self.assertEqual(self.everything(a), before)
+        # Resolved, and not gone on with: the way out isn't the abort, which would lose that.
+        self.change(a, "Both's words.\n")
+        self.git(a, "add", "open/david/y.md")
+        self.assertIn("David finishes it", self.workflow(a, "sync", status=1).stderr)
+        self.git(a, "-c", "core.editor=true", "rebase", "--continue")
+        self.lines(a, "sync")
+        self.assertEqual(self.git(self.remote, "show", "issues:open/david/y.md"),
+                         issue_text("y", body="Both's words.\n"))
+
+    def test_the_abort_keeps_what_was_written(self):
+        self.change(self.b, "Will's words.\n")
+        self.lines(self.b, "sync")
+        self.change(self.a, "David's words.\n")
+        self.workflow(self.a, "sync", status=1)
+        self.git(self.a, "rebase", "--abort")
+        self.assertIn("David's words.", self.get(self.a, "open/david/y.md"))
+        self.assertEqual(self.git(self.a, "status", "--porcelain"), "")
+        self.assertIn("Will's words.", self.git(self.remote, "show", "issues:open/david/y.md"))
+
+    def test_an_assignment_that_lost_a_race(self):
+        self.issues_py(os.path.dirname(self.b), "assign", "x")
+        self.lines(self.b, "sync")
+        self.issues_py(os.path.dirname(self.a), "assign", "x")
+        stopped = self.workflow(self.a, "sync", status=1).stderr
+        self.assertIn("\"x: assigned to David\". Someone else moved the issue first", stopped)
+        self.assertIn(f"\n    git -C {self.a} rebase --skip\nThen ask again:\n", stopped)
+        self.git(self.a, "rebase", "--skip")
+        self.lines(self.a, "sync")
+        self.assertIn("Assigned: Will\n", self.get(self.a, "open/will/x.md"))
+        self.assertFalse(os.path.exists(os.path.join(self.a, "open/david/x.md")))
+
+    def test_a_remote_that_is_not_there(self):
+        self.change(self.a, "My answer.\n")
+        os.rename(self.remote, self.remote + ".away")
+        result = self.workflow(self.a, "sync", status=1)
+        self.assertIn("pull --rebase --autostash origin issues` failed (status ", result.stderr)
+        self.assertIn("Once what it says above is settled, ask again:", result.stderr)
+        self.assertEqual(self.subject(self.a), "David's changes: y")
+        os.rename(self.remote + ".away", self.remote)
+        self.lines(self.a, "sync")
+        self.assertEqual(self.subject(self.remote), "David's changes: y")
+
+    def refused(self, issues, *saying):
+        """That each step is refused, with no list and nothing changed."""
+        before = self.files(issues) if os.path.isdir(issues) else None
+        for args in (["sync"], ["sync", "--dry-run"], ["publish", "--cd"]):
+            result = self.workflow(issues, *args, status=1)
+            self.assertEqual(result.stdout, "")
+            for words in saying:
+                self.assertIn(words, result.stderr)
+        self.assertEqual(self.files(issues) if os.path.isdir(issues) else None, before)
+
+    def test_the_refusals(self):
+        self.refused(os.path.join(self.root, "nowhere"),
+                     f"There is no issues directory {self.root}/nowhere.", "issues-setup.sh")
+        # A folder with no repository of its own: git there would work on the project's branch.
+        checkout = self.checkout("plain")
+        for relative, text in self.ISSUES.items():
+            self.put(checkout, "issues/" + relative, text)
+        self.refused(os.path.join(checkout, "issues"), "has no .git of its own")
+        config = os.path.join(self.a, "config.yaml")
+        self.put(self.a, "config.yaml", CONFIG.replace("remote: origin", "remote: upstream", 1))
+        self.refused(self.a, "issues.remote: `upstream` isn't allowed")
+        self.put(self.a, "config.yaml", "\tnot settings\n")
+        self.refused(self.a, "config.yaml, line 1: a tab")
+        os.remove(config)
+        self.refused(self.a, "config.yaml is missing")
+        self.put(self.a, "config.yaml", CONFIG)
+        self.git(self.a, "switch", "-q", "-c", "other")
+        self.refused(self.a, "is on other, and not on its branch `issues`")
+
+    def test_a_file_left_in_conflict_with_no_rebase(self):
+        # What `--autostash` leaves when what it puts back is in conflict.
+        self.change(self.b, "Will's words.\n")
+        self.lines(self.b, "sync")
+        self.change(self.a, "David's words.\n")
+        self.git(self.a, "pull", "--rebase", "--autostash", "origin", "issues")
+        self.refused(self.a, "open/david/y.md in ", "is in conflict, and no rebase is\nstopped")
+
+    def test_the_small_commands_are_those_of_issues_py(self):
+        root = os.path.dirname(self.a)
+        self.put(self.a, "mocks/y/page.html", "<p>a page</p>\n")
+        for args in (["commit"], ["mocks"], ["mocks", "--refs"], ["mocks", "--no-such"],
+                     ["commit", "more"]):
+            for directory, cwd in ((self.a, self.root), ("issues", root)):
+                ran = [subprocess.run([sys.executable, script, "--dir", directory, *args],
+                                      cwd=cwd, env=self.env, capture_output=True, text=True)
+                       for script in (SCRIPT, SCRIPT, WORKFLOW)]
+                # (Asked twice first: the first makes the commit that the others don't.)
+                self.assertEqual([getattr(ran[1], part) for part in
+                                  ("returncode", "stdout", "stderr")],
+                                 [getattr(ran[2], part) for part in
+                                  ("returncode", "stdout", "stderr")])
+        self.change(self.a, "My answer.\n")
+        # They have no dry run, and never take one for a run.
+        for args in (["--dry-run", "commit"], ["commit", "--dry-run"]):
+            self.workflow(self.a, *args, status=1)
+        self.assertEqual(self.lines("issues", "commit", cwd=root),
+                         ["y: changed", "committed: David's changes: y"])
+
+
+class WorkflowHelp(unittest.TestCase):
+    def run_workflow(self, *args, status=0):
+        result = subprocess.run([sys.executable, WORKFLOW, *args], capture_output=True, text=True)
+        self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+        return result
+
+    def test_the_usage(self):
+        usage = self.run_workflow().stdout
+        self.assertEqual(self.run_workflow("help").stdout, usage)
+        self.assertIn("workflow.py [--dir DIR] <command>", usage)
+        for args in (["no-such"], ["sync", "more"], ["sync", "--no-such"], ["--dir"],
+                     ["help", "no-such"]):
+            result = self.run_workflow(*args, status=1)
+            self.assertEqual(result.stdout, "")
+            self.assertIn(usage.strip(), result.stderr)
+
+    def test_every_command_has_its_help(self):
+        workflow = load_workflow()
+        for step, row in workflow.STEPS.items():
+            shown = self.run_workflow("help", step).stdout
+            for part in [*row.does, *row.facts, "skipped with issues.remote: none"]:
+                self.assertIn(f"    {part}", shown)
+            self.assertIn("    git -C <issues> push origin issues\n", shown)
+            self.assertNotIn("{", shown)
+        for command in workflow.SMALL_COMMANDS:
+            self.assertIn(f"`issues.py {command}`", self.run_workflow("help", command).stdout)
+            self.assertIn(f"\n    {command}", self.run_workflow().stdout)
+
+
 # What a diagram's caption is, in the paragraph above it: a first line that names the
 # diagram, in bold and by itself, then the enums of states and the enums of transitions that
 # it draws, each as `<module>::<Enum>`.
@@ -4498,6 +5028,49 @@ def fields(module, struct):
     if source is None:
         return None
     return set(re.findall(r"^\s*pub \w+: (\w+),$", source, re.M))
+
+
+def doc_comments(module, enum):
+    """The variants of an enum of the model, each with its doc comment, as one line: {variant:
+    text}."""
+    found, comment = {}, []
+    for line in (declared(module, "enum", enum) or "").split("\n"):
+        line = line.strip()
+        if line.startswith("///"):
+            comment.append(line[3:].strip())
+        elif re.match(r"[A-Z]\w*", line):
+            found[re.match(r"[A-Z]\w*", line).group(0)] = " ".join(comment)
+            comment = []
+    return found
+
+
+def told_line(line):
+    """A command's line as the model's comments have it, as COMMANDS of workflow.py does: where
+    it runs, and the line there. `<issue>` is `{issue}`, and `<development branch>` is
+    `{development}`; `git -C issues` is git in the issues directory."""
+    line = line.replace("<development branch>", "{development}")
+    line = re.sub(r"<(\w+)>", r"{\1}", line)
+    if line.startswith("workflow.py "):
+        return "workflow.py", line[len("workflow.py "):]
+    return "the issues directory", re.sub(r"^git -C issues ", "git ", line)
+
+
+def skipped_in_model():
+    """The commands that the functions at the end of effects.rs pair with the setting that skips
+    them: {variant of Because: [variant of Command]}. Two functions make the pairs: `code`, which
+    is given both, and `issues`, which is given the command, and names the setting itself."""
+    with open(os.path.join(MODEL, "effects.rs")) as f:
+        source = f.read()
+    own = re.search(r"^fn issues\(.*?Effect::Skipped\(command, Because::(\w+)\).*?^\}", source,
+                    re.M | re.S).group(1)
+    pairs = [(because, command) for command, because in re.findall(
+        r"\bcode\(\s*config[\w.]+,\s*Command::(\w+),\s*Because::(\w+),?\s*\)", source)]
+    pairs += [(own, command) for command in
+              re.findall(r"\bissues\(\s*config,\s*Command::(\w+),?\s*\)", source)]
+    found = {}
+    for because, command in pairs:
+        found.setdefault(because, []).append(command)
+    return found
 
 
 def state_of(diagram, name):
@@ -4648,6 +5221,48 @@ class Protocol(unittest.TestCase):
     def test_an_arrow_joins_two_states_of_one_enum(self):
         for diagram in self.diagrams:
             self.assertEqual(wrong_arrows(diagram), [], diagram.title)
+
+    def test_the_commands_of_the_script_are_commands_of_the_model(self):
+        # Each with the line that its variant's comment starts with.
+        workflow = load_workflow()
+        comments = doc_comments("effects", "Command")
+        for name, (where, line) in workflow.COMMANDS.items():
+            self.assertIn(name, comments)
+            told = re.match(r"`([^`]+)`", comments[name])
+            self.assertIsNotNone(told, f"{name}'s comment doesn't start with its line")
+            self.assertEqual(told_line(told.group(1)), (where, line), name)
+
+    def test_a_setting_skips_the_same_commands_in_the_script_and_in_the_model(self):
+        workflow = load_workflow()
+        comments, pairs = doc_comments("effects", "Because"), skipped_in_model()
+        self.assertEqual(sorted(pairs), sorted(comments))
+        for because, (setting, commands) in workflow.SKIPPED.items():
+            self.assertIn(because, comments)
+            self.assertEqual(re.match(r"`([^`]+)`", comments[because]).group(1), setting)
+            self.assertEqual(sorted(commands), sorted(pairs[because]))
+
+    def test_the_steps_of_the_script_are_made_of_what_the_model_has(self):
+        workflow = load_workflow()
+        for step, row in workflow.STEPS.items():
+            for transition in row.does:
+                module, name = transition.split("::")
+                self.assertIn(name, variants(module, "Transition"), step)
+            for line in row.lines:
+                if isinstance(line, workflow.Then):
+                    self.assertIn(line.step, workflow.STEPS)
+                else:
+                    self.assertIn(getattr(line, "command", line), workflow.COMMANDS)
+
+    def test_the_reader_of_the_models_comments(self):
+        comments = doc_comments("effects", "Command")
+        self.assertEqual(list(comments), variants("effects", "Command"))
+        # One over two lines, and one with a placeholder.
+        self.assertTrue(comments["GitWorktreeAdd"].startswith(
+            "`git worktree add <folder>/<issue> -b issue/<issue> <development branch>` ("))
+        self.assertEqual(comments["GitPushIssueBranch"], "`git push <remote> issue/<issue>`")
+        self.assertEqual(told_line("git push <remote> issue/<issue>"),
+                         ("the issues directory", "git push {remote} issue/{issue}"))
+        self.assertEqual(skipped_in_model()["ReleaseHasNoRemote"], ["GitPushRelease"])
 
     def test_the_parser_reads_a_variant_with_fields(self):
         self.assertEqual(variants("release", "Transition"), ["Ask", "Cut", "Push"])
