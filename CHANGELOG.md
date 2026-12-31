@@ -5,7 +5,7 @@ Each version, newest first: what changed in `SKILL.md` and `issues.py`
 what to do differently after updating, and how to migrate its issues
 directory when it must.
 
-## Unreleased
+## 2.11.0 (2026-12-30)
 
 The list of the issues has a header for each of its sections, and what
 is blocked on this person comes first. Until now `issues.py list` had
