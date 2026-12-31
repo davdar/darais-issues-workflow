@@ -1,5 +1,5 @@
-[x] Ready for Owner
-[ ] Ready for Agent
+[ ] Ready for Owner
+[x] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -539,5 +539,78 @@ changelog's migration.
 
 ---------------------------------------------
 RESPONSE FROM DAVID
+
+I just realized that we aren't using a proper submodule for the skill, so I've
+changed the directory from `submodules` to `skills` as where the location of the
+skill should be, i.e., `skills/darais-issues-workflow`.
+
+> ### Questions
+> 
+> 1. **The init skill, as above** (one file, in this repository under `init/`, installed
+>    by one command)? I recommend yes.
+
+Yes, let's actually make the "root" skill the "init" skill (still called
+`darais-issues-workflow`), and then have a subdirectory that contains the
+"project" skill (called `darais-issues-workflow-project`), which is where
+everything that is in the skill now will move to.
+
+I want it to be seamless to ask Claude "I want to use Darais Issues Workflow
+(here is the github repo link...) for this project", and Claude will know to
+install the `darais-issues-workflow` skill globally for the user (this is the
+new "init" skill), and then that skill that was just installed will know how to
+copy `darais-issues-workflow-project` into the project local `skills` directory,
+load it as a skill that lives in the project, and then run the workflow via the
+skill from there.
+
+> 2. **`submodules/` as the folder's name?** It is your choice and I'll build it so. I ask
+>    once because the folder is no git submodule, and a reader who knows git will look for
+>    `.gitmodules` and `git submodule update`. `vendor/` is the usual name for a copy kept
+>    in a repository. Keep `submodules/`?
+
+As I said above, let's use `skills` as the directory instead.
+
+> 3. **`on-request` and `manual`: have I read the difference right?** `on-request`: the
+>    Agent updates when asked. `manual`: the Agent never touches the copy, and a person
+>    runs the update. If you meant something else by one of them, say what.
+
+Yes that's right.
+
+> 4. **In `every-round-auto`, does a major version still wait for a yes?** You wrote that
+>    `confirm` differs from `auto` "just" in asking. A major version migrates the issues
+>    directory, once for everyone, and today it is always shown first, with the others'
+>    changes pushed before it. I recommend that it still asks, in every mode, and that
+>    `auto` covers minor versions and patches.
+
+Yes, let's always ask for major versions. That's a good idea.
+
+> 5. **The links: `.claude/skills/` and `.agents/skills/` both, in every project?** I
+>    recommend both, made by `project-setup.sh`: a link costs nothing, and a collaborator
+>    on Codex then needs nothing set up. The other way is a setting that lists them.
+
+Yes sounds good.
+
+> 6. **The `SessionStart` hook goes, with nothing in its place?** What it did besides
+>    pulling (print the two versions; say that a checkout has no clone of the issues) an
+>    Agent finds at the start of a round. I recommend yes.
+
+Yes.
+
+> 7. **`every-round-auto` and your global `CLAUDE.md`.** Its "Issues" section lets an Agent
+>    push a new version's changes to the development branch "only once I have said yes to
+>    those changes, shown in the session's reply". In a project set to `auto`, the setting
+>    is that yes. When this is built I'd propose a changed sentence for that file. Is that
+>    what you intend, or do your own projects stay on `every-round-confirm`?
+
+I want "every-round-auto" to only apply to updating the skill version. The text
+you cited is about individual issues, and I don't want the `every-round-auto`
+setting to apply to those at all, so nothing is automatically approved as you
+are suggesting might be the case.
+> 
+> **Next:** the trial, when the link is there; then, with your answers, the branch
+> (`issue/optional-updates`), built in this order: `issues.py skill` and `take` with their
+> tests, `project-setup.sh`, the init skill, then `SKILL.md`, `README.md` and the
+> changelog's migration.
+
+Yes, go ahead with next steps.
 
 ---------------------------------------------
