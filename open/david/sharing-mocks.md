@@ -1,5 +1,5 @@
-[x] Ready for Owner
-[ ] Ready for Agent
+[ ] Ready for Owner
+[x] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -381,5 +381,27 @@ what `workflow-protocol` plans to take over, and can be built before it.
 
 ---------------------------------------------
 RESPONSE FROM DAVID
+
+> ### Questions
+> 
+> 1. **The folder to read a branch in: (a), (b) or (c)?** I recommend (a), a worktree at
+>    the hand-off's commit, removed and added again at each hand-off.
+
+I want to explore (b), but not commit to it yet. What sandbox and/or permission
+settings should I change so you can explore if (b) would be workable or not?
+
+> 2. **Do the copies of a branch's files leave `mocks/`,** as in the example? I recommend
+>    yes, if question 1 is (a) or (c).
+
+No, lets leave the copies in `mocks/`. It's nice to have a folder that has them
+all in one easy to find place, and they will get deleted and garbage collected
+eventually.
+
+> 3. **Fetching mocks: by name when wanted** (step 3 of the plan), **or all of them at
+>    every pull** of the issues? I recommend by name. At every pull, everyone would
+>    download every open issue's mocks, megabytes of them in some projects, to look at
+>    few. Is the rest of the plan right?
+
+I want everyone to pull all mocks on every pull.
 
 ---------------------------------------------

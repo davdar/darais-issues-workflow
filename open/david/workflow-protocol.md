@@ -1,5 +1,5 @@
-[x] Ready for Owner
-[ ] Ready for Agent
+[ ] Ready for Owner
+[x] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -210,7 +210,16 @@ Mermaid format).
 > 
 >    I recommend (c). It needs one change to your settings, which I'd give you as exact JSON
 >    when it is built.
+
+Let's start with a version of (a), where the script doesn't execute commands,
+rather it just outputs the commands to run. Is this something that would be easy
+for an agent to run, by just piping those commands to be executed directly? I
+like that this would be easy for a human to use as well, by auditing all of the
+commands that would be run.
+
 > 5. **The split above, and its order:** `protocol-model`, then `config-yaml`, then
 >    `protocol-cli`, with this issue as their parent?
+
+Sounds good.
 
 ---------------------------------------------
