@@ -1,10 +1,3 @@
-[ ] Ready for Owner
-[x] Ready for Agent
-[ ] Agent Working
-[ ] Owner Blocked
-[ ] Agent Blocked
-[ ] Paused
-
 Assigned: David
 
 # config-yaml: a project's settings in `config.yaml`, in place of `PROJECT.md`
@@ -374,3 +367,29 @@ Let's release 3.0.0 now, as soon as this issue (`config-yaml`) is merged.
 Go ahead and merge, release and close.
 
 ---------------------------------------------
+
+## Claude, 2026-12-31 10:41: merged, released as 3.0.0, closed
+
+**Merged:** `dev` moved by a fast-forward to `ea32399`, the commit that the full checks
+passed on (`dev` had not moved since), and was pushed. The line of `CLAUDE.md` went with
+it, as the merge request said.
+
+**Released, as you asked ("Let's release 3.0.0 now"):** the release commit on `dev` is
+`7f65593`, "3.0.0: a project's settings in config.yaml": `## Unreleased` became `## 3.0.0
+(2026-12-31)`, and the version is 3.0.0 in `SKILL.md`, in `config.template.yaml`, and in
+the first line of `COLLABORATION.template.md`, whose part one changed. The tests at that
+commit: 269, `OK (skipped=1)`. Pushed: `dev`, then `main` moved to it by a fast-forward.
+
+**What the release means from now on:**
+
+- **Every project that uses the skill meets 3.0.0 at its next session,** when the hook
+  pulls the clone: `issues.py` then stops in an issues directory with no `config.yaml`,
+  and the project's Agent shows its person the migration and does nothing else in that
+  round, as `SKILL.md` says for a major version.
+- **This project too.** Its clone of the skill is still at 2.9.0 in this session, which is
+  why this round could go on. Its migration is in `skill-version-here`, where you set the
+  order (the update at every round first, then the roll forward). If a new session starts
+  before that, its first round will be the migration.
+
+**Closed.** The branch `issue/config-yaml` is deleted here and on `origin`; `dev` has its
+commits. `issue/sharing-mocks`, which was stacked on it, takes `dev` in.
