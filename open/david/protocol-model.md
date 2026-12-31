@@ -1,5 +1,5 @@
-[ ] Ready for Owner
-[x] Ready for Agent
+[x] Ready for Owner
+[ ] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -221,5 +221,144 @@ Yes to all.
 >    are part of what it says, and each one is struck from it when its change merges.
 
 Yes.
+
+---------------------------------------------
+
+## Claude, 2026-12-31 15:49: four diagrams; the branch at 3.2.0; the findings' issues
+
+Your answers, as I've taken them: fewer diagrams, hierarchical, one for each object, with
+two-digit file names and one PDF of them all; the round stays; yes to all 19 findings;
+and the branch is brought up to date and asks for its merge. All of that is done. The
+merge request is the last section here.
+
+### The diagrams: four, one for each object, drawn as boxes inside boxes
+
+- **`01-an-issue`** holds the old 1 to 6: open or closed, the status box (both of its
+  diagrams), the lock, the last response block, the assignment. The box "open" holds
+  four boxes: its status box, its lock, its last response block, whom it is assigned
+  to. "no issue" and "closed" are beside it.
+- **`02-an-issue-s-branch`** holds the old 7 and 8. The box "the branch of an issue"
+  holds two: its phase, and what the remote has of it.
+- **`03-the-project-s-repository`** holds the old 9 to 11. The box "a checkout, against
+  its remotes" holds the issues directory, the development branch, and the mocks of one
+  issue (new in 3.1.0). "a release" is a box beside it.
+- **`04-a-round`** is the old 12, with no box: a round is in one state.
+
+- **The status box is one picture now:** what the commands move and what its Owner ticks
+  by hand, told apart by the arrows' labels ("Tick by hand").
+- **Every box is something of the model:** an enum of states, or a struct whose fields
+  are the parts. No box exists only in a picture, and the tests check that (they are 12
+  now, from 8).
+- **No arrow goes from inside one box into another.** Mermaid doesn't allow it, and the
+  model has no such transition either: an arrow joins two states of one part, and `New`
+  and `Close` are drawn to and from "open" as a whole.
+- **The old diagrams were losing arrows on GitHub.** Mermaid draws only one arrow from a
+  state to itself, and some states had three ("in progress", "working"). Each state now
+  has one such arrow, with the transitions' names separated by commas, and a test
+  refuses a second.
+- **The files** have two digits, and `all-diagrams.pdf` has the four as its pages.
+
+**How far the drawings are checked.** The PDFs are drawn by Graphviz, and I looked at
+all four pages: every box has its title, and no label is run through by an arrow. Three
+places read less well than the rest: in `01`, three arrows meet at one corner of "Ready
+for Owner"; in `02`, several arrows arrive close together at "in progress"; in `04`, two
+arrows cross above "reported". For GitHub's own drawing, the Mermaid was parsed and laid
+out with Mermaid's own code (11.17.2), outside a browser. It was not seen in a browser:
+the sandbox doesn't run one. The page of the branch on GitHub shows it.
+
+### The branch at 3.2.0
+
+`dev` (3.2.0) is merged in, and the document and the model say what 3.0.0 to 3.2.0
+changed:
+
+- **3.0.0, the settings in `config.yaml`:** no state and no transition changed, since the
+  model already went by those keys. Nothing says `PROJECT.md` or `checks.sh` any more.
+- **3.1.0, the mocks:** a new part of a checkout, "the mocks of one issue" (none, ahead,
+  in step, behind, diverged), with five transitions. A hand-off pushes them with the
+  branch, a close deletes them on the remote, and a round's start and every look fetch
+  them. All of it is skipped where the issues have no remote.
+- **3.2.0, the skill updated at every round:** a round has a new state, "skill updated",
+  and a new first transition, `UpdateSkill`, which is the one place that says how the
+  skill's checkout is updated.
+- **Four findings had a fact that 3.x made untrue** (7, 8, 10 and 17: `checks.sh`, a
+  quoted sentence, what `issues.remote: none` skips, the mocks in `make issues-pull`).
+  Those facts are corrected; the findings and their answers are as you accepted them.
+- **One new finding, 20:** step 1 of a round updates the skill "before the project's
+  settings are read", yet the update goes by `skill.kind` and `skill.checkout`, which
+  are settings. And the two versions are compared before the pull of the issues, which
+  is what brings a version that a colleague's Agent has applied: so a version can be
+  applied twice. `optional-updates` writes this step anew, and compares the versions
+  after both pulls. So I'd make no issue for it (question 2).
+
+### The findings' issues
+
+With your "Yes to all", three issues are made, each under `workflow-protocol`:
+
+- `findings-merging` (1, 11, 15, 16, 18): nothing left to decide; it is blocked on this
+  issue's merge, since each change strikes its finding from the model.
+- `findings-issue-rules` (3, 4, 5, 8, 13): two questions for you in it.
+- `findings-variants` (10, 17, 19): one question for you in it.
+
+Findings 2, 6, 7, 9, 12 and 14 are checks for a script to make, and belong to
+`protocol-cli`, where your answers to its questions are still awaited.
+
+### To look at it
+
+In `issues/mocks/protocol-model/`, all from `9cf3554`:
+
+- `diagrams/all-diagrams.pdf`: the four, as pages. The one to open first.
+- `diagrams/01-an-issue.pdf` to `diagrams/04-a-round.pdf`: each alone, with its Mermaid
+  source (`.mmd`) and the Graphviz source that the PDF is drawn from (`.dot`).
+  `mermaid_to_pdf.py`, beside them, drew them; it is not on the branch.
+- `PROTOCOL.md`: the branch's, 2,020 lines. Each machine's diagram follows its states.
+- `protocol/`: the crate's files. `src/checkout.rs` has the mocks, and `src/round.rs`
+  the skill's update.
+- `CHANGELOG.md`: the branch's, with its entry under `## Unreleased`.
+- `branch.diff`: `git diff dev...issue/protocol-model`.
+
+### Merge request
+
+**What the branch changes:** it adds the protocol document, the Rust model and the tests
+that keep the two in step. It changes no behavior: no line of `SKILL.md`, of `issues.py`
+or of another script is touched. For a project that uses the skill there is nothing to
+do.
+
+The commits (`git log --oneline dev..issue/protocol-model`):
+
+    9cf3554 CHANGELOG.md, README.md: the protocol's four diagrams, mocks and twenty findings
+    bfce91a PROTOCOL.md at 3.2.0, with four diagrams drawn as boxes inside boxes
+    4be2509 protocol/: the model at 3.2.0: config.yaml, an issue's mocks, the skill ...
+    624b07e Merge dev (3.2.0) into issue/protocol-model
+    2279a6d PROTOCOL.md: finding 1 says what the text lacks, not what it rules out
+    931565d README.md and the changelog: the protocol and its model
+    b4280a7 test_issues.py: the diagrams of PROTOCOL.md and the model's enums agree
+    88caefc PROTOCOL.md: the workflow as a protocol, with its diagrams and its gaps
+    f66db16 protocol/: the workflow as state machines, a Rust model that is read
+
+The files (`git diff --stat dev...issue/protocol-model`): 17 files, 6,378 lines added and
+1 removed. `PROTOCOL.md` has 2,020 of them, `protocol/` 3,915 in 12 files, `test_issues.py`
+371, `CHANGELOG.md` 63, `README.md` 9 and `.gitignore` 1.
+
+**The full checks,** on `9cf3554`, which has `dev` (`1a396c3`) in it: PASS tests (303,
+`OK (skipped=1)`, the skip being the terminal test that a sandbox can't run), PASS model
+(`cargo check`, with warnings made errors).
+
+**How to read it:** the copies above, then the branch `issue/protocol-model`, and `git
+diff dev...issue/protocol-model`.
+
+**After the merge,** `optional-updates` takes this in on its own branch, and brings the
+model to its design there (a round's first step, the three `skill` settings, a project's
+copy against the skill's repository) before it asks for its own merge.
+
+### Questions
+
+1. **The four diagrams: are they what you had in mind?** In particular the issue's four
+   parts as four boxes inside "open", and the release in the repository's picture.
+2. **Finding 20: no issue of its own?** I recommend none: `optional-updates` replaces
+   the step that it is about, and the finding is struck there.
+3. **Merge?**
+
+---------------------------------------------
+RESPONSE FROM DAVID
 
 ---------------------------------------------
