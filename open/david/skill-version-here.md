@@ -1,5 +1,5 @@
-[x] Ready for Owner
-[ ] Ready for Agent
+[ ] Ready for Owner
+[x] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -390,5 +390,7 @@ or without the sentence about a restart after a major version; or say what shoul
 
 ---------------------------------------------
 RESPONSE FROM DAVID
+
+Go ahead and merge, release and close.
 
 ---------------------------------------------
