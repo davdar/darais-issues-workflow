@@ -73,13 +73,26 @@ for people setting it up.
    It starts the branch in `issues/`, with a `.gitignore` (`/ME.md`,
    `/TODO.md`, `/locks/` and `/mocks/`, each person's own), `PROJECT.md` from the
    template, `checks.sh`, `open/unassigned/` and `closed/`, and pushes
-   it. (A project with no remote is set up the same way: the branch is
-   kept in the project's own repository, the issues are pulled and
-   pushed between `issues/` and that repository, and nothing of the code
-   is pulled or pushed: `SKILL.md`, "Where the issues live".) Then fill
-   in, commit and push, in `issues/`:
+   it to the project's `origin`. (A project with no remote is set up the
+   same way: the branch is kept in the project's own repository, and the
+   issues are pulled and pushed between `issues/` and that repository.)
+   Two options are for issues that the project's repository shouldn't
+   have (`SKILL.md`, "Where the issues live"):
+   - **`--new --from <url>`** keeps them in a repository of their own,
+     which you've made for them, empty: the branch is pushed there. Each
+     further person makes their `issues/` with `--from <url>`.
+   - **`--new --no-remote`** keeps them in `issues/` alone, a repository
+     with no remote: nothing is pushed, and the folder is the one copy.
+
+   For a project that should have no trace of the issues, put those three
+   ignore lines in each checkout's `.git/info/exclude`, in place of the
+   `.gitignore`. Then fill in, commit and push (where there is a remote),
+   in `issues/`:
    - `PROJECT.md`: the skill's settings for the project, and only those,
-     with the table of the people who work in it;
+     with the table of the people who work in it, which of these
+     repositories the issues are in, and the remote that the development
+     branch is pulled from and pushed to: `origin`, another, or none
+     (`SKILL.md`, "The development branch and the release branch");
    - `checks.sh`: the steps of the project's full checks, one per line,
      such as
 
@@ -101,8 +114,9 @@ for people setting it up.
    development branch, from `COLLABORATION.template.md`: an Agent fills in
    its second part (`SKILL.md`, "The collaboration guide"). It is what
    each further person reads to join: they get the skill, clone the
-   project, and run `issues-setup.sh` (without `--new`) to get their own
-   `issues/`.
+   project, and run `issues-setup.sh` (without `--new`, and with `--from
+   <url>` where the issues are in a repository of their own) to get their
+   own `issues/`.
 
 A project that used a version before 2.0.0 has its issues in its
 development branch: `CHANGELOG.md`, 2.0.0, has the steps that move them,
@@ -170,7 +184,8 @@ standing for `python3 ~/.claude/skills/darais-issues-workflow/issues.py`:
 - **Assign an issue to yourself before working on it:** `issues.py assign
   <issue> --sync` pulls, moves the issue to your folder as a commit of
   its own, and pushes. If someone else took it first, it says so and
-  leaves the issue with them.
+  leaves the issue with them. (Where the issues have no remote, it only
+  moves the issue, as `make issues-push` only commits.)
 - **Write only in your own issues,** and in someone else's only when they
   asked you: `issues.py ask <issue> <person> <what for>` leaves a block
   for the person, who writes in it and runs `issues.py answer <issue>`.
@@ -316,7 +331,8 @@ under `.claude/skills/` (protected by default).
 **Trust:** an Agent follows what this repository says, in every project
 that uses it, so only people you trust should be able to push to it. The
 same holds for a project's issues: an issue's text is instructions to an
-Agent, and whoever can push to the project can write one. The workflow
-limits that (an Agent takes only its own person's issues, and an issue
-made for someone else reaches their Agent only once they have ticked
-"Ready for Agent" themselves), but doesn't remove it.
+Agent, and whoever can push to the project, or to the issues' own
+repository, can write one. The workflow limits that (an Agent takes only
+its own person's issues, and an issue made for someone else reaches their
+Agent only once they have ticked "Ready for Agent" themselves), but
+doesn't remove it.

@@ -6,12 +6,12 @@ issues.py on it as a command, with --dir, as an agent or a person would.
 
 The tests that need a git repository (`assign` on tracked files, `assign
 --sync` against a bare "remote" with two clones, `migrate` with `git mv`,
-`commit`, `log`, `close`, and issues-setup.sh, which makes the issues
-directory's clone) skip themselves where no repository can be made: where
-`git init` fails in a temporary folder, as in a sandbox that may not write a
-repository's hooks and config, or where there is no git. Elsewhere they all
-run. The test of `log` to a terminal skips itself where no pseudo-terminal
-can be made, as in a sandbox.
+`commit`, `log`, `close`, issues-setup.sh, which makes the issues
+directory's clone, and the Makefile's pull and push of the issues) skip
+themselves where no repository can be made: where `git init` fails in a
+temporary folder, as in a sandbox that may not write a repository's hooks and
+config, or where there is no git. Elsewhere they all run. The test of `log` to
+a terminal skips itself where no pseudo-terminal can be made, as in a sandbox.
 """
 
 import importlib.util
@@ -1659,6 +1659,24 @@ class AssignSync(GitCase):
         self.assertEqual(self.read("open/david/y.md"), issue_text("y") + "More.\n")
         self.assertEqual(self.dirty(self.a), "")
 
+    def test_with_no_origin_it_only_assigns(self):
+        # The one copy of the issues: another remote, if it has one, is no origin.
+        start = self.head(self.remote)
+        self.git(self.a, "remote", "rename", "origin", "backup")
+        result = self.ok("assign", "x", "--sync")
+        self.assertEqual(result.stdout, f"{self.dir} has no `origin`: nothing to pull or push\n"
+                                        f"x is assigned to David: {self.path('open/david/x.md')}\n")
+        self.assertEqual(result.stderr, "")
+        self.assertEqual(self.read("open/david/x.md"), issue_text("x", status="Ready for Owner"))
+        self.assertEqual(self.subject(self.a), "x: assigned to David")
+        self.assertEqual(self.git(self.a, "rev-parse", "HEAD~1").strip(), start)
+        self.assertEqual(self.head(self.remote), start)
+        self.assertEqual(self.dirty(self.a), "")
+        self.git(self.a, "remote", "remove", "backup")
+        self.assertIn("nothing to pull or push",
+                      self.ok("assign", "x", "unassigned", "--sync").stdout)
+        self.assertEqual(self.subject(self.a), "x: unassigned")
+
     def test_two_people_racing_for_one_issue(self):
         self.race()
 
@@ -2248,25 +2266,51 @@ class Close(GitCase):
         self.assertTrue(os.stat(self.path("closed/y.md")).st_mode & stat.S_IWUSR)
         self.assertEqual(self.ok("status").stdout, "")
 
-    def test_what_is_left_to_do(self):
-        lines = self.closed("y")
-        self.assertEqual(lines[1:], [
+    def left_to_do(self, *remotes):
+        """Close y, whose branch is to be deleted on these remotes, and no other."""
+        self.assertEqual(self.closed("y")[1:], [
             "Left to do, from the project's root, for what exists of it:",
             "    git branch -d issue/y",
-            "    git push origin --delete issue/y",
+            *(f"    git push {remote} --delete issue/y" for remote in remotes),
             "    rm -rf .worktrees/y-checks",
             "    rm -rf .worktrees/y-checks.index",
             "    rm -rf .worktrees/y-checks.logs"])
 
-    def test_what_is_left_to_do_in_a_project_with_no_origin(self):
+    def other_remote(self):
+        """A second remote of the project's, `other`."""
+        other = os.path.join(self.root, "other.git")
+        self.git(self.root, "init", "-q", "--bare", other)
+        self.git(self.a, "remote", "add", "other", other)
+
+    def push_branch(self, remote, branch="issue/y"):
+        self.git(self.a, "push", "-q", remote, f"HEAD:refs/heads/{branch}")
+
+    def test_what_is_left_to_do(self):
+        self.push_branch("origin")
+        self.left_to_do("origin")
+
+    def test_what_is_left_to_do_in_a_project_with_no_remote(self):
         self.git(self.a, "remote", "remove", "origin")
-        lines = self.closed("y")
-        self.assertEqual(lines[1:], [
-            "Left to do, from the project's root, for what exists of it:",
-            "    git branch -d issue/y",
-            "    rm -rf .worktrees/y-checks",
-            "    rm -rf .worktrees/y-checks.index",
-            "    rm -rf .worktrees/y-checks.logs"])
+        self.left_to_do()
+
+    def test_what_is_left_to_do_when_no_remote_has_the_branch(self):
+        # Another issue's branch, and one whose name only ends the same, are not it.
+        self.other_remote()
+        self.push_branch("origin", "issue/yy")
+        self.push_branch("other", "old/issue/y")
+        self.left_to_do()
+
+    def test_what_is_left_to_do_when_another_remote_has_the_branch(self):
+        # An origin that has only the release branch gets no deletion.
+        self.other_remote()
+        self.push_branch("other")
+        self.left_to_do("other")
+
+    def test_what_is_left_to_do_when_two_remotes_have_the_branch(self):
+        self.other_remote()
+        self.push_branch("origin")
+        self.push_branch("other")
+        self.left_to_do("origin", "other")
 
     def test_the_issues_blocked_on_it(self):
         self.write("closed/gone.md", "Assigned: David\n\n# gone: closed\n")
@@ -2320,11 +2364,10 @@ class Close(GitCase):
         self.assertEqual(self.tree(), before)
 
 
-@needs_git
-class Setup(unittest.TestCase):
-    """issues-setup.sh: a bare "remote" of a project whose development branch ignores
-    issues/ and whose `issues` branch holds the issues directory, and
-    checkouts of its development branch, where the script is run."""
+class SetupCase(unittest.TestCase):
+    """A bare "remote" of a project whose development branch ignores issues/
+    and whose `issues` branch holds the issues directory, and checkouts of
+    its development branch, where issues-setup.sh is run."""
 
     ISSUES = {
         ".gitignore": "/ME.md\n/TODO.md\n/locks/\n/mocks/\n",
@@ -2354,15 +2397,25 @@ class Setup(unittest.TestCase):
         self.assertEqual(result.returncode, 0, f"git {' '.join(args)}:\n{result.stderr}")
         return result.stdout
 
-    def seed(self, branch, files):
-        """A branch of the remote, with these files as its one commit."""
+    def seed(self, branch, files, remote=None):
+        """A branch of the remote (the project's, or another), with these
+        files as its one commit."""
         seed = os.path.join(self.root, "seed-" + branch)
         self.git(self.root, "init", "-q", "-b", branch, seed)
         for relative, text in files.items():
             self.put(seed, relative, text)
         self.git(seed, "add", "-A")
         self.git(seed, "commit", "-q", "-m", "start of " + branch)
-        self.git(seed, "push", "-q", self.remote, branch)
+        self.git(seed, "push", "-q", remote or self.remote, branch)
+
+    def own_repository(self):
+        """A bare repository for the issues alone, with nothing in it yet."""
+        own = os.path.join(self.root, "own.git")
+        self.git(self.root, "init", "-q", "--bare", own)
+        return own
+
+    def branches(self, repository):
+        return self.git(repository, "branch", "--format=%(refname:short)").split()
 
     def put(self, directory, relative, text):
         path = os.path.join(directory, relative)
@@ -2392,6 +2445,11 @@ class Setup(unittest.TestCase):
             capture_output=True, text=True, env=self.env)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result
+
+
+@needs_git
+class Setup(SetupCase):
+    """issues-setup.sh."""
 
     def test_no_folder_yet_it_is_cloned(self):
         self.seed("issues", self.ISSUES)
@@ -2588,9 +2646,107 @@ class Setup(unittest.TestCase):
         self.setup(project)
         self.assertTrue(os.path.exists(os.path.join(issues, "open/unassigned/x.md")))
 
-    def test_another_argument_is_refused(self):
+    def test_from_clones_a_repository_of_the_issues_own(self):
+        own = self.own_repository()
+        self.seed("issues", self.ISSUES, remote=own)
         a = self.checkout("a")
-        self.assertIn("usage", self.setup(a, "--old", fails=True).stderr)
+        # Without the option, the project's origin is asked, and the option named.
+        self.assertIn("--from <url>", self.setup(a, fails=True).stderr)
+        result = self.setup(a, "--from", own)
+        issues = os.path.join(a, "issues")
+        self.assertIn(f"is a clone of `issues`, from {own}", result.stdout)
+        self.assertEqual(self.git(issues, "remote", "get-url", "origin").strip(), own)
+        self.assertEqual(self.git(issues, "symbolic-ref", "--short", "HEAD").strip(), "issues")
+        for relative, text in self.ISSUES.items():
+            self.assertEqual(self.get(issues, relative), text)
+        # Assigning goes to the issues' repository, and the project's has nothing of them.
+        self.put(issues, "ME.md", "david\n")
+        self.issues_py(a, "assign", "x", "--sync")
+        self.assertEqual(self.git(own, "log", "-1", "--format=%s", "issues").strip(),
+                         "x: assigned to David")
+        self.assertEqual(self.branches(self.remote), ["main"])
+        self.assertEqual(self.branches(a), ["main"])
+        self.assertEqual(self.git(a, "status", "--porcelain"), "")
+        self.assertIn(f"is a clone already, on issues, from {own}",
+                      self.setup(a, "--from", own).stdout)
+
+    def test_from_a_folder_named_from_where_the_person_is(self):
+        self.seed("issues", self.ISSUES, remote=self.own_repository())
+        a = self.checkout("a")
+        os.makedirs(os.path.join(a, "sub"))
+        self.setup(a, "--from", "../../own.git", cwd=os.path.join(a, "sub"))
+        self.git(os.path.join(a, "issues"), "pull", "-q", "origin", "issues")
+
+    def test_from_in_a_folder_that_is_there(self):
+        own = self.own_repository()
+        self.seed("issues", self.ISSUES, remote=own)
+        a = self.checkout("a")
+        issues = os.path.join(a, "issues")
+        self.put(issues, "open/david/mine.md", issue_text("mine"))
+        self.assertIn("what was in it is kept", self.setup(a, "--from", own).stdout)
+        self.assertEqual(self.git(issues, "status", "--porcelain"), "?? open/david/mine.md\n")
+        self.assertEqual(self.get(issues, "closed/z.md"), self.ISSUES["closed/z.md"])
+
+    def test_from_a_repository_with_no_branch(self):
+        a = self.checkout("a")
+        result = self.setup(a, "--from", self.own_repository(), fails=True)
+        self.assertIn("no branch `issues` at", result.stderr)
+        self.assertNotIn("--from", result.stderr)
+        self.assertFalse(os.path.exists(os.path.join(a, "issues")))
+
+    def test_new_from_starts_the_branch_there(self):
+        own = self.own_repository()
+        a, b = self.checkout("a"), self.checkout("b")
+        result = self.setup(a, "--new", "--from", own)
+        issues = os.path.join(a, "issues")
+        self.assertIn(f"pushed to {own}", result.stdout)
+        self.assertEqual(self.git(issues, "remote", "get-url", "origin").strip(), own)
+        self.assertEqual(self.git(own, "rev-parse", "issues"),
+                         self.git(issues, "rev-parse", "HEAD"))
+        self.assertEqual(self.git(issues, "rev-parse", "--abbrev-ref", "issues@{upstream}")
+                         .strip(), "origin/issues")
+        self.assertEqual(self.branches(self.remote), ["main"])
+        # The next person clones it, and it is started only once, in either order.
+        self.assertIn("has a branch `issues` already",
+                      self.setup(b, "--from", own, "--new", fails=True).stderr)
+        self.setup(b, "--from", own)
+        self.assertEqual(self.get(b, "issues/checks.sh"), self.get(a, "issues/checks.sh"))
+
+    def test_new_with_no_remote(self):
+        a = self.checkout("a")
+        result = self.setup(a, "--new", "--no-remote")
+        issues = os.path.join(a, "issues")
+        self.assertIn("nothing is pushed", result.stdout)
+        self.assertNotIn("commit and push", result.stdout)
+        self.assertEqual(result.stderr, "")
+        self.assertEqual(self.git(issues, "remote"), "")
+        self.assertEqual(self.git(issues, "symbolic-ref", "--short", "HEAD").strip(), "issues")
+        self.assertEqual(self.git(issues, "rev-list", "--count", "HEAD").strip(), "1")
+        self.assertEqual(self.git(issues, "status", "--porcelain"), "")
+        self.assertTrue(os.path.exists(os.path.join(issues, "PROJECT.md")))
+        # Neither the project's repository nor its remote has anything of it.
+        self.assertEqual(self.branches(a), ["main"])
+        self.assertEqual(self.branches(self.remote), ["main"])
+        self.assertEqual(self.git(a, "status", "--porcelain"), "")
+        self.assertIn("is a repository already, on issues, with no origin: nothing to do",
+                      self.setup(a).stdout)
+
+    def test_the_folder_ignored_in_this_checkout_alone(self):
+        a = self.checkout("a")
+        self.put(a, ".gitignore", "")
+        self.git(a, "commit", "-q", "-am", "nothing ignored")
+        self.put(a, ".git/info/exclude", "/issues/\n")
+        self.assertEqual(self.setup(a, "--new", "--no-remote").stderr, "")
+        self.assertEqual(self.git(a, "status", "--porcelain"), "")
+
+    def test_other_arguments_are_refused(self):
+        a = self.checkout("a")
+        for args in (["--old"], ["--from"], ["--from", ""], ["--from", "--new"], ["--no-remote"],
+                     ["--new", "--no-remote", "--from", self.remote], ["--new", "more"]):
+            result = self.setup(a, *args, fails=True)
+            self.assertEqual(result.returncode, 2, args)
+            self.assertIn("usage", result.stderr)
+            self.assertFalse(os.path.exists(os.path.join(a, "issues")), args)
 
 
 # A stand-in for entr: it writes its arguments (each ending in a NUL), its
@@ -2754,7 +2910,7 @@ class Watch(Case):
 
 @unittest.skipUnless(shutil.which("make"), "no make")
 class MakeIssues(unittest.TestCase):
-    """The Makefile's pull and push of the issues, as `make -n` shows them."""
+    """The Makefile's targets for the issues, as `make -n` shows them."""
 
     def commands(self, target):
         result = subprocess.run(["make", "-s", "-n", "-f", MAKEFILE, target],
@@ -2763,17 +2919,69 @@ class MakeIssues(unittest.TestCase):
         return result.stdout.splitlines()
 
     def test_issues_push_commits_everything_then_pushes(self):
-        self.assertEqual(self.commands("issues-push"),
-                         ["python3 ~/.claude/skills/darais-issues-workflow/issues.py commit",
-                          "git -C issues push origin issues"])
+        commands = self.commands("issues-push")
+        self.assertEqual(commands[0],
+                         "python3 ~/.claude/skills/darais-issues-workflow/issues.py commit")
+        self.assertIn("git -C issues push origin issues;", commands[-1])
 
     def test_issues_pull(self):
-        self.assertEqual(self.commands("issues-pull"),
-                         ["git -C issues pull --rebase --autostash origin issues"])
+        self.assertIn("git -C issues pull --rebase --autostash origin issues;",
+                      self.commands("issues-pull")[-1])
 
     def test_issues_log(self):
         self.assertEqual(self.commands("issues-log"),
                          ["python3 ~/.claude/skills/darais-issues-workflow/issues.py log --color"])
+
+
+@needs_git
+@unittest.skipUnless(shutil.which("make"), "no make")
+class MakePullAndPush(SetupCase):
+    """The Makefile's pull and push of the issues, run in checkouts of a
+    project, with this folder as the skill's."""
+
+    def make(self, checkout, target, fails=False):
+        result = subprocess.run(["make", "-f", MAKEFILE, target,
+                                 f"ISSUES_SKILL={shlex.quote(os.path.dirname(SCRIPT))}"],
+                                cwd=checkout, env=self.env, capture_output=True, text=True,
+                                timeout=20)
+        (self.assertNotEqual if fails else self.assertEqual)(
+            result.returncode, 0, result.stdout + result.stderr)
+        return result.stdout
+
+    def test_with_an_origin(self):
+        self.seed("issues", self.ISSUES)
+        a, b = self.checkout("a"), self.checkout("b")
+        for checkout, me in ((a, "david"), (b, "will")):
+            self.setup(checkout)
+            self.put(checkout, "issues/ME.md", me + "\n")
+        self.put(a, "issues/open/david/new.md", issue_text("new"))
+        self.assertNotIn("nothing to", self.make(a, "issues-push"))
+        self.assertEqual(self.git(self.remote, "log", "-1", "--format=%s", "issues").strip(),
+                         "David's changes: new")
+        self.assertNotIn("nothing to", self.make(b, "issues-pull"))
+        self.assertEqual(self.get(b, "issues/open/david/new.md"), issue_text("new"))
+
+    def test_with_no_origin(self):
+        a = self.checkout("a")
+        self.setup(a, "--new", "--no-remote")
+        issues = os.path.join(a, "issues")
+        self.put(issues, "PROJECT.md", PROJECT)
+        self.put(issues, "ME.md", "david\n")
+        self.put(issues, "open/david/new.md", issue_text("new"))
+        self.assertEqual(self.make(a, "issues-pull"),
+                         "issues has no `origin`: nothing to pull\n")
+        # The push still commits.
+        self.assertEqual(self.make(a, "issues-push").splitlines()[-1],
+                         "issues has no `origin`: nothing to push")
+        self.assertEqual(self.git(issues, "status", "--porcelain"), "")
+        self.assertEqual(self.git(issues, "log", "-1", "--format=%s").strip(),
+                         "David's changes: PROJECT.md, new")
+        self.assertEqual(self.branches(self.remote), ["main"])
+
+    def test_with_no_issues_directory_the_pull_fails(self):
+        # Not taken for one that has no origin.
+        self.assertNotIn("nothing to pull", self.make(self.checkout("a"), "issues-pull",
+                                                      fails=True))
 
 
 if __name__ == "__main__":

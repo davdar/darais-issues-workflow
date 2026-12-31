@@ -15,9 +15,14 @@ checkout one is goes in `ME.md`, beside this file, which git ignores.
   |----------|------------|----------|
   | `<Name>` | `<folder>` | `Claude` |
 
-- **The issues directory:** `issues/`, a clone of the project's branch
-  `issues`, which each person makes with the skill's `issues-setup.sh`.
-  The development branch ignores the folder.
+- **The issues directory:** `issues/`, <a clone of the project's branch
+  `issues`, which each person makes with the skill's `issues-setup.sh` |
+  a clone of the branch `issues` of a repository of its own, `<url>`,
+  which each person makes with the skill's `issues-setup.sh --from <url>`
+  | a repository of its own, with no remote: the folder is the one copy,
+  and nothing in it is pulled or pushed>. The folder is ignored <by the
+  development branch | in each checkout's `.git/info/exclude`, so that
+  the project's repository has no trace of it>.
 - **The skill's checkout:** `~/.claude/skills/darais-issues-workflow` for
   everyone: `<a clone of the skill's repository | a symbolic link to a
   clone that the person keeps elsewhere | a link to a git submodule of the
@@ -25,15 +30,15 @@ checkout one is goes in `ME.md`, beside this file, which git ignores.
   `<by a SessionStart hook running its update.sh | by the Agent, once per
   session>`, as `SKILL.md` says. Its `issues.py` is run as `python3
   ~/.claude/skills/darais-issues-workflow/issues.py`.
-- **Workflow version:** `2.9.0`, the version of the skill whose changes
+- **Workflow version:** `2.10.0`, the version of the skill whose changes
   this project has applied (an Agent updates it, as `SKILL.md` says).
-- **The development branch:** `<main | dev>`, <pushed with `git push
-  origin main` | never pushed nor pulled: the project has no remote, so
-  only the issues are pulled and pushed, between `issues/` and the
-  project's own repository, as `SKILL.md`, "Where the issues live",
-  says>. An Agent merges an issue's branch into it only when a person has
-  written "merge" in the issue, as `SKILL.md` says. <Who else must review
-  a merge, if anyone.>
+- **The development branch:** `<main | dev>`, <pulled from and pushed to
+  `origin` | pulled from and pushed to the remote `<name>`, not `origin`,
+  which has only the release branch | with no remote: it is local, never
+  pulled nor pushed>. An issue's branch goes to the same remote, or
+  nowhere. An Agent merges an issue's branch into it only when a person
+  has written "merge" in the issue, as `SKILL.md` says. <Who else must
+  review a merge, if anyone.>
 - **The release branch:** <the same branch: the project cuts no releases
   on a branch apart | `<main>`, which has the latest release, pushed with
   `<git push origin main>`. A release is cut only when a person asks for
