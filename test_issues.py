@@ -29,6 +29,7 @@ SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "issues.py")
 SETUP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "issues-setup.sh")
 TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "PROJECT.template.md")
 FULL_CHECKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "full-checks.sh")
+UPDATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "update.sh")
 WATCH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "watch.sh")
 MAKEFILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Makefile")
 SH = shutil.which("sh") or "/bin/sh"
@@ -3471,6 +3472,59 @@ class FullChecks(SetupCase):
         self.steps(("a", ".", "true"))
         self.assertEqual(self.full_checks("y", status=1), [])
         self.assertIn("no commit issue/y", self.stderr)
+
+
+@needs_git
+class Update(SetupCase):
+    """update.sh, the SessionStart hook: a copy of it beside a SKILL.md, in a folder that is no
+    clone, so that it has nothing to pull. It is run in checkouts of a project."""
+
+    LINE = ("darais-issues-workflow: checkout NOT updated (the pull failed: offline, or not a "
+            "clone?); skill version 9.8.7")
+
+    def setUp(self):
+        super().setUp()
+        self.skill = os.path.join(self.root, "skill")
+        self.put(self.skill, "SKILL.md", "# A skill\n\nVersion 9.8.7. More.\n")
+        shutil.copy(UPDATE, self.skill)
+        self.a = self.checkout("a")
+
+    def update(self, **variables):
+        # git looks for a repository no further up than the test's folder.
+        env = dict(self.env, GIT_CEILING_DIRECTORIES=self.root, **variables)
+        result = subprocess.run(["sh", os.path.join(self.skill, "update.sh")], cwd=self.a,
+                                env=env, capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, "")
+        return result.stdout
+
+    def test_the_version_in_config_yaml(self):
+        old = "- **Workflow version:** `1.2.3`, the version applied.\n"
+        for written in ("4.5.6", '"4.5.6"', "'4.5.6'  # applied", "  4.5.6"):
+            self.put(self.a, "issues/config.yaml", CONFIG.replace("2.12.0", written))
+            self.assertEqual(self.update(), f"{self.LINE}, this project's 4.5.6\n", written)
+            # PROJECT.md, if it is still there, says nothing any more.
+            self.put(self.a, "issues/PROJECT.md", old)
+        self.put(self.a, "elsewhere/config.yaml", CONFIG)
+        self.assertEqual(self.update(ISSUES_DIR="elsewhere"),
+                         f"{self.LINE}, this project's 2.12.0\n")
+
+    def test_the_version_in_project_md_before_the_migration(self):
+        self.put(self.a, "issues/PROJECT.md",
+                 "# Settings\n\n- **Workflow version:** `2.12.0`, the version applied.\n")
+        self.assertEqual(self.update(), f"{self.LINE}, this project's 2.12.0\n")
+
+    def test_a_checkout_with_no_clone_of_the_issues(self):
+        self.assertEqual(self.update(), "")
+        self.seed("issues", self.ISSUES)
+        self.git(self.a, "fetch", "-q")
+        self.assertIn("this checkout has no clone of the project's `issues` branch in issues/",
+                      self.update())
+
+    def test_nothing_elsewhere(self):
+        os.makedirs(os.path.join(self.root, "other"))
+        self.a = os.path.join(self.root, "other")
+        self.assertEqual(self.update(), "")
 
 
 # A stand-in for entr: it writes its arguments (each ending in a NUL), its
