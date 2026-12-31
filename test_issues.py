@@ -74,9 +74,9 @@ release:
   remote: origin
 
 skill:
-  checkout: ~/.claude/skills/darais-issues-workflow
-  kind: clone
-  updated-by: hook
+  checkout: skills/darais-issues-workflow-project
+  url: git@example.com:d/skill.git
+  update: on-request
 
 worktrees: temporary
 
@@ -1059,8 +1059,8 @@ class Who(Case):
         self.write("config.yaml", CONFIG.replace("folder: ann", "folder: will"))
         self.fails("who", saying="config.yaml, line 12: people.3.folder: `will` is there twice")
         # Any of them, not only the people: the file is right as a whole, or it isn't read.
-        self.write("config.yaml", CONFIG.replace("kind: clone", "kind: copy"))
-        self.fails("who", saying="config.yaml, line 31: skill.kind")
+        self.write("config.yaml", CONFIG.replace("update: on-request", "update: daily"))
+        self.fails("who", saying="config.yaml, line 32: skill.update")
 
 
 class NoConfig(Case):
@@ -1124,9 +1124,9 @@ development.branch: dev
 development.remote: origin
 release.branch: main
 release.remote: origin
-skill.checkout: ~/.claude/skills/darais-issues-workflow
-skill.kind: clone
-skill.updated-by: hook
+skill.checkout: skills/darais-issues-workflow-project
+skill.url: git@example.com:d/skill.git
+skill.update: on-request
 worktrees: temporary
 checks.1.name: tests
 checks.1.directory: .
@@ -1193,9 +1193,9 @@ checks.1.run: python3 test_issues.py
                          self.PRINTED[:self.PRINTED.index("checks.1")])
 
     def test_an_invalid_file_stops_every_form(self):
-        self.config(("kind: clone", "kind: copy"))
+        self.config(("update: on-request", "update: daily"))
         for args in ((), ("checks",), ("development.branch",)):
-            self.assertEqual(self.fails("config", *args, saying="skill.kind").stdout, "")
+            self.assertEqual(self.fails("config", *args, saying="skill.update").stdout, "")
 
     def test_a_file_that_is_no_longer_read_is_named(self):
         self.write("PROJECT.md", "Prose.\n")
@@ -1300,38 +1300,39 @@ checks.1.run: python3 test_issues.py
                 (worktrees, "worktrees: temporary\nworktrees: temporary", 35,
                  "the key `worktrees` a second time"),
                 (worktrees, "issues:\n  directory: issues", 34, "the key `issues` a second time"),
-                ("  kind: clone", "  kind: clone\n  kind: clone", 32,
-                 "the key `kind` a second time"),
+                ("  update: on-request", "  update: on-request\n  update: manual", 33,
+                 "the key `update` a second time"),
                 ("    folder: will", "    folder: will\n    folder: will", 10,
                  "the key `folder` a second time"),
                 # A key with nothing: before another key, at the end, in a mapping.
                 (worktrees, "worktrees:", 34, "a key with no value, and nothing under it"),
                 ("  - name: tests\n    directory: .\n    run: python3 test_issues.py\n",
                  "# none\n", 36, "a key with no value, and nothing under it"),
-                ("  kind: clone", "  kind:", 31, "a key with no value"),
+                ("  update: on-request", "  update:", 32, "a key with no value"),
                 # Indentation and nesting.
                 (worktrees, " worktrees: temporary", 34, "an indentation of 1 space:"),
-                ("  kind: clone", "   kind: clone", 31, "an indentation of 3 spaces"),
+                ("  update: on-request", "   update: on-request", 32, "an indentation of 3 spaces"),
                 ("    folder: will", "      folder: will", 9, "an indentation of 6 spaces"),
                 ("  - name: Will", "- name: Will", 8, "an indentation of 0 spaces before a `-`"),
                 ("  - name: Will", "    - name: Will", 8,
                  "an indentation of 4 spaces before a `-`"),
-                ("  kind: clone", "  kind: clone\n    more: x", 32, "deeper nesting"),
-                ("  kind: clone", "  kind:\n    more: x", 31, "a key with no value"),
+                ("  update: on-request", "  update: on-request\n    more: x", 33, "deeper nesting"),
+                ("  update: on-request", "  update:\n    more: x", 32, "a key with no value"),
                 (worktrees, "worktrees: temporary\n  more: x", 35, "under no `key:`"),
                 (worktrees, "worktrees: temporary\n  - more: x", 35, "under no `key:`"),
                 ("# This project's settings.", "  more: x", 1, "under no `key:`"),
-                ("skill:\n", "skill:\n    kind: clone\n", 30, "with no `  - key: value` above"),
-                ("  kind: clone", "  - kind: clone", 31, "a list and a mapping under one key"),
+                ("skill:\n", "skill:\n    update: manual\n", 30, "with no `  - key: value` above"),
+                ("  update: on-request", "  - update: on-request", 32,
+                 "a list and a mapping under one key"),
                 ("    folder: will", "  folder: will", 9, "a list and a mapping under one key"),
                 # Lists of anything but records.
-                ("  kind: clone", "  - clone", 31, "a list item that isn't `- key: value`"),
+                ("  update: on-request", "  - manual", 32, "a list item that isn't `- key: value`"),
                 ("  - name: Will", "  - Will", 8, "a list item that isn't `- key: value`"),
                 ("  - name: Will", "  -", 8, "a list item that isn't `- key: value`"),
                 ("  - name: Will", "  -   name: Will", 8,
                  "a list item that isn't `- key: value`"),
                 # What YAML takes for more of a value, on the lines after it.
-                ("  kind: clone", "  kind: clone\n  or a link", 32, not_a_pair)]:
+                ("  update: on-request", "  update: on-request\n  or by hand", 33, not_a_pair)]:
             self.config((old, new))
             self.refused(line, saying)
 
@@ -1346,8 +1347,13 @@ checks.1.run: python3 test_issues.py
         for old, new, line, saying in [
                 ("worktrees: temporary", "worktree: temporary", 34, "worktree: there is no such "
                  "setting. The keys allowed here: workflow-version, people, issues, "),
-                ("  kind: clone", "  sort: clone", 31, "skill.sort: there is no such setting. "
-                 "The keys allowed here: checkout, kind, updated-by\n"),
+                ("  update: on-request", "  updates: on-request", 32, "skill.updates: there is no "
+                 "such setting. The keys allowed here: checkout, url, update\n"),
+                # What it had before 4.0.0.
+                ("  url: git@example.com:d/skill.git\n  update: on-request",
+                 "  kind: clone\n  updated-by: hook", 31, "skill.kind: there is no such setting"),
+                ("  update: on-request", "  update: on-request\n  updated-by: hook", 33,
+                 "skill.updated-by: there is no such setting"),
                 ("    folder: will", "    folder: will\n    email: w", 10, "people.2.email: "),
                 ("    directory: .", "    in: .", 38, "checks.1.in: ")]:
             self.config((old, new))
@@ -1362,7 +1368,7 @@ checks.1.run: python3 test_issues.py
                 (18, 15, "issues.remote"), (19, 15, "issues.ignored-by"),
                 (22, 21, "development.branch"), (23, 21, "development.remote"),
                 (26, 25, "release.branch"), (27, 25, "release.remote"),
-                (30, 29, "skill.checkout"), (31, 29, "skill.kind"), (32, 29, "skill.updated-by"),
+                (30, 29, "skill.checkout"), (31, 29, "skill.url"), (32, 29, "skill.update"),
                 (37, 37, "checks.1.name"), (38, 37, "checks.1.directory"),
                 (39, 37, "checks.1.run")]:
             without = list(lines)
@@ -1389,8 +1395,9 @@ checks.1.run: python3 test_issues.py
                 ("checks:\n  - name: tests\n    directory: .\n    run: python3 test_issues.py",
                  "checks: checks.sh", 36, "checks: it takes a list of records, under it, each "
                  "with these keys: name, directory, run"),
-                ("skill:\n  checkout: ~/.claude/skills/darais-issues-workflow\n  kind: clone\n"
-                 "  updated-by: hook", "skill:\n  - kind: clone", 29, "skill: it takes these")]:
+                ("skill:\n  checkout: skills/darais-issues-workflow-project\n"
+                 "  url: git@example.com:d/skill.git\n  update: on-request",
+                 "skill:\n  - update: manual", 29, "skill: it takes these")]:
             self.config((old, new))
             self.refused(line, saying)
 
@@ -1413,9 +1420,11 @@ checks.1.run: python3 test_issues.py
                 ("branch: main", "branch: the main", 26, "a branch's name"),
                 ("branch: dev\n  remote: origin", "branch: dev\n  remote: not origin", 23,
                  "a remote's name, such as `origin`, or `none`"),
-                ("kind: clone", "kind: copy", 31, "skill.kind: `copy` isn't allowed. It takes "
-                 "`clone`, `link` or `submodule`"),
-                ("updated-by: hook", "updated-by: hand", 32, "`hook` or `agent`"),
+                ("checkout: skills/darais", "checkout: /skills/darais", 30, "a relative path"),
+                ("url: git@example.com:d/skill.git", 'url: " "', 31, "some text"),
+                ("update: on-request", "update: daily", 32, "skill.update: `daily` isn't "
+                 "allowed. It takes `every-round-auto`, `every-round-confirm`, `on-request` or "
+                 "`manual`"),
                 ("worktrees: temporary", "worktrees: per issue", 34,
                  "`temporary` or `per-issue`"),
                 ("name: tests", "name: the tests", 37, "a name of letters, digits"),
@@ -1433,8 +1442,10 @@ checks.1.run: python3 test_issues.py
                 ("branch: dev\n  remote: origin", "branch: dev\n  remote: upstream"),
                 ("branch: main\n  remote: origin", "branch: dev\n  remote: upstream"),
                 ("branch: main\n  remote: origin", "branch: main\n  remote: none"),
-                ("kind: clone", "kind: link"), ("kind: clone", "kind: submodule"),
-                ("updated-by: hook", "updated-by: agent"),
+                ("update: on-request", "update: every-round-auto"),
+                ("update: on-request", "update: every-round-confirm"),
+                ("update: on-request", "update: manual"),
+                ("url: git@example.com:d/skill.git", "url: ../skill"),
                 ("worktrees: temporary", "worktrees: per-issue"),
                 ("name: tests", "name: the-tests_1.2"), ("directory: .", "directory: a..b/c")]:
             self.config((old, new))
@@ -1471,7 +1482,8 @@ checks.1.run: python3 test_issues.py
     def test_placeholders(self):
         for old, new, line, key in [
                 ("branch: dev", "branch: <main | dev>", 22, "development.branch"),
-                ("kind: clone", "kind: <clone | link | submodule>", 31, "skill.kind"),
+                ("url: git@example.com:d/skill.git", "url: <the URL>", 31, "skill.url"),
+                ("update: on-request", "update: <on-request | manual>", 32, "skill.update"),
                 ("folder: will", 'folder: "<folder>"', 9, "people.2.folder"),
                 ("name: tests", "name: a-<name>", 37, "checks.1.name"),
                 ("directory: .", "directory: <folder>", 38, "checks.1.directory")]:
@@ -1525,12 +1537,12 @@ development.branch: main
 development.remote: origin
 release.branch: main
 release.remote: origin
-skill.checkout: ~/.claude/skills/darais-issues-workflow
-skill.kind: clone
-skill.updated-by: hook
+skill.checkout: skills/darais-issues-workflow-project
+skill.url: the URL of the skill's repository
+skill.update: every-round-auto
 worktrees: temporary
 """)
-        for choice in (1, 2):
+        for choice in (1, 2, 3):
             self.write("config.yaml", filled(template, choice))
             self.ok("config")
         # Its example step, and its line for the URL, are comments that become settings.

@@ -58,18 +58,22 @@ release:
   branch: <main>
   remote: <origin | another remote's name | none>
 
-# The skill's checkout.
+# The skill: the project has a copy of it, committed like any other file of its
+# own, which `issues.py skill take` replaces with a newer version.
 skill:
-  # Where it is, for everyone who works in the project.
-  checkout: ~/.claude/skills/darais-issues-workflow
-  # What is there: `clone`, a clone of the skill's repository; `link`, a
-  # symbolic link to a clone that the person keeps elsewhere; `submodule`, a
-  # git submodule of the project, or a link to one.
-  kind: <clone | link | submodule>
-  # The Agent updates it at the start of every round, whichever this is.
-  # What else does: `hook`, a SessionStart hook that runs its update.sh
-  # pulls it too, at a session's start; `agent`, nothing else.
-  updated-by: <hook | agent>
+  # The copy's folder in the project's checkout.
+  checkout: skills/darais-issues-workflow-project
+  # The skill's repository, whose branch `main` has its releases: its URL.
+  url: <the URL of the skill's repository>
+  # Who looks for a newer release, and who takes it: `every-round-auto`, the
+  # Agent looks for one at the start of every round and takes it (a major
+  # version is still shown to its person first, and waits for their yes);
+  # `every-round-confirm`, the same look, and the Agent summarizes what the
+  # new version changes and takes it once its person says yes; `on-request`,
+  # nothing looks, and the Agent takes a new version when its person asks;
+  # `manual`, the Agent never changes the copy, and a person takes a new
+  # version (`make skill-update`).
+  update: <every-round-auto | every-round-confirm | on-request | manual>
 
 # Where the work on an issue's branch is done: `temporary`, in worktrees that
 # Claude Code makes for subagents, with the full checks in

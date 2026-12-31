@@ -553,9 +553,9 @@ SETTINGS = {
     "development": {"branch": BRANCH, "remote": REMOTE},
     "release": {"branch": BRANCH, "remote": REMOTE},
     "skill": {
-        "checkout": Kind("a path", str.strip),
-        "kind": one_of("clone", "link", "submodule"),
-        "updated-by": one_of("hook", "agent"),
+        "checkout": FOLDER,
+        "url": TEXT,
+        "update": one_of("every-round-auto", "every-round-confirm", "on-request", "manual"),
     },
     "worktrees": one_of("temporary", "per-issue"),
     "checks": [{
