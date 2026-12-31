@@ -181,6 +181,37 @@ Issues and people:
         people; else to the plain `--assign <person>`. It prints a line
         per file; --dry-run prints them and changes nothing.
 
+The project's copy of the skill, a folder that the project commits like any
+other (these two are run from the project's root, and need neither an issues
+directory nor a config.yaml):
+
+    skill [--checkout PATH]
+        Print the copy's folder, its version, the commit and the URL it
+        was taken from, the project's `skill.update`, and whether the
+        copy was edited here, with the files: `changed`, `missing` or
+        `added`. The folder is PATH, else config.yaml's `skill.checkout`,
+        else skills/darais-issues-workflow-project.
+    skill take <commit> [--checkout PATH] [--url URL] [--discard-edits]
+        Make the copy, or replace it, with the skill of that commit, a
+        release that this repository has already, fetched by a command of
+        its own:
+
+            git fetch <the skill's URL> main
+            issues.py skill take FETCH_HEAD
+
+        It writes the copy's file SOURCE too, which says what the copy is
+        of: the URL (--url, else the old copy's, else config.yaml's
+        `skill.url`), the commit, the version, and each file's SHA-256.
+        It prints the versions, the files added, changed and removed, and
+        the commit that is left to make. It commits nothing, and neither
+        fetches nor pushes. Refused, changing nothing: for a commit that
+        is no release, or an older one than the copy's; in a folder with
+        files and no SOURCE; and when the copy was edited here, unless
+        with --discard-edits, which drops the edits. The commit that the
+        copy is of already changes nothing.
+    skill take --fetch [--checkout PATH] [--url URL] [--discard-edits]
+        For a person (`make skill-update`): the fetch, then the take.
+
 The issues directory is --dir DIR, or the ISSUES_DIR environment variable,
 or else issues/ in the working directory. <issue> is an open issue's file
 name without ".md", whichever folder of open/ it is in
@@ -191,8 +222,8 @@ an issue; it holds who took it and when.
 
 The project's settings are in config.yaml, which is a small part of YAML
 (SKILL.md, "The project's settings"). A directory without one, as before
-version 3.0.0, stops every command; one that isn't right stops the commands
-that read it, which say what is wrong.
+version 3.0.0, stops every command but `skill`; one that isn't right stops
+the commands that read it, which say what is wrong (`skill` does without).
 
 The people are its `people`. <person> is one of them, by folder or by name,
 in upper or lower case, or `unassigned` for no one. "Me" is the person
@@ -219,6 +250,7 @@ command but `migrate`.
 
 import collections
 import datetime
+import hashlib
 import os
 import re
 import shlex
@@ -968,8 +1000,8 @@ def todo_is_old():
 
 
 def prepare(name):
-    """What every command starts with, by its name: stop in a directory with
-    no config.yaml. Then, for all but `migrate`: stop in one still laid out for
+    """What every command but `skill` starts with, by its name: stop in a directory
+    with no config.yaml. Then, for all but `migrate`: stop in one still laid out for
     1.x, whose files it would misread, and make TODO.md when it is missing (git
     ignores it, so a new clone has none)."""
     if not os.path.isdir(ISSUES):
@@ -2201,6 +2233,259 @@ def migrate(assigns, dry_run):
           "with `issues.py list`, then commit it", file=sys.stderr)
 
 
+# ---------------------------------------------------------------- the skill's copy in the project
+
+# The copy's folder where nothing says another, the folder of the skill's repository that it is a
+# copy of, and that repository's release branch.
+COPY = "skills/darais-issues-workflow-project"
+PUBLISHED = "darais-issues-workflow-project"
+RELEASES = "main"
+# The file in the copy that says what it is a copy of, and what its files were.
+SOURCE = "SOURCE"
+
+# What SOURCE says. `files` is what copied_files gives: {path in the copy: (the SHA-256 of its
+# content, whether it is executable)}.
+Source = collections.namedtuple("Source", "url commit version files")
+
+SOURCE_FILE = re.compile(r"  ([0-9a-f]{64})  (\S+)(  x)?\n")
+SOURCE_TEXT = re.compile(r"url: (\S.*)\ncommit: ([0-9a-f]{40,64})\n"
+                         r"version: ([0-9]+\.[0-9]+\.[0-9]+)\nfiles:\n"
+                         rf"((?:{SOURCE_FILE.pattern})+)")
+
+
+def need_project():
+    if not os.path.exists(".git"):
+        sys.exit(f"{os.getcwd()} has no .git: run this from the project's root")
+
+
+def clean_settings():
+    """The settings by their dotted keys, or none of them when config.yaml is missing or isn't
+    right: a project that is new to the workflow, or that still has an older version's file,
+    needs its copy of the skill first."""
+    try:
+        return dotted("", settings())
+    except (SystemExit, OSError):
+        return {}
+
+
+def copy_folder(given):
+    folder = os.path.normpath(given or clean_settings().get("skill.checkout", COPY))
+    if not is_relative(folder):
+        sys.exit(f"{folder}: the copy's folder is a path from the project's root, with no `..` "
+                 f"in it")
+    return folder
+
+
+def is_ignored(path):
+    """What is no part of the copy, wherever it is: what Python and macOS's Finder write."""
+    return "__pycache__" in path.split("/") or os.path.basename(path) == FINDER_FILE
+
+
+def file_entry(content, executable):
+    return hashlib.sha256(content).hexdigest(), executable
+
+
+def copied_files(folder):
+    """The files in the copy's folder, as SOURCE lists them, SOURCE itself left out. A symbolic
+    link, which the skill has none of, has an entry that no file has."""
+    found = {}
+    for directory, folders, names in os.walk(folder):
+        links = [name for name in folders if os.path.islink(os.path.join(directory, name))]
+        for name in names + links:
+            path = os.path.join(directory, name)
+            relative_path = os.path.relpath(path, folder)
+            if relative_path == SOURCE or is_ignored(relative_path):
+                continue
+            if os.path.islink(path):
+                found[relative_path] = ("a link to " + os.readlink(path), False)
+                continue
+            with open(path, "rb") as f:
+                found[relative_path] = file_entry(
+                    f.read(), bool(os.stat(path).st_mode & stat.S_IXUSR))
+    return found
+
+
+def read_source(folder):
+    """What SOURCE says, or None when the folder has none."""
+    path = os.path.join(folder, SOURCE)
+    if not os.path.exists(path):
+        return None
+    match = SOURCE_TEXT.fullmatch("\n".join(read_lines(path)))
+    if match is None:
+        sys.exit(f"{path} isn't as `issues.py skill take` writes it: restore it from the "
+                 f"project's history")
+    return Source(*match.group(1, 2, 3), {
+        name: (digest, bool(mark)) for digest, name, mark in SOURCE_FILE.findall(match.group(4))})
+
+
+def source_text(source):
+    return (f"url: {source.url}\ncommit: {source.commit}\nversion: {source.version}\nfiles:\n"
+            + "".join(f"  {digest}  {name}{'  x' if executable else ''}\n"
+                      for name, (digest, executable) in sorted(source.files.items())))
+
+
+def differences(before, after, gone):
+    """What happened to the files between one list of them and another, as (word, path), by path:
+    `added`, `changed`, or the word `gone` for one that is no longer there."""
+    return [("added" if path not in before else gone if path not in after else "changed", path)
+            for path in sorted({*before, *after}) if before.get(path) != after.get(path)]
+
+
+def file_lines(changes):
+    return "".join(f"\n    {word:<9}{path}" for word, path in changes)
+
+
+def show_skill(checkout):
+    need_project()
+    folder = copy_folder(checkout)
+    source = read_source(folder)
+    if source is None and not copied_files(folder):
+        print(f"copy: none in {folder}")
+    elif source is None:
+        print(f"copy: none that `issues.py skill take` made: {folder} has files, and no {SOURCE}")
+    else:
+        edits = differences(source.files, copied_files(folder), "missing")
+        print(f"copy: {folder}\nversion: {source.version}\ncommit: {source.commit}\n"
+              f"url: {source.url}")
+    print("update: " + clean_settings().get(
+        "skill.update", f"not set ({in_issues('config.yaml')} is missing, or isn't right)"))
+    if source is not None:
+        print(f"edited here:{file_lines(edits) or ' no'}")
+
+
+def release_files(commit):
+    """The project skill of a commit of the skill's repository: its version, and its files, as
+    {path in the copy: (content, whether it is executable)}. Refused when the commit isn't a
+    release: on the skill's development branch, the changelog starts with what isn't released."""
+    # -z: a path as it is, never quoted.
+    listed = git_in(".", "ls-tree", "-r", "-z", "--full-tree", commit, "--", PUBLISHED + "/")
+    files = {}
+    for line in listed.stdout.split("\0")[:-1]:
+        about, _, path = line.partition("\t")
+        mode, _, name = about.split(" ")
+        path = path[len(PUBLISHED) + 1:]
+        if path == SOURCE or is_ignored(path):
+            continue
+        if mode not in ("100644", "100755") or re.search(r"\s", path):
+            sys.exit(f"{commit} is no release of the skill: {path!r} isn't a plain file with no "
+                     f"space in its name")
+        content = subprocess.run(["git", "cat-file", "blob", name], capture_output=True)
+        if content.returncode != 0:
+            sys.exit(f"{commit}: {path} can't be read:\n{content.stderr.decode().strip()}")
+        files[path] = (content.stdout, mode == "100755")
+
+    def text(path):
+        return files[path][0].decode("utf-8", "replace") if path in files else ""
+
+    where = f"{commit} is no release of the skill: "
+    if "SKILL.md" not in files:
+        sys.exit(f"{where}it has no {PUBLISHED}/SKILL.md")
+    version = re.search(r"(?m)^Version ([0-9]+\.[0-9]+\.[0-9]+)\.", text("SKILL.md"))
+    if version is None:
+        sys.exit(f"{where}its {PUBLISHED}/SKILL.md has no line that starts with `Version X.Y.Z.`")
+    heading = re.search(r"(?m)^## .*", text("CHANGELOG.md"))
+    if heading is None:
+        sys.exit(f"{where}it has no {PUBLISHED}/CHANGELOG.md with a `## ` heading")
+    if not heading.group().startswith(f"## {version.group(1)} ("):
+        sys.exit(f"{where}its SKILL.md is version {version.group(1)}, and the first heading of "
+                 f"its CHANGELOG.md is `{heading.group().rstrip()}`. The releases are on the "
+                 f"branch `{RELEASES}`")
+    return version.group(1), files
+
+
+def skill_url(given, source):
+    url = given or (source.url if source else clean_settings().get("skill.url"))
+    if not url:
+        sys.exit(f"nothing says what the URL of the skill's repository is (no {SOURCE}, and no "
+                 f"`skill.url` in {in_issues('config.yaml')}): give it with `--url <url>`")
+    return url
+
+
+def replace_copy(folder, files, source):
+    """Put these files, and their SOURCE, in place of all that the folder has. The new copy is
+    written whole beside the old one, and then takes its place: whatever fails, the folder has
+    one or the other."""
+    # Where a link to the folder leads, so that the link stays.
+    folder = os.path.realpath(folder)
+    os.makedirs(os.path.dirname(folder), exist_ok=True)
+    beside = tempfile.mkdtemp(prefix=".skill-take-", dir=os.path.dirname(folder))
+    new, old = os.path.join(beside, "new"), os.path.join(beside, "old")
+    try:
+        for name, (content, executable) in {
+                **files, SOURCE: (source_text(source).encode(), False)}.items():
+            path = os.path.join(new, name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(content)
+            if executable:
+                # For whoever may read it.
+                mode = stat.S_IMODE(os.stat(path).st_mode)
+                os.chmod(path, mode | (mode & 0o444) >> 2)
+        if os.path.exists(folder):
+            os.rename(folder, old)
+        try:
+            os.rename(new, folder)
+        except OSError:
+            if os.path.exists(old):
+                os.rename(old, folder)
+            raise
+    finally:
+        shutil.rmtree(beside, True)
+
+
+def take_skill(commit, checkout, url, discard_edits):
+    """`skill take`: everything is read and checked before anything is written."""
+    need_project()
+    resolved = git_in(".", "rev-parse", "--verify", "--quiet", f"{commit}^{{commit}}")
+    if resolved.returncode != 0:
+        sys.exit(f"no commit {commit} in this repository: `git fetch <the skill's URL> "
+                 f"{RELEASES}` first, then `issues.py skill take FETCH_HEAD`")
+    commit = resolved.stdout.strip()
+    version, files = release_files(commit)
+    folder = copy_folder(checkout)
+    if os.path.exists(folder) and not os.path.isdir(folder):
+        sys.exit(f"{folder} is a file: nothing was changed")
+    old, before = read_source(folder), copied_files(folder)
+    url = skill_url(url, old)
+    if old is None and before:
+        sys.exit(f"{folder} has files, and no {SOURCE}: it isn't a copy that this command made, "
+                 f"and nothing was changed. Move it away first")
+    edits = differences(old.files, before, "missing") if old else []
+    if edits and not discard_edits:
+        sys.exit(f"{folder} was edited here, and nothing was changed:{file_lines(edits)}\n"
+                 f"With --discard-edits, the new version takes the place of these edits too")
+    if old and [*map(int, version.split("."))] < [*map(int, old.version.split("."))]:
+        sys.exit(f"{folder} has version {old.version}, and {commit} is an older one, {version}: "
+                 f"nothing was changed")
+    if old and old.commit == commit and not edits:
+        print(f"{folder}: {version}, up to date (commit {commit})")
+        return
+    after = {name: file_entry(*file) for name, file in files.items()}
+    try:
+        replace_copy(folder, files, Source(url, commit, version, after))
+    except OSError as error:
+        sys.exit(f"{folder} is as it was: {error}")
+    step = f"{old.version} → {version}" if old else version
+    print(f"{folder}: {step}{'' if old else ', new'}\ncommit {commit}"
+          f"{file_lines(differences(before, after, 'removed'))}\n"
+          f"Left to do, from the project's root, on its development branch:\n"
+          f"    git add {shlex.quote(folder)}\n"
+          f"    git commit -m \"darais-issues-workflow: {step}\"")
+
+
+def fetch_skill(checkout, url, discard_edits):
+    """`skill take --fetch`, for a person: git shows what it does, and asks what it must."""
+    need_project()
+    url = skill_url(url, read_source(copy_folder(checkout)))
+    try:
+        status = subprocess.run(["git", "fetch", url, RELEASES]).returncode
+    except FileNotFoundError:
+        sys.exit("git isn't installed")
+    if status != 0:
+        sys.exit(f"`git fetch {url} {RELEASES}` failed: nothing was changed")
+    take_skill("FETCH_HEAD", checkout, url, discard_edits)
+
+
 # ---------------------------------------------------------------- the command line
 
 def split_options(args, flags=(), valued=()):
@@ -2277,6 +2562,18 @@ def command(args):
         parsed = split_options(rest, flags=("--dry-run",), valued=("--assign",))
         if parsed and not parsed[0]:
             return lambda: migrate(parsed[1].get("--assign", []), "--dry-run" in parsed[1])
+    if name == "skill":
+        parsed = split_options(rest, ("--fetch", "--discard-edits"), ("--checkout", "--url"))
+        if parsed and all(v is True or len(v) == 1 for v in parsed[1].values()):
+            words, options = parsed
+            checkout, url = (options.get(key, [None])[0] for key in ("--checkout", "--url"))
+            discard_edits = "--discard-edits" in options
+            if not words and set(options) <= {"--checkout"}:
+                return lambda: show_skill(checkout)
+            if words == ["take"] and "--fetch" in options:
+                return lambda: fetch_skill(checkout, url, discard_edits)
+            if len(words) == 2 and words[0] == "take" and "--fetch" not in options:
+                return lambda: take_skill(words[1], checkout, url, discard_edits)
     return None
 
 
@@ -2287,7 +2584,8 @@ def main(args):
     run = command(args)
     if run is None:
         sys.exit(__doc__)
-    prepare(args[0])
+    if args[0] != "skill":
+        prepare(args[0])
     run()
 
 

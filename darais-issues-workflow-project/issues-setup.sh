@@ -22,8 +22,9 @@
 # - --new, for a project that has no `issues` branch: the branch is started
 #   in the folder, with a .gitignore, config.yaml (the template, with what
 #   this script knows of `issues` filled in: the folder, whose repository it
-#   is, its remote and its URL), open/unassigned/ and closed/, as one commit,
-#   and pushed.
+#   is, its remote and its URL; and the skill's URL, from the file SOURCE
+#   beside this script), open/unassigned/ and closed/, as one commit, and
+#   pushed.
 # - --from <url>, for a project whose issues are in a repository of their own:
 #   the branch is cloned from there, or, with --new, started here and pushed
 #   there. <url> is whatever `git clone` takes.
@@ -74,7 +75,10 @@ me() {
 }
 config() {
   # The template of config.yaml, with what is known here filled in, under its `issues:`. The
-  # line for the URL stays, no longer a comment, only where there is one to give.
+  # line for the URL stays, no longer a comment, only where there is one to give. And, under its
+  # `skill:`, the URL that SOURCE has, where this script is in a project's copy of the skill.
+  skill_url=
+  if [ -f "$here/SOURCE" ]; then skill_url=$(sed -n 's/^url: //p' "$here/SOURCE"); fi
   section=
   while IFS= read -r line; do
     case "$line" in [a-z]*) section=${line%%:*} ;; esac
@@ -90,6 +94,8 @@ config() {
       "issues  # url: "*)
         if [ -z "$from" ]; then continue; fi
         line="  url: $from" ;;
+      "skill  url: "*)
+        if [ -n "$skill_url" ]; then line="  url: $skill_url"; fi ;;
     esac
     printf '%s\n' "$line"
   done < "$here/config.template.yaml"

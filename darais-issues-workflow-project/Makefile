@@ -1,7 +1,8 @@
 # Watching a project's issues (README.md, "Watching the issues"): copy this
 # file to the project's root, or its targets into the project's Makefile, and
-# change the skill's path, ISSUES_SKILL, if it isn't in ~/.claude/skills.
-ISSUES_SKILL = ~/.claude/skills/darais-issues-workflow
+# change the folder of the project's copy of the skill, ISSUES_SKILL, if it is
+# another one.
+ISSUES_SKILL = skills/darais-issues-workflow-project
 ISSUES_PY = python3 $(ISSUES_SKILL)/issues.py
 
 # The issues, one line each, grouped by whose they are, and sorted and
@@ -52,3 +53,11 @@ issues-push:
 	then echo 'issues has no `origin`: nothing to push'; \
 	else mocks=$$($(ISSUES_PY) mocks --refs) \
 	&& git -C issues push origin issues $$mocks; fi
+
+# A new version of the skill, for a person: it fetches the skill's releases,
+# and replaces the project's copy with the latest. It commits nothing, and
+# prints what is left to do. (An agent in a sandbox runs the fetch as a plain
+# command of its own, then `issues.py skill take FETCH_HEAD`.)
+.PHONY: skill-update
+skill-update:
+	@$(ISSUES_PY) skill take --fetch
