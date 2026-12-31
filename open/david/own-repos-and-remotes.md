@@ -1,5 +1,5 @@
-[x] Ready for Owner
-[ ] Ready for Agent
+[ ] Ready for Owner
+[x] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -295,5 +295,7 @@ Answer "merge" to merge it into `dev`, or say what should change first. A merge 
 
 ---------------------------------------------
 RESPONSE FROM DAVID
+
+Merge this, then upstream it to the release branch, and then close this issue.
 
 ---------------------------------------------
