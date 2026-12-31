@@ -1,14 +1,18 @@
 //! The project's settings: the model's parameters.
 //!
-//! Today they are `PROJECT.md`'s, in prose (`SKILL.md`, "The project's
-//! settings"). They are named here by the keys that the issue `config-yaml`
-//! gives them in a `config.yaml`, which is how `PROTOCOL.md`, "The
-//! settings", names them too. Only the settings that turn a transition off,
-//! or change one, are here. The others
+//! They are the keys of `config.yaml`, in the project's issues directory
+//! (`SKILL.md`, "The project's settings"; `config.template.yaml` has a
+//! comment on each), and `PROTOCOL.md`, "The settings", names them by the
+//! same keys. `issues.py` reads the file, and stops on one that it doesn't
+//! know: a key that is missing or unknown, a value that isn't one of a
+//! setting's alternatives ([`refused`]). The settings that are a choice
+//! between alternatives are here, each with what it changes, and those that
+//! a guard reads (`people`, the two branches' names). The others
 //! (`workflow-version`, `issues.directory`, `issues.url`, `skill.checkout`)
 //! name things, and change no transition.
 
 use crate::actors::Person;
+use crate::effects::{script, Refusal};
 
 /// A project's settings.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -62,7 +66,8 @@ pub enum IssuesRemote {
     Origin,
     /// `none`: the directory is the one copy of the issues. Every pull and
     /// push of the `issues` branch is skipped (`effects::pull_issues`,
-    /// `effects::push_issues`).
+    /// `effects::push_issues`), and so are the fetch and the push of the
+    /// mocks, and `issues.py mocks` (the functions after them).
     None,
 }
 
@@ -99,7 +104,7 @@ pub enum Remote {
 }
 
 /// `skill`: how the project has this skill (`SKILL.md`, "Keeping this skill
-/// current"). It changes only a round's `CheckSkill`.
+/// current"). It changes only a round's `UpdateSkill`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct SkillSettings {
     /// `skill.kind`
@@ -108,23 +113,32 @@ pub struct SkillSettings {
     pub updated_by: UpdatedBy,
 }
 
-/// `skill.kind`: what the skill's checkout is.
+/// `skill.kind`: what the skill's checkout is, and so how the Agent updates
+/// it at the start of every round.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SkillKind {
-    /// `clone`: a clone of the skill's repository.
+    /// `clone`: a clone of the skill's repository, which is pulled.
     Clone,
-    /// `link`: a symbolic link to a clone that the person keeps elsewhere.
+    /// `link`: a symbolic link to a clone that the person keeps elsewhere,
+    /// which is pulled as a clone is.
     Link,
-    /// `submodule`: a git submodule of the project, or a link to one.
+    /// `submodule`: a git submodule of the project, or a link to one: `git
+    /// submodule update --remote`, and a commit on the development branch if
+    /// it moved.
     Submodule,
 }
 
-/// `skill.updated-by`: what keeps the skill's checkout current.
+/// `skill.updated-by`: what updates the skill's checkout besides the Agent,
+/// which updates it at the start of every round, whichever this is. It
+/// changes no transition: "The hook is an addition to the Agent's pull, and
+/// no alternative to it."
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum UpdatedBy {
-    /// `hook`: a `SessionStart` hook that runs the checkout's `update.sh`.
+    /// `hook`: a `SessionStart` hook runs the checkout's `update.sh`, which
+    /// pulls a clone too, at a session's start, outside every round, and
+    /// prints a line with the skill's version and the project's.
     Hook,
-    /// `agent`: the Agent, once per session.
+    /// `agent`: nothing else.
     Agent,
 }
 
@@ -140,14 +154,15 @@ pub enum Worktrees {
     PerIssue,
 }
 
-/// `checks`: the steps of the full checks.
+/// `checks`: the steps of the full checks, each a record with its `name`,
+/// its `directory` and the command line to `run`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Checks {
     /// The project has steps: `full-checks.sh <issue>` runs them.
     Steps,
-    /// The project has no steps (today: a `checks.sh` with no `step` line):
-    /// `full-checks.sh <issue>` checks the branch out, runs nothing, and
-    /// passes. (FINDING 7.)
+    /// The project has no steps (its `config.yaml` has no `checks`):
+    /// `full-checks.sh <issue>` checks the branch out, runs nothing, says
+    /// that there are no steps, and passes. (FINDING 7.)
     NoSteps,
 }
 
@@ -159,13 +174,17 @@ pub fn release_is_apart(config: &Config) -> bool {
     config.release.branch != config.development.branch
 }
 
-/// What is wrong with a combination of settings, if anything.
-pub fn refused(config: &Config) -> Option<&'static str> {
+/// What `issues.py` refuses a combination of settings with, if anything:
+/// "The scripts refuse what they don't know". Every command of `issues.py`
+/// reads `config.yaml` first, so a mistake in the settings stops them all.
+/// (It also refuses an `issues.url` anywhere but with `repository: own` and
+/// a remote, and one that is missing there; the model has no `issues.url`.)
+pub fn refused(config: &Config) -> Option<Refusal> {
     match (config.issues.repository, config.issues.remote) {
-        (IssuesRepository::Project, IssuesRemote::None) => Some(
-            "`issues.remote` is never `none` with `issues.repository: project`: \
-             a clone of the project's branch always has an `origin`",
-        ),
+        (IssuesRepository::Project, IssuesRemote::None) => Some(script(
+            "`issues.remote` is never `none` with `issues.repository: project`: a clone of the \
+             project's branch always has an `origin`",
+        )),
         (IssuesRepository::Project, IssuesRemote::Origin) => None,
         (IssuesRepository::Own, IssuesRemote::Origin) => None,
         (IssuesRepository::Own, IssuesRemote::None) => None,

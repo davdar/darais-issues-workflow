@@ -18,14 +18,16 @@
 //!
 //! In reading order:
 //!
-//! - [`config`]: the project's settings, which are the model's parameters;
+//! - [`config`]: the project's settings, the keys of its `config.yaml`,
+//!   which are the model's parameters;
 //! - [`actors`]: who acts (a person, a person's Agent, a subagent), and what
 //!   they are to an issue (its Owner, the Owner's Agent, someone else);
 //! - [`effects`]: what a transition runs (the commands, as they are run
 //!   today), what a setting makes it skip, and how a refusal is said;
 //! - [`issue`]: machine 1, an issue (and `TODO.md`);
 //! - [`branch`]: machine 2, an issue's branch;
-//! - [`checkout`]: machine 3, a checkout against its remotes;
+//! - [`checkout`]: machine 3, a checkout against its remotes: the issues,
+//!   an issue's mocks, the development branch;
 //! - [`release`]: machine 4, a release;
 //! - [`round`]: machine 5, a round ("make progress on issues"), which says
 //!   when the others' transitions are made.

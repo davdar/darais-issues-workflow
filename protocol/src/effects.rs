@@ -50,6 +50,10 @@ pub enum Command {
     /// `issues.py commit`: one commit of everything its person changed in
     /// the issues directory, but for the files of locked issues.
     IssuesCommit,
+    /// `issues.py mocks`: it brings the folders `mocks/<issue>/` and the refs
+    /// that they are published as into step, and prints the push and the
+    /// deletion that are left to run (`SKILL.md`, "Copies for review").
+    IssuesMocks,
     /// `issues.py list --mine`: an Agent's triage.
     IssuesListMine,
 
@@ -70,6 +74,17 @@ pub enum Command {
     GitRebaseSkip,
     /// `git -C issues reset --keep HEAD~1`
     GitResetKeep,
+    /// `git fetch --prune origin '+refs/mocks/*:refs/fetched-mocks/*'`: every
+    /// issue's mocks, into refs that say what the remote has, in the issues
+    /// directory, after the pull.
+    GitFetchMocks,
+    /// `git push origin refs/mocks/<issue>`. At a hand-off it is one command
+    /// with the push of the branch: `git push origin issues
+    /// refs/mocks/<issue>`.
+    GitPushMocks,
+    /// `git push origin --delete refs/mocks/<issue>`, after the push of the
+    /// branch that has the issue closed.
+    GitDeleteMocksOnRemote,
 
     // ---- git, in the main checkout, on the development branch (`SKILL.md`,
     // "Merging into the development branch", "Closing an issue").
@@ -121,22 +136,32 @@ pub enum Command {
     /// `git show issue/<issue>:<path> > issues/mocks/<issue>/<name>`: a copy
     /// for review (`SKILL.md`, "Copies for review").
     CopyForReview,
-    /// `make issues-pull`: a person's pull of the issues.
+    /// `make issues-pull`: a person's pull of the issues, then the fetch of
+    /// the mocks and `issues.py mocks`.
     MakeIssuesPull,
-    /// `make issues-push`: a person's `issues.py commit`, then the push.
+    /// `make issues-push`: a person's `issues.py commit`, then the push of
+    /// the branch and of their issues' mocks.
     MakeIssuesPush,
 
     // ---- the skill's own checkout (`SKILL.md`, "Keeping this skill
-    // current").
-    /// `cd <checkout>`, `git pull --ff-only`, `cd` back: three commands.
+    // current"). A clone is updated by four calls, each a plain command of
+    // its own; a submodule by one.
+    /// `cd <checkout>`
+    CdToSkillCheckout,
+    /// `pwd`, after the `cd` has returned: the pull is run only if it prints
+    /// the checkout's path.
+    Pwd,
+    /// `git pull --ff-only`, in the skill's checkout.
     GitPullSkill,
-    /// `git submodule update --remote <checkout>`
+    /// `cd` back to the project.
+    CdBackToProject,
+    /// `git submodule update --remote <checkout>`, from the project's root.
     GitSubmoduleUpdate,
 
     // ---- a release (`SKILL.md`, "The development branch and the release
     // branch"): the project's own.
-    /// The steps of the project's release procedure, which its `PROJECT.md`
-    /// gives, or says where they are.
+    /// The steps of the project's release procedure, which the issues
+    /// directory's `README.md` gives, or says where they are.
     ProjectsReleaseSteps,
     /// What the project's procedure pushes: the release branch, a tag.
     GitPushRelease,
@@ -201,23 +226,48 @@ pub fn rule(why: &'static str) -> Refusal {
 //
 // The functions below are where a remote's setting turns a command off.
 // Every transition that pulls or pushes gets its effect from one of them.
-// FINDING 10 has the whole list of what each setting skips, and the one
-// push that the text's own list leaves out: a new version's changes to the
-// development branch.
+// FINDING 10 has the list of what each setting skips, and the one push that
+// the text's own list leaves out: a new version's changes to the development
+// branch. (The mocks came after it: `PROTOCOL.md`, "The settings", has them.)
 
 /// The pull of the `issues` branch.
 pub fn pull_issues(config: &Config) -> Effect {
-    match config.issues.remote {
-        IssuesRemote::Origin => Effect::Run(Command::GitPullIssues),
-        IssuesRemote::None => Effect::Skipped(Command::GitPullIssues, Because::IssuesHaveNoRemote),
-    }
+    issues(config, Command::GitPullIssues)
 }
 
 /// The push of the `issues` branch.
 pub fn push_issues(config: &Config) -> Effect {
+    issues(config, Command::GitPushIssues)
+}
+
+/// The fetch of every issue's mocks.
+pub fn fetch_mocks(config: &Config) -> Effect {
+    issues(config, Command::GitFetchMocks)
+}
+
+/// `issues.py mocks`. It reaches no remote, and is skipped with the fetch and
+/// the push all the same: "where the issues have no remote, it says so and
+/// does nothing", since there is nowhere to publish the mocks to.
+pub fn reconcile_mocks(config: &Config) -> Effect {
+    issues(config, Command::IssuesMocks)
+}
+
+/// The push of an issue's mocks.
+pub fn push_mocks(config: &Config) -> Effect {
+    issues(config, Command::GitPushMocks)
+}
+
+/// The deletion of a closed issue's mocks on the remote.
+pub fn delete_mocks_on_remote(config: &Config) -> Effect {
+    issues(config, Command::GitDeleteMocksOnRemote)
+}
+
+/// A command that needs the issues' remote: run where they have one, skipped
+/// where the issues directory is their one copy.
+fn issues(config: &Config, command: Command) -> Effect {
     match config.issues.remote {
-        IssuesRemote::Origin => Effect::Run(Command::GitPushIssues),
-        IssuesRemote::None => Effect::Skipped(Command::GitPushIssues, Because::IssuesHaveNoRemote),
+        IssuesRemote::Origin => Effect::Run(command),
+        IssuesRemote::None => Effect::Skipped(command, Because::IssuesHaveNoRemote),
     }
 }
 
@@ -262,19 +312,28 @@ fn code(remote: Remote, command: Command, because: Because) -> Effect {
 
 // ---------------------------------------------------------------- procedures
 //
-// Two lists of effects that more than one transition has.
+// Three lists of effects that more than one transition has.
 
-/// A round's first step (`SKILL.md`, "A round", step 1): commit its person's
-/// changes, pull the issues, push them, pull the code. Each is a plain
-/// command of its own. With `issues.remote: none`, it is `issues.py commit`
-/// alone; with `development.remote: none`, the last is skipped.
-pub fn first_step(config: &Config) -> Vec<Effect> {
+/// The commands of a round's first step that a look runs again (`SKILL.md`,
+/// "A round", steps 1 and 8): commit its person's changes, pull the issues,
+/// push them, bring in the mocks, pull the code. Each is a plain command of
+/// its own. With `issues.remote: none`, it is `issues.py commit` alone, of
+/// those in the issues directory; with `development.remote: none`, the last
+/// is skipped. (The update of the skill's checkout comes before them, once
+/// in a round: `round::Transition::UpdateSkill`.)
+pub fn sync_commands(config: &Config) -> Vec<Effect> {
     vec![
         Effect::Run(Command::IssuesCommit),
         pull_issues(config),
         // Run when `commit` made a commit, or when the folder is ahead of
         // the remote for another reason.
         push_issues(config),
+        fetch_mocks(config),
+        reconcile_mocks(config),
+        // "The commands that it prints, of a push or a deletion still to do,
+        // are run then too": each when `issues.py mocks` prints it.
+        push_mocks(config),
+        delete_mocks_on_remote(config),
         pull_development(config),
     ]
 }
@@ -287,5 +346,22 @@ pub fn publish_issue_file(config: &Config) -> Vec<Effect> {
         Effect::Run(Command::GitAddIssueFile),
         Effect::Run(Command::GitCommitIssueFile),
         push_issues(config),
+    ]
+}
+
+/// What a hand-off publishes (`SKILL.md`, "A round", step 6): the issue's
+/// file, committed by name; its copies for review, committed by `issues.py
+/// mocks`; and both pushed, in one command, `git push origin issues
+/// refs/mocks/<issue>`. With `issues.remote: none`, the file is committed,
+/// and nothing else is done.
+pub fn publish_hand_off(config: &Config) -> Vec<Effect> {
+    vec![
+        Effect::Run(Command::GitAddIssueFile),
+        Effect::Run(Command::GitCommitIssueFile),
+        reconcile_mocks(config),
+        push_issues(config),
+        // "The branch alone, when `issues.py mocks` doesn't name the ref
+        // among those to push: the issue has no mocks, or no new ones."
+        push_mocks(config),
     ]
 }

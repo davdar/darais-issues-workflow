@@ -293,7 +293,8 @@ fn with_switch_back(mut effects: Vec<Effect>, config: &Config) -> Vec<Effect> {
 // ---------------------------------------------------------------- the checks
 
 /// `RunFullChecks`: `SKILL.md`, "Branches and worktrees" ("The full checks
-/// run in the issue's checks checkout"), "Merging into the development
+/// run in the issue's checks checkout"; the steps are the `checks` of the
+/// project's `config.yaml`), "Merging into the development
 /// branch" ("the checks have always run on exactly the commit that the
 /// development branch becomes").
 fn run_full_checks(branch: &Branch, by: Role, passed: bool, config: &Config) -> Outcome {

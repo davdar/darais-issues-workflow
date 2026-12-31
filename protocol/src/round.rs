@@ -8,11 +8,16 @@
 //! Agent's main session makes their transitions, from its person's "make
 //! progress on issues" to its report. Every transition here is the Agent's
 //! main session's, so none carries a `by`.
+//!
+//! A round starts with the skill itself: its checkout is updated
+//! ([`Transition::UpdateSkill`], the one place that says how), and its
+//! version is checked against the session's text and the project's
+//! ([`Transition::CheckSkill`]).
 
 use crate::checkout::Pull;
-use crate::config::{Config, SkillKind, UpdatedBy};
-use crate::effects::{first_step, publish_issue_file, pull_issues, push_development};
-use crate::effects::{push_issue_branch, rule, Command, Effect, Refusal};
+use crate::config::{Config, SkillKind};
+use crate::effects::{publish_hand_off, publish_issue_file, pull_issues, push_development};
+use crate::effects::{push_issue_branch, rule, sync_commands, Command, Effect, Refusal};
 
 // ---------------------------------------------------------------- states
 
@@ -21,11 +26,15 @@ use crate::effects::{push_issue_branch, rule, Command, Effect, Refusal};
 pub enum Round {
     /// Its person has asked for it.
     Start,
-    /// Step 1, first half: the skill's checkout is current, and the
-    /// project's settings are read.
+    /// Step 1, first: the skill's checkout is updated, or the Agent has
+    /// found that it can't be, and goes on with it as it is.
+    SkillUpdated,
+    /// Step 1, then: the project's settings are read, the round goes by the
+    /// skill's text as the checkout has it, and the project has applied its
+    /// version (or its person is asked about it).
     SkillChecked,
-    /// Step 1, second half: its person's changes are committed, the issues
-    /// pulled and pushed, the code pulled.
+    /// Step 1, last: its person's changes are committed, the issues pulled
+    /// and pushed, the mocks brought in, the code pulled.
     Synced,
     /// Step 2: the Agent knows what is ready, and holds nothing.
     Triaged,
@@ -49,11 +58,17 @@ pub enum Transition {
     /// The checkout has no issues directory, or one with no `.git` of its
     /// own.
     FindNoIssuesDirectory,
-    /// "Check this skill is current". `first_round_of_session`: the skill
-    /// is checked once per session. `hook_line_in_context`: the line that
-    /// `update.sh` prints is in the session's context.
-    CheckSkill { first_round_of_session: bool, hook_line_in_context: bool, versions: Versions },
-    /// "Then commit its person's changes, pull twice, and push".
+    /// "Update this skill's checkout, in every round". `went`: how the
+    /// update went.
+    UpdateSkill { went: SkillUpdate },
+    /// "A session may have this skill's old text", and the comparison with
+    /// the project's `workflow-version`.
+    /// `file_is_newer_than_the_text_last_read`: the version at the top of
+    /// `SKILL.md`, in the checkout, is newer than that of the text that the
+    /// Agent last read in the session.
+    CheckSkill { file_is_newer_than_the_text_last_read: bool, versions: Versions },
+    /// "Then commit its person's changes, pull twice, push, and bring in the
+    /// mocks".
     Synchronize { issues_pull: Pull },
     /// "Triage with `issues.py list --mine`".
     Triage { found: Found },
@@ -65,16 +80,32 @@ pub enum Transition {
     /// it still holds another issue.
     HandOff { what: Held, holds_another: bool },
     /// "Before it reports, the round looks again": step 1's commands, once
-    /// more. `ready_issues_left`: the last triage showed an issue that
-    /// isn't taken yet. `only_waiting_for_a_subagent`: the Agent has
-    /// nothing to do but wait for one.
+    /// more, but for the update of the skill's checkout.
+    /// `ready_issues_left`: the last triage showed an issue that isn't taken
+    /// yet. `only_waiting_for_a_subagent`: the Agent has nothing to do but
+    /// wait for one.
     LookAgain { issues_pull: Pull, ready_issues_left: bool, only_waiting_for_a_subagent: bool },
     /// "The Agent reports once, at the end".
     Report,
 }
 
-/// The skill's version, at the top of `SKILL.md`, against the project's
-/// `workflow-version`.
+/// How the update of the skill's checkout went.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SkillUpdate {
+    /// The update ran: the checkout is current. "That the clone is up to
+    /// date already is the usual result". `checkout_moved`: it has a new
+    /// commit, which matters for a submodule.
+    Updated { checkout_moved: bool },
+    /// `pwd` didn't print the checkout's path: the `cd` didn't carry over,
+    /// and the shell is still in the project, "whose own branch the pull
+    /// would move".
+    CdDidNotCarryOver,
+    /// The command was blocked, or it failed (offline, say).
+    Failed,
+}
+
+/// The skill's version, at the top of `SKILL.md` as it is in the checkout,
+/// against the project's `workflow-version`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Versions {
     /// The project has applied this version.
@@ -82,8 +113,8 @@ pub enum Versions {
     /// The skill's is newer: the project applies it.
     SkillNewer(NewVersion),
     /// The project's is newer: someone else migrated the project, and this
-    /// checkout of the skill is behind.
-    ProjectNewer { skill_can_be_updated: bool },
+    /// checkout of the skill is behind, after the round's update of it.
+    ProjectNewer,
 }
 
 /// What a newer version of the skill asks of a project.
@@ -127,7 +158,8 @@ pub enum Held {
     /// `TODO.md`, empty: `issues.py release TODO owner`.
     Todo,
     /// An issue. `branch_has_new_commits`: its branch has commits that
-    /// aren't pushed.
+    /// aren't pushed. (Whether its mocks are pushed is `issues.py mocks`'s
+    /// to say: `effects::publish_hand_off`.)
     Issue { branch_has_new_commits: bool },
 }
 
@@ -138,8 +170,9 @@ pub type Outcome = Result<(Round, Vec<Effect>), Refusal>;
 pub fn step(round: &Round, transition: &Transition, config: &Config) -> Outcome {
     match *transition {
         Transition::FindNoIssuesDirectory => find_no_issues_directory(round),
-        Transition::CheckSkill { first_round_of_session, hook_line_in_context, versions } => {
-            check_skill(round, first_round_of_session, hook_line_in_context, versions, config)
+        Transition::UpdateSkill { went } => update_skill(round, went, config),
+        Transition::CheckSkill { file_is_newer_than_the_text_last_read, versions } => {
+            check_skill(round, file_is_newer_than_the_text_last_read, versions, config)
         }
         Transition::Synchronize { issues_pull } => synchronize(round, issues_pull, config),
         Transition::Triage { found } => triage(round, found),
@@ -167,7 +200,8 @@ fn out_of_order(why: &'static str) -> Outcome {
 /// its person to run it, and does nothing else."
 fn find_no_issues_directory(round: &Round) -> Outcome {
     match round {
-        Round::Start => Ok((
+        // Before the settings are read: they are in the issues directory.
+        Round::Start | Round::SkillUpdated => Ok((
             Round::Stopped,
             vec![Effect::ByHand(
                 "the Agent asks its person to run `sh <checkout>/issues-setup.sh` in their \
@@ -180,30 +214,125 @@ fn find_no_issues_directory(round: &Round) -> Outcome {
         | Round::Working
         | Round::NothingReady
         | Round::Reported
-        | Round::Stopped => out_of_order("the round is past its start"),
+        | Round::Stopped => out_of_order("the round has read the settings: it is past its start"),
     }
 }
 
-/// `CheckSkill`: `SKILL.md`, "Keeping this skill current", and "A round",
-/// step 1.
+/// `UpdateSkill`: `SKILL.md`, "Keeping this skill current" ("The Agent
+/// updates the checkout at the start of every round"), and "A round", step
+/// 1. This function is the one place where the model says how the skill's
+/// checkout is made current: nothing else in a round updates it, and a look
+/// doesn't repeat it.
+///
+/// `skill.updated-by` is not read here: "The Agent pulls at the start of a
+/// round whether or not the hook's line is in context."
+fn update_skill(round: &Round, went: SkillUpdate, config: &Config) -> Outcome {
+    match round {
+        Round::Start => {}
+        Round::SkillUpdated
+        | Round::SkillChecked
+        | Round::Synced
+        | Round::Triaged
+        | Round::Working
+        | Round::NothingReady
+        | Round::Reported
+        | Round::Stopped => {
+            return out_of_order("the skill's checkout is updated first in a round, and once")
+        }
+    }
+    // FINDING 20: the update goes by `skill.kind` (and `skill.checkout`),
+    // which are in `config.yaml`, and step 1 has it "before the project's
+    // settings are read". The model gives it the settings as the checkout
+    // has them, before the pull of the issues.
+    let effects = match config.skill.kind {
+        SkillKind::Clone | SkillKind::Link => update_clone(went),
+        SkillKind::Submodule => update_submodule(went)?,
+    };
+    Ok((Round::SkillUpdated, effects))
+}
+
+/// What the Agent does when the update can't be run, or fails: "Where the
+/// pull can't be run [...] or fails [...], the Agent goes on with the
+/// checkout as it is, and says so in its report, once in a session, with
+/// the setting that would allow it [...]. It doesn't try another form."
+fn goes_on() -> Effect {
+    Effect::ByHand(
+        "the Agent goes on with the checkout as it is, and says so in its report, once in a \
+         session, with the setting that would allow the update",
+    )
+}
+
+/// The update of a clone, or of a link to one: four calls, each a plain
+/// command of its own. "The Agent pulls only if `pwd` prints the checkout's
+/// path". "There's nothing to commit in the project".
+fn update_clone(went: SkillUpdate) -> Vec<Effect> {
+    let cd = Effect::Run(Command::CdToSkillCheckout);
+    let pwd = Effect::Run(Command::Pwd);
+    let pull = Effect::Run(Command::GitPullSkill);
+    let back = Effect::Run(Command::CdBackToProject);
+    match went {
+        SkillUpdate::Updated { checkout_moved: true | false } => vec![cd, pwd, pull, back],
+        // The shell is still in the project: no pull, and no `cd` back.
+        SkillUpdate::CdDidNotCarryOver => vec![cd, pwd, goes_on()],
+        SkillUpdate::Failed => vec![cd, pwd, pull, back, goes_on()],
+    }
+}
+
+/// The update of a submodule of the project: one command, from the
+/// project's root.
+fn update_submodule(went: SkillUpdate) -> Result<Vec<Effect>, Refusal> {
+    let update = Effect::Run(Command::GitSubmoduleUpdate);
+    match went {
+        SkillUpdate::Updated { checkout_moved: false } => Ok(vec![update]),
+        // "If the checkout moved, the Agent commits it on the development
+        // branch". FINDING 15: nothing says that this commit waits for a
+        // yes, nor that it is pushed.
+        SkillUpdate::Updated { checkout_moved: true } => {
+            Ok(vec![update, Effect::Run(Command::GitCommitWorkflowFiles)])
+        }
+        SkillUpdate::CdDidNotCarryOver => Err(rule(
+            "a submodule is updated from the project's root: there is no `cd` to carry over",
+        )),
+        // The text has a failure under the clone only. The model treats a
+        // submodule's the same.
+        SkillUpdate::Failed => Ok(vec![update, goes_on()]),
+    }
+}
+
+/// `CheckSkill`: `SKILL.md`, "Keeping this skill current" ("A session may
+/// have this skill's old text", and the comparison that follows it), and "A
+/// round", step 1 ("then read the project's `config.yaml`").
 fn check_skill(
     round: &Round,
-    first_round_of_session: bool,
-    hook_line_in_context: bool,
+    file_is_newer_than_the_text_last_read: bool,
     versions: Versions,
     config: &Config,
 ) -> Outcome {
     match round {
-        Round::Start => {}
+        Round::SkillUpdated => {}
+        Round::Start => return out_of_order("the skill's checkout is updated first"),
         Round::SkillChecked
         | Round::Synced
         | Round::Triaged
         | Round::Working
         | Round::NothingReady
         | Round::Reported
-        | Round::Stopped => return out_of_order("the skill is checked first in a round, and once"),
+        | Round::Stopped => return out_of_order("the skill is checked once in a round"),
     }
-    let mut effects = update_skill(first_round_of_session, hook_line_in_context, config);
+    let mut effects = Vec::new();
+    // "A session loads the text of this file once, and the update may have
+    // brought a newer one." So the file is read again once for each new
+    // version, and not once a round.
+    if file_is_newer_than_the_text_last_read {
+        effects.push(Effect::ByHand(
+            "the Agent reads the whole of `SKILL.md` again, from the file in the checkout, \
+             before anything else in the round: the round goes by the file",
+        ));
+    }
+    effects.push(Effect::ByHand(
+        "the Agent reads the project's `config.yaml` and, if there is one, the issues \
+         directory's `README.md`",
+    ));
     match versions {
         Versions::Same => Ok((Round::SkillChecked, effects)),
         Versions::SkillNewer(NewVersion::Major { its_person_said_yes }) => {
@@ -222,10 +351,10 @@ fn check_skill(
         Versions::SkillNewer(NewVersion::ChangesDevelopmentBranch { its_person_said_yes }) => {
             if its_person_said_yes {
                 // "The development branch's part, the issues directory's
-                // part and the project's workflow version together".
+                // part and the project's `workflow-version` together".
                 effects.push(Effect::ByHand(
                     "the Agent applies `CHANGELOG.md`, from the project's version to this one, \
-                     and sets the project's workflow version",
+                     and sets the project's `workflow-version`",
                 ));
                 effects.push(Effect::Run(Command::GitCommitWorkflowFiles));
                 effects.push(push_development(config));
@@ -244,59 +373,22 @@ fn check_skill(
         Versions::SkillNewer(NewVersion::ChangesIssuesDirectoryOnly) => {
             effects.push(Effect::ByHand(
                 "the Agent applies `CHANGELOG.md`, from the project's version to this one, and \
-                 sets the project's workflow version",
+                 sets the project's `workflow-version`",
             ));
             effects.extend(publish_issue_file(config));
             Ok((Round::SkillChecked, effects))
         }
         // "The Agent updates the skill before doing anything else, and
-        // stops if it can't."
-        Versions::ProjectNewer { skill_can_be_updated } => {
-            effects.extend(update_by_agent(config));
-            if skill_can_be_updated {
-                Ok((Round::SkillChecked, effects))
-            } else {
-                Ok((Round::Stopped, effects))
-            }
+        // stops if it can't." The round has updated it already, or found
+        // that it can't: the update is `UpdateSkill`'s, and is not run
+        // again here.
+        Versions::ProjectNewer => {
+            effects.push(Effect::ByHand(
+                "the Agent tells its person that this checkout of the skill is behind the \
+                 project's version, and stops",
+            ));
+            Ok((Round::Stopped, effects))
         }
-    }
-}
-
-/// How the skill's checkout is made current, by `skill.updated-by`.
-fn update_skill(
-    first_round_of_session: bool,
-    hook_line_in_context: bool,
-    config: &Config,
-) -> Vec<Effect> {
-    // "Nothing to run [...] after the session's first round": the skill's
-    // text is loaded once per session.
-    if !first_round_of_session {
-        return vec![];
-    }
-    match (config.skill.updated_by, hook_line_in_context) {
-        // `update.sh` ran when the session started, outside the sandbox:
-        // "When that line is in context, the Agent runs nothing".
-        (UpdatedBy::Hook, true) => vec![],
-        // "If the line is missing, the hook isn't set up [...]: the Agent
-        // updates the clone itself".
-        (UpdatedBy::Hook, false) => update_by_agent(config),
-        (UpdatedBy::Agent, true | false) => update_by_agent(config),
-    }
-}
-
-/// The Agent's own update of the skill's checkout, by `skill.kind`.
-fn update_by_agent(config: &Config) -> Vec<Effect> {
-    match config.skill.kind {
-        // `cd <checkout>`, `git pull --ff-only`, `cd` back: "There's
-        // nothing to commit in the project".
-        SkillKind::Clone | SkillKind::Link => vec![Effect::Run(Command::GitPullSkill)],
-        // "If the checkout moved, the Agent commits it on the development
-        // branch". FINDING 15: nothing says that this commit waits for a
-        // yes, nor that it is pushed.
-        SkillKind::Submodule => vec![
-            Effect::Run(Command::GitSubmoduleUpdate),
-            Effect::Run(Command::GitCommitWorkflowFiles),
-        ],
     }
 }
 
@@ -304,7 +396,7 @@ fn update_by_agent(config: &Config) -> Vec<Effect> {
 fn synchronize(round: &Round, issues_pull: Pull, config: &Config) -> Outcome {
     match round {
         Round::SkillChecked => synchronized(issues_pull, Round::Synced, config),
-        Round::Start => out_of_order("the skill is checked first"),
+        Round::Start | Round::SkillUpdated => out_of_order("the skill is checked first"),
         Round::Synced | Round::Triaged | Round::Working | Round::NothingReady => {
             out_of_order("step 1 is run again by a look, once the round's work is handed off")
         }
@@ -312,14 +404,15 @@ fn synchronize(round: &Round, issues_pull: Pull, config: &Config) -> Outcome {
     }
 }
 
-/// Step 1's commands, and where the round is after them.
+/// Step 1's commands, but for the update of the skill's checkout, and where
+/// the round is after them.
 fn synchronized(issues_pull: Pull, next: Round, config: &Config) -> Outcome {
     match issues_pull {
-        Pull::Done => Ok((next, first_step(config))),
-        // "If a pull or the push fails for want of a network, the Agent
-        // says so and goes on."
+        Pull::Done => Ok((next, sync_commands(config))),
+        // "If a pull, the fetch or a push fails for want of a network, the
+        // Agent says so and goes on."
         Pull::NoNetwork => {
-            let mut effects = first_step(config);
+            let mut effects = sync_commands(config);
             effects.push(Effect::ByHand("the Agent says that the network failed, and goes on"));
             Ok((next, effects))
         }
@@ -348,7 +441,7 @@ fn synchronized(issues_pull: Pull, next: Round, config: &Config) -> Outcome {
 fn triage(round: &Round, found: Found) -> Outcome {
     match round {
         Round::Synced => {}
-        Round::Start | Round::SkillChecked => {
+        Round::Start | Round::SkillUpdated | Round::SkillChecked => {
             return out_of_order("its person's changes are committed, and the issues pulled, first")
         }
         Round::Triaged | Round::Working | Round::NothingReady => {
@@ -378,7 +471,7 @@ fn take_next(
         // the new issue it is writing, or issues whose subagents work side
         // by side.
         Round::Triaged | Round::Working => {}
-        Round::Start | Round::SkillChecked | Round::Synced => {
+        Round::Start | Round::SkillUpdated | Round::SkillChecked | Round::Synced => {
             return out_of_order("triage comes before reading any issue")
         }
         Round::NothingReady => return out_of_order("the triage found nothing ready"),
@@ -411,6 +504,7 @@ fn take_next(
                 "a new issue comes from `TODO.md` or from an issue that the Agent holds",
             ),
             Round::Start
+            | Round::SkillUpdated
             | Round::SkillChecked
             | Round::Synced
             | Round::NothingReady
@@ -421,12 +515,14 @@ fn take_next(
 }
 
 /// `HandOff`: `SKILL.md`, "A round", steps 5 and 6 ("Every hand-off is
-/// pushed"), and "Copies for review". It is machine 1's `Release`, then
-/// machine 2's `Push`.
+/// pushed"), and "Copies for review". It is machine 1's `Release`, machine
+/// 3's `CommitIssueFile`, `ReconcileMocks`, `PushIssues` and `PushMocks`,
+/// then machine 2's `Push`.
 fn hand_off(round: &Round, what: Held, holds_another: bool, config: &Config) -> Outcome {
     match round {
         Round::Working => {}
         Round::Start
+        | Round::SkillUpdated
         | Round::SkillChecked
         | Round::Synced
         | Round::Triaged
@@ -444,7 +540,8 @@ fn hand_off(round: &Round, what: Held, holds_another: bool, config: &Config) -> 
                 Effect::Run(Command::CopyForReview),
                 Effect::Run(Command::IssuesRelease),
             ];
-            effects.extend(publish_issue_file(config));
+            // The file, and the copies, "once they are made".
+            effects.extend(publish_hand_off(config));
             // "If the issue's branch has new commits, that branch is pushed
             // too".
             if branch_has_new_commits {
@@ -470,7 +567,8 @@ fn look_again(
     match round {
         // "When everything the round took is handed off, and none of its
         // subagents is still working, the Agent runs step 1's commands
-        // again [...] and the triage of step 2."
+        // again ([...] and not the update of this skill's checkout, which
+        // is done once in a round) and the triage of step 2."
         Round::Triaged => {
             if ready_issues_left {
                 return out_of_order("the last triage's ready issues are worked on first");
@@ -484,7 +582,7 @@ fn look_again(
             if !only_waiting_for_a_subagent {
                 return out_of_order("the Agent doesn't poll: it looks when its work is done");
             }
-            let mut effects = first_step(config);
+            let mut effects = sync_commands(config);
             effects.push(Effect::Run(Command::IssuesListMine));
             match issues_pull {
                 Pull::Done | Pull::NoNetwork => Ok((Round::Working, effects)),
@@ -501,7 +599,7 @@ fn look_again(
                 )),
             }
         }
-        Round::Start | Round::SkillChecked | Round::Synced => {
+        Round::Start | Round::SkillUpdated | Round::SkillChecked | Round::Synced => {
             out_of_order("the round hasn't done its first look yet")
         }
         // "The round ends when a look finds nothing ready."
@@ -522,7 +620,7 @@ fn report(round: &Round) -> Outcome {
         Round::Triaged | Round::Working => {
             out_of_order("the round ends when a look finds nothing ready")
         }
-        Round::Start | Round::SkillChecked | Round::Synced => {
+        Round::Start | Round::SkillUpdated | Round::SkillChecked | Round::Synced => {
             out_of_order("the round hasn't looked yet")
         }
         Round::Reported => out_of_order("the Agent reports once"),

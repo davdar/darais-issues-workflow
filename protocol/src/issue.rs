@@ -13,8 +13,8 @@
 use crate::actors::{person_of, role, Actor, Person, Role};
 use crate::branch;
 use crate::config::{Config, IssuesRemote};
-use crate::effects::{publish_issue_file, pull_issues, push_issues, rule, script};
-use crate::effects::{Command, Effect, Refusal};
+use crate::effects::{delete_mocks_on_remote, publish_hand_off, publish_issue_file};
+use crate::effects::{pull_issues, push_issues, rule, script, Command, Effect, Refusal};
 
 // ---------------------------------------------------------------- states
 
@@ -806,9 +806,10 @@ fn release(issue: &OpenIssue, by: Actor, to: ReleaseAs, config: &Config) -> Outc
     let mut effects = vec![Effect::Run(Command::IssuesRelease)];
     match (to, issue.kind) {
         // A hand-off: "Once an issue is released to its Owner, its file is
-        // committed in the issues directory and the `issues` branch is
-        // pushed". (Its branch's push is machine 2's `Push`.)
-        (ReleaseAs::Owner { .. }, Kind::Issue) => effects.extend(publish_issue_file(config)),
+        // committed in the issues directory, its copies for review by
+        // `issues.py mocks` [...], and both are pushed, the `issues` branch
+        // and the issue's mocks". (Its branch's push is machine 2's `Push`.)
+        (ReleaseAs::Owner { .. }, Kind::Issue) => effects.extend(publish_hand_off(config)),
         // git ignores `TODO.md`: there is nothing to commit.
         (ReleaseAs::Owner { .. }, Kind::Todo) => {}
         // FINDING 8: the text commits and pushes "an issue [that] is
@@ -1151,9 +1152,14 @@ fn close(
             Effect::ByHand("the final notes, appended to the issue"),
             // It removes the boxes and the `... Blocked On:` lines, moves
             // the file to `closed/`, commits just that file, and removes
-            // the issue's lock and its `mocks/<issue>/`.
+            // the issue's lock, its `mocks/<issue>/` and its
+            // `refs/mocks/<issue>`.
             Effect::Run(Command::IssuesClose),
+            // "The branch goes first, so that whoever pulls in between finds
+            // the issue closed, and doesn't publish its mocks again."
             push_issues(config),
+            // "If it had any": machine 3's `DeleteMocks`.
+            delete_mocks_on_remote(config),
         ],
     ))
 }

@@ -1,28 +1,33 @@
 //! Machine 3: a checkout against its remotes.
 //!
 //! `PROTOCOL.md`, "3. A checkout against its remotes". The rules are
-//! `SKILL.md`'s "Where the issues live", "The development branch and the
-//! release branch", "A round" (steps 1 and 6) and "Merging into the
-//! development branch".
+//! `SKILL.md`'s "Where the issues live", "Copies for review", "The
+//! development branch and the release branch", "A round" (steps 1 and 6)
+//! and "Merging into the development branch".
 //!
 //! A person's checkout has two clones that are pulled and pushed: the
 //! issues directory, on the branch `issues`, and the project's checkout,
-//! on the development branch. Each is one part of this machine's state.
-//! (What a remote has of an issue's branch is machine 2's
-//! [`crate::branch::OnRemote`].)
+//! on the development branch. And the issues directory has, for each issue,
+//! its mocks, which are fetched and pushed as a ref of their own. Each of
+//! the three is one part of this machine's state. (What a remote has of an
+//! issue's branch is machine 2's [`crate::branch::OnRemote`].)
 
 use crate::actors::Actor;
 use crate::config::{Config, IssuesRemote, Remote};
+use crate::effects::{delete_mocks_on_remote, fetch_mocks, push_mocks, reconcile_mocks};
 use crate::effects::{pull_development, pull_issues, push_development, push_issues};
 use crate::effects::{rule, script, Command, Effect, Refusal};
 
 // ---------------------------------------------------------------- states
 
-/// A checkout: its two clones.
+/// A checkout: its two clones, and one issue's mocks.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Checkout {
     /// The issues directory.
     pub issues: IssuesClone,
+    /// The mocks of one issue, in the issues directory. A checkout has this
+    /// part once for each issue: the model follows one.
+    pub mocks: Mocks,
     /// The main checkout's development branch.
     pub development: DevelopmentBranch,
 }
@@ -38,6 +43,32 @@ pub enum IssuesClone {
     Ahead,
     /// A pull stopped on a conflict: a rebase is under way.
     RebaseStopped,
+}
+
+/// One issue's mocks in this checkout, against the issues' remote (`SKILL.md`,
+/// "Copies for review"). Here they are the folder `mocks/<issue>/` and the
+/// ref `refs/mocks/<issue>`, which is "what the folder was last published
+/// as, or last updated to"; the remote has a ref of the same name, and
+/// `refs/fetched-mocks/<issue>` is "what the remote had at the last fetch".
+/// The states compare the two refs. Whether the folder has changed since
+/// its ref was made is a fact that `ReconcileMocks` is given.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Mocks {
+    /// The issue has no ref here, and none on the remote: it has no mocks, or
+    /// none that were published, or it is closed and they are deleted. With
+    /// `issues.remote: none`, always: there is nowhere to publish them to.
+    NoMocks,
+    /// This checkout's ref has a publication that the remote lacks: `issues.py
+    /// mocks` committed the folder, and the push is left.
+    Ahead,
+    /// The remote's ref is this checkout's.
+    InStep,
+    /// A fetch brought newer mocks, which the folder doesn't have yet.
+    Behind,
+    /// "Two checkouts published, neither with the other's in it (one
+    /// person's two machines, say)". Nothing is written over, and nothing is
+    /// forced: it is settled by hand.
+    Diverged,
 }
 
 /// The main checkout's development branch, against its remote's.
@@ -82,6 +113,27 @@ pub enum Transition {
     /// `git push origin issues`
     PushIssues { by: Actor, result: Push },
 
+    // ---- an issue's mocks
+    /// `git fetch --prune origin '+refs/mocks/*:refs/fetched-mocks/*'`: every
+    /// issue's mocks at once. `brought`: what it brought of this issue's.
+    FetchMocks { by: Actor, brought: Fetched },
+    /// `issues.py mocks`: for every issue at once, it updates the folder to
+    /// what was fetched, commits a changed folder of its person's issue, or
+    /// removes a closed issue's. `issue`: what this issue is to the
+    /// checkout's person. `folder`: whether `mocks/<issue>/` has changed
+    /// since its ref was made.
+    ReconcileMocks { by: Actor, issue: MocksOf, folder: Folder },
+    /// `git push origin refs/mocks/<issue>`, with the push of the `issues`
+    /// branch. `issue_is_its_persons`: the issue is assigned to the
+    /// checkout's person.
+    PushMocks { by: Actor, issue_is_its_persons: bool, result: Push },
+    /// By hand, after two checkouts published: the folder is put right, and
+    /// this checkout's ref is set to the remote's.
+    SettleMocks { by: Actor },
+    /// Machine 1's `Close`, as the issue's mocks see it: `issues.py close`
+    /// removes the folder and the ref, and the published ref is deleted.
+    DeleteMocks { by: Actor },
+
     // ---- the development branch
     /// `git pull --ff-only <remote> <development branch>`
     PullDevelopment { by: Actor, result: Pull },
@@ -105,6 +157,41 @@ pub enum Pull {
     Conflict,
     /// It failed for want of a network.
     NoNetwork,
+}
+
+/// What a fetch of the mocks brought, of one issue's.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Fetched {
+    /// Nothing that this checkout's ref doesn't have.
+    Nothing,
+    /// Mocks that were published elsewhere, and are not in this checkout's
+    /// ref.
+    Newer,
+    /// It failed for want of a network.
+    NoNetwork,
+}
+
+/// What an issue is to the checkout's person, as `issues.py mocks` sees it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MocksOf {
+    /// An open issue of the checkout's person: this is its Owner's side.
+    Mine,
+    /// An open issue of someone else's, or of no one's.
+    SomeoneElses,
+    /// A closed issue.
+    Closed,
+}
+
+/// The folder `mocks/<issue>/`, against the ref it was last published as,
+/// or last updated to. A `.DS_Store` is "no part of it, and no change to
+/// it".
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Folder {
+    /// It has what the ref has (or there is neither).
+    AsPublished,
+    /// It has changes of its own: copies that the Agent made or replaced for
+    /// a hand-off, or a file that someone changed.
+    Changed,
 }
 
 /// How a push went.
@@ -133,6 +220,15 @@ pub fn step(checkout: &Checkout, transition: &Transition, config: &Config) -> Ou
         Transition::SkipRebase { by } => skip_rebase(checkout, by),
         Transition::TakeBackAssignment { by } => take_back_assignment(checkout, by),
         Transition::PushIssues { by, result } => push_issues_clone(checkout, by, result, config),
+        Transition::FetchMocks { by, brought } => fetch_mocks_refs(checkout, by, brought, config),
+        Transition::ReconcileMocks { by, issue, folder } => {
+            reconcile_mocks_folder(checkout, by, issue, folder, config)
+        }
+        Transition::PushMocks { by, issue_is_its_persons, result } => {
+            push_mocks_ref(checkout, by, issue_is_its_persons, result, config)
+        }
+        Transition::SettleMocks { by } => settle_mocks(checkout, by),
+        Transition::DeleteMocks { by } => delete_mocks(checkout, by, config),
         Transition::PullDevelopment { by, result } => {
             pull_development_branch(checkout, by, result, config)
         }
@@ -354,6 +450,217 @@ fn push_issues_clone(checkout: &Checkout, by: Actor, result: Push, config: &Conf
         }
     };
     Ok((Checkout { issues, ..*checkout }, vec![push_issues(config)]))
+}
+
+// ---------------------------------------------------------------- an issue's mocks
+
+/// `FetchMocks`: `SKILL.md`, "Copies for review" ("Everyone who pulls the
+/// issues gets every issue's mocks"), "A round", step 1. With
+/// `issues.remote: none`, it is skipped.
+fn fetch_mocks_refs(checkout: &Checkout, by: Actor, brought: Fetched, config: &Config) -> Outcome {
+    in_issues_directory(by)?;
+    match config.issues.remote {
+        IssuesRemote::Origin => {}
+        IssuesRemote::None => return Ok((*checkout, vec![fetch_mocks(config)])),
+    }
+    let mocks = match (checkout.mocks, brought) {
+        // Someone published: the folder is updated by `issues.py mocks`,
+        // which a round and `make issues-pull` run next.
+        (Mocks::NoMocks | Mocks::InStep | Mocks::Behind, Fetched::Newer) => Mocks::Behind,
+        // This checkout has a publication of its own that the other lacks,
+        // and the other has one that this lacks.
+        (Mocks::Ahead | Mocks::Diverged, Fetched::Newer) => Mocks::Diverged,
+        // "If a pull, the fetch or a push fails for want of a network, the
+        // Agent says so and goes on."
+        (Mocks::NoMocks, Fetched::Nothing | Fetched::NoNetwork) => Mocks::NoMocks,
+        (Mocks::Ahead, Fetched::Nothing | Fetched::NoNetwork) => Mocks::Ahead,
+        (Mocks::InStep, Fetched::Nothing | Fetched::NoNetwork) => Mocks::InStep,
+        (Mocks::Behind, Fetched::Nothing | Fetched::NoNetwork) => Mocks::Behind,
+        (Mocks::Diverged, Fetched::Nothing | Fetched::NoNetwork) => Mocks::Diverged,
+    };
+    Ok((Checkout { mocks, ..*checkout }, vec![fetch_mocks(config)]))
+}
+
+/// `ReconcileMocks`: `SKILL.md`, "The script, and locks" (`issues.py mocks`),
+/// "Copies for review" ("Only the side of an issue's Owner publishes",
+/// "Nothing that someone changed is written over, and nothing is forced").
+/// It neither fetches nor pushes: it prints the push that is left, which is
+/// `PushMocks`. With `issues.remote: none`, "it says so and does nothing".
+fn reconcile_mocks_folder(
+    checkout: &Checkout,
+    by: Actor,
+    issue: MocksOf,
+    folder: Folder,
+    config: &Config,
+) -> Outcome {
+    in_issues_directory(by)?;
+    match config.issues.remote {
+        IssuesRemote::Origin => {}
+        IssuesRemote::None => return Ok((*checkout, vec![reconcile_mocks(config)])),
+    }
+    let mut effects = vec![reconcile_mocks(config)];
+    let mocks = match issue {
+        MocksOf::Mine => reconciled_open(checkout.mocks, folder, true, &mut effects),
+        MocksOf::SomeoneElses => reconciled_open(checkout.mocks, folder, false, &mut effects),
+        // "When the issue closes, its folder is removed [...]. In everyone
+        // else's checkout, `issues.py mocks` removes it after the pull that
+        // brings the closed issue, unless it has something that was never
+        // published." Its ref goes too.
+        MocksOf::Closed => {
+            match folder {
+                Folder::AsPublished => {}
+                Folder::Changed => effects.push(Effect::ByHand(
+                    "`issues.py mocks` says that the folder has changes that were never \
+                     published: it is left, to be removed by hand",
+                )),
+            }
+            match checkout.mocks {
+                Mocks::NoMocks => {}
+                // It prints the deletion of the published ref, when the
+                // remote still had it at the last fetch, to be run in the
+                // issues directory.
+                Mocks::Ahead | Mocks::InStep | Mocks::Behind | Mocks::Diverged => {
+                    effects.push(delete_mocks_on_remote(config))
+                }
+            }
+            Mocks::NoMocks
+        }
+    };
+    Ok((Checkout { mocks, ..*checkout }, effects))
+}
+
+/// What `issues.py mocks` makes of an open issue's mocks. `its_persons`: the
+/// issue is assigned to the checkout's person, by `ME.md`.
+fn reconciled_open(
+    mocks: Mocks,
+    folder: Folder,
+    its_persons: bool,
+    effects: &mut Vec<Effect>,
+) -> Mocks {
+    match (mocks, folder) {
+        // "Two checkouts published [...]: the push of the second is refused.
+        // It fetches, the folder is put right by hand, and the command that
+        // it is given makes the next publication go on top of the first."
+        (Mocks::Diverged, Folder::AsPublished | Folder::Changed) => {
+            effects.push(Effect::ByHand(
+                "`issues.py mocks` says that two checkouts have published the issue's mocks, \
+                 changes nothing, and gives the command that settles it",
+            ));
+            Mocks::Diverged
+        }
+        // Newer mocks were fetched: the folder is updated to them.
+        (Mocks::Behind, Folder::AsPublished) => Mocks::InStep,
+        // "The folder has changes of its own, and newer mocks are published:
+        // it is updated once the folder is removed, or moved elsewhere."
+        (Mocks::Behind, Folder::Changed) => {
+            effects.push(Effect::ByHand(
+                "`issues.py mocks` says that the folder has changes of its own, and changes \
+                 nothing: its person removes the folder, or moves it elsewhere",
+            ));
+            Mocks::Behind
+        }
+        // Nothing newer was fetched, and the folder has changed.
+        (Mocks::NoMocks | Mocks::InStep | Mocks::Ahead, Folder::Changed) => {
+            if its_persons {
+                // "`issues.py mocks` commits the folder of each issue of its
+                // person's that has changed", on top of the last publication.
+                Mocks::Ahead
+            } else {
+                // "The folder of someone else's issue has changes of its
+                // own, and nothing newer is published: they stay on this
+                // machine."
+                effects.push(Effect::ByHand(
+                    "`issues.py mocks` says that only the issue's Owner's side publishes: the \
+                     changes stay on this machine",
+                ));
+                mocks
+            }
+        }
+        (Mocks::NoMocks, Folder::AsPublished) => Mocks::NoMocks,
+        (Mocks::InStep, Folder::AsPublished) => Mocks::InStep,
+        // An earlier push failed: it prints the push again.
+        (Mocks::Ahead, Folder::AsPublished) => Mocks::Ahead,
+    }
+}
+
+/// `PushMocks`: `SKILL.md`, "A round", step 6 ("both are pushed, the
+/// `issues` branch and the issue's mocks"), "Copies for review". With
+/// `issues.remote: none`, it is skipped.
+fn push_mocks_ref(
+    checkout: &Checkout,
+    by: Actor,
+    issue_is_its_persons: bool,
+    result: Push,
+    config: &Config,
+) -> Outcome {
+    in_issues_directory(by)?;
+    // `issues.py mocks` commits, and names among the refs to push, only its
+    // person's issues' mocks. Nothing checks the push itself.
+    if !issue_is_its_persons {
+        return Err(rule("only the side of an issue's Owner publishes its mocks"));
+    }
+    match config.issues.remote {
+        IssuesRemote::Origin => {}
+        IssuesRemote::None => return Ok((*checkout, vec![push_mocks(config)])),
+    }
+    let mocks = match (checkout.mocks, result) {
+        (Mocks::Ahead, Push::Accepted) => Mocks::InStep,
+        // Another checkout of its person's published first. The next fetch
+        // shows it: the two have diverged.
+        (Mocks::Ahead, Push::Refused) => Mocks::Ahead,
+        // The next round's `issues.py mocks` prints the push again.
+        (Mocks::Ahead, Push::NoNetwork) => Mocks::Ahead,
+        // "The branch alone, when `issues.py mocks` doesn't name the ref
+        // among those to push: the issue has no mocks, or no new ones."
+        (Mocks::NoMocks | Mocks::InStep, Push::Accepted | Push::Refused | Push::NoNetwork) => {
+            return Err(rule("the issue has no new mocks: the branch is pushed alone"))
+        }
+        // Nothing is ever pushed with force.
+        (Mocks::Behind | Mocks::Diverged, Push::Accepted | Push::Refused | Push::NoNetwork) => {
+            return Err(script("the remote refuses it: it has mocks that this checkout lacks"))
+        }
+    };
+    Ok((Checkout { mocks, ..*checkout }, vec![push_mocks(config)]))
+}
+
+/// `SettleMocks`: `SKILL.md`, "Copies for review": "the folder is put right
+/// by hand, and the command that it is given makes the next publication go
+/// on top of the first."
+fn settle_mocks(checkout: &Checkout, by: Actor) -> Outcome {
+    in_issues_directory(by)?;
+    match checkout.mocks {
+        Mocks::Diverged => {}
+        Mocks::NoMocks | Mocks::Ahead | Mocks::InStep | Mocks::Behind => {
+            return Err(rule("no two checkouts have published: there is nothing to settle"))
+        }
+    }
+    // This checkout's ref is the remote's now. If the folder differs from
+    // it, the next `issues.py mocks` commits it on top: `ReconcileMocks`.
+    Ok((
+        Checkout { mocks: Mocks::InStep, ..*checkout },
+        vec![Effect::ByHand(
+            "the folder is put right by hand, then `git -C issues update-ref \
+             refs/mocks/<issue> refs/fetched-mocks/<issue>`, the command that `issues.py \
+             mocks` gives",
+        )],
+    ))
+}
+
+/// `DeleteMocks`: `SKILL.md`, "Closing an issue", step 2. `issues.py close`
+/// removes the folder and the ref (it is machine 1's `Close` that runs it);
+/// the Agent then deletes the published ref, after the push of the branch,
+/// "so that whoever pulls in between finds the issue closed, and doesn't
+/// publish its mocks again".
+fn delete_mocks(checkout: &Checkout, by: Actor, config: &Config) -> Outcome {
+    in_issues_directory(by)?;
+    let effects = match checkout.mocks {
+        // "if it had any".
+        Mocks::NoMocks => vec![],
+        Mocks::Ahead | Mocks::InStep | Mocks::Behind | Mocks::Diverged => {
+            vec![delete_mocks_on_remote(config)]
+        }
+    };
+    Ok((Checkout { mocks: Mocks::NoMocks, ..*checkout }, effects))
 }
 
 // ---------------------------------------------------------------- the development branch
