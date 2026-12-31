@@ -249,8 +249,8 @@ skill's repository's own branch, whatever the project's are called.)
   (Codex), each to `../../skills/darais-issues-workflow-project`. A
   person makes them, once per project, with the `project-setup.sh` of
   the skill's repository: an Agent in a sandbox may not write under
-  `.claude/skills/`. For the same reason an Agent reads and writes the
-  copy by its real path, never by a link's.
+  `.claude/skills/`. For the same reason an Agent names the copy by its
+  real path, in its commands and its edits, never by a link's.
 - **Nobody edits the copy in a project.** An improvement to the skill is
   an issue of the skill's own repository, and reaches the project with a
   release. `issues.py skill` says whether the copy was edited here, and
@@ -325,12 +325,13 @@ this file once, and the copy may have changed since: by a pull of the
 development branch, or by the Agent's own take. So whenever it has run
 `issues.py skill`, the Agent compares the copy's version with the version
 of the text that it last read in the session: the text that the session
-loaded, or the file, as it read it again since. **If the copy's version
-is the newer,** the Agent reads the whole of `<checkout>/SKILL.md` again,
-from the file, before it does anything else in the round: the session's
-text is an older version's, and invoking the skill again may give the same
-old text back. The round then goes by the file. So the file is read again
-once for each new version, and not once a round.
+loaded, or the file, as it read it again since. **If the two differ,**
+the Agent reads the whole of `<checkout>/SKILL.md` again, from the file,
+before it does anything else in the round: the session's text is another
+version's than the copy's, usually an older one's, and invoking the skill
+again may give the same text back. The round then goes by the file, which
+is what counts. So the file is read again once for each new version, and
+not once a round.
 
 **The look for a newer release** comes next in step 1, when `skill.update`
 is `every-round-auto` or `every-round-confirm`; and, under every setting
@@ -361,7 +362,8 @@ remote, and reads what it is without taking it:
 
 The changelog's first heading has the new version, and its entries from
 there down to the project's `workflow-version` (that one not included)
-say what changed, and what a project does. Then, by the setting:
+say what changed, and what a project does. (The entries are newest first,
+so only the top of the file is read.) Then, by the setting:
 
 - **Under `every-round-auto`,** and whenever its person has asked for
   the update: the Agent takes the release and applies it, and says what
@@ -401,10 +403,10 @@ development branch, from the project's root:
 2. **Read the whole of `<checkout>/SKILL.md` again,** from the file, as
    above: what follows is done by the new text.
 3. **Read `<checkout>/CHANGELOG.md`,** from the project's
-   `workflow-version` (not included) up to the copy's version, and apply
-   what it says a project does, in the order of the versions: a new
-   status, a renamed file, a changed setting, a migration of the issues
-   directory.
+   `workflow-version` (not included) up to the copy's version: it says
+   what each version asks of a project (a new status, a renamed file, a
+   changed setting, a migration of the issues directory), which steps 4
+   and 5 apply, in the order of the versions.
 4. **The development branch's part, in one commit:** the copy, and
    whatever the version changes beside it there, which is part one of the
    project's `COLLABORATION.md`, brought up to date (see "The
