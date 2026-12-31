@@ -246,7 +246,8 @@ session, either way:
         ]
       }
 
-  In a directory without `issues/config.yaml` it prints nothing, so other
+  In a project that doesn't use the workflow, with neither
+  `issues/config.yaml` nor `issues/PROJECT.md`, it prints nothing, so other
   projects' sessions see no line (the pull still happens). In a project
   that hasn't been migrated to 3.0.0, it finds the version in
   `issues/PROJECT.md`.
