@@ -5,6 +5,70 @@ Each version, newest first: what changed in `SKILL.md` and `issues.py`
 what to do differently after updating, and how to migrate its issues
 directory when it must.
 
+## Unreleased
+
+The files that an Agent leaves for an issue's Owner to look at, in
+`mocks/<issue>/`, reach everyone who works in the project. Until now git
+ignored them and nothing else carried them, so they were on one machine
+only. David (2026-12-30): "It's not easy to share mocks with other
+collaborators, because they're purely local and not pushed to the repo
+[...] Is there any lightweight solution for sharing files through the repo
+to collaborators, but in a way where they don't just accumulate space in
+the repo?" By his decisions of the next day, each issue's mocks are a git
+ref of their own, deleted when the issue closes ("Yes, I like the "one ref
+per issue" idea."); they are published at every hand-off; the copies of a
+branch's files stay among them ("It's nice to have a folder that has them
+all in one easy to find place, and they will get deleted and garbage
+collected eventually."); and "I want everyone to pull all mocks on every
+pull."
+
+- **A ref for each issue,** `refs/mocks/<issue>`, in the repository of the
+  issues (`SKILL.md`, "Copies for review"). Each publication is a commit
+  of the folder `mocks/<issue>/`, on top of the last. The ref is deleted
+  when the issue closes, and git then gives the space back in time. The
+  branch `issues` never has the files, and its `.gitignore` is unchanged.
+- **`issues.py mocks`,** a new command, brings the folders and the refs
+  into step. It updates the folders to the mocks that were fetched,
+  commits the changed folders of its person's own issues, removes those of
+  closed issues, and prints the push and the deletion that are left to
+  run. Like the rest of `issues.py`, it neither fetches nor pushes.
+  `--refs` prints only the refs to push.
+- **The fetch** is a plain command in the issues directory, after the
+  pull:
+
+      git fetch --prune origin '+refs/mocks/*:refs/fetched-mocks/*'
+
+  A round runs it, then `issues.py mocks`, in its step 1 and when it looks
+  again; and a hand-off runs `issues.py mocks`, then pushes the issue's
+  ref with the `issues` branch ("A round").
+- **`issues.py close`** deletes the issue's `refs/mocks/<issue>` with its
+  folder, and prints the deletion of the published one, `git push origin
+  --delete refs/mocks/<issue>`, which the Agent runs after the push of the
+  `issues` branch.
+- **`make issues-pull`** fetches the mocks and updates the folders after
+  its pull, and **`make issues-push`** publishes those of its person's
+  issues with the `issues` branch.
+- **An ordinary clone, fetch or pull doesn't get the mocks,** nor does a
+  list of the branches show them: only the fetch above brings them, and it
+  brings those of every issue that isn't closed.
+- **Nothing is forced, and nobody's change is written over.** A folder
+  that has changes of its own is left as it is when newer mocks are
+  published, and `issues.py mocks` says how to get them. Only the side of
+  an issue's Owner publishes. When two checkouts of theirs both did, the
+  second's push is refused, and `issues.py mocks` says that they diverged
+  and how to publish on top of the other.
+- **Where the issues have no remote,** there is nowhere to publish to:
+  `issues.py mocks` says so and does nothing, and the folder is as it was.
+
+What a project does: set `workflow-version` in its `config.yaml`; and on
+its development branch, so after its person's yes, copy part one of its
+`COLLABORATION.md` again from the template (`SKILL.md`, "The collaboration
+guide"), since part one changed, and take the `Makefile`'s issue targets
+again, if it has a copy of them. An Agent's round and hand-off follow
+`SKILL.md`. There is nothing to migrate: the mocks that a checkout already
+has are published at their issue's next hand-off, or by its next round, if
+that comes first.
+
 ## 3.0.0 (2026-12-31)
 
 A project's settings are in a config file, `config.yaml`, in its issues
@@ -81,68 +145,6 @@ issues directory that has no `config.yaml`.
 - **The collaboration guide's template,** in both its parts, and
   **`README.md`** say `config.yaml` where they said `PROJECT.md` and
   `checks.sh`.
-
-### Mocks are shared
-
-The files that an Agent leaves for an issue's Owner to look at, in
-`mocks/<issue>/`, reach everyone who works in the project. Until now git
-ignored them and nothing else carried them, so they were on one machine
-only. David (2026-12-30): "It's not easy to share mocks with other
-collaborators, because they're purely local and not pushed to the repo
-[...] Is there any lightweight solution for sharing files through the repo
-to collaborators, but in a way where they don't just accumulate space in
-the repo?" By his decisions of the next day, each issue's mocks are a git
-ref of their own, deleted when the issue closes ("Yes, I like the "one ref
-per issue" idea."); they are published at every hand-off; the copies of a
-branch's files stay among them ("It's nice to have a folder that has them
-all in one easy to find place, and they will get deleted and garbage
-collected eventually."); and "I want everyone to pull all mocks on every
-pull."
-
-- **A ref for each issue,** `refs/mocks/<issue>`, in the repository of the
-  issues (`SKILL.md`, "Copies for review"). Each publication is a commit
-  of the folder `mocks/<issue>/`, on top of the last. The ref is deleted
-  when the issue closes, and git then gives the space back in time. The
-  branch `issues` never has the files, and its `.gitignore` is unchanged.
-- **`issues.py mocks`,** a new command, brings the folders and the refs
-  into step. It updates the folders to the mocks that were fetched,
-  commits the changed folders of its person's own issues, removes those of
-  closed issues, and prints the push and the deletion that are left to
-  run. Like the rest of `issues.py`, it neither fetches nor pushes.
-  `--refs` prints only the refs to push.
-- **The fetch** is a plain command in the issues directory, after the
-  pull:
-
-      git fetch --prune origin '+refs/mocks/*:refs/fetched-mocks/*'
-
-  A round runs it, then `issues.py mocks`, in its step 1 and when it looks
-  again; and a hand-off runs `issues.py mocks`, then pushes the issue's
-  ref with the `issues` branch ("A round").
-- **`issues.py close`** deletes the issue's `refs/mocks/<issue>` with its
-  folder, and prints the deletion of the published one, `git push origin
-  --delete refs/mocks/<issue>`, which the Agent runs after the push of the
-  `issues` branch.
-- **`make issues-pull`** fetches the mocks and updates the folders after
-  its pull, and **`make issues-push`** publishes those of its person's
-  issues with the `issues` branch.
-- **An ordinary clone, fetch or pull doesn't get the mocks,** nor does a
-  list of the branches show them: only the fetch above brings them, and it
-  brings those of every issue that isn't closed.
-- **Nothing is forced, and nobody's change is written over.** A folder
-  that has changes of its own is left as it is when newer mocks are
-  published, and `issues.py mocks` says how to get them. Only the side of
-  an issue's Owner publishes. When two checkouts of theirs both did, the
-  second's push is refused, and `issues.py mocks` says that they diverged
-  and how to publish on top of the other.
-- **Where the issues have no remote,** there is nowhere to publish to:
-  `issues.py mocks` says so and does nothing, and the folder is as it was.
-
-What a project does: take the `Makefile`'s issue targets again, if it has
-a copy of them, and part one of its `COLLABORATION.md`, which step 6 below
-copies again in any case; both are on the development branch, and wait for
-its person's yes. An Agent's round and hand-off follow `SKILL.md`. There
-is nothing to migrate: the mocks that a checkout already has are published
-at their issue's next hand-off, or by its next round, if that comes first.
 
 ### Migrating to config.yaml
 
