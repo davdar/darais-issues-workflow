@@ -1,5 +1,5 @@
-[x] Ready for Owner
-[ ] Ready for Agent
+[ ] Ready for Owner
+[x] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -282,5 +282,7 @@ all, are yours to judge on a screen.
 
 ---------------------------------------------
 RESPONSE FROM DAVID
+
+This looks good. Please merge, upstream to release, and then close this issue.
 
 ---------------------------------------------
