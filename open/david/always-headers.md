@@ -1,5 +1,5 @@
-[x] Ready for Owner
-[ ] Ready for Agent
+[ ] Ready for Owner
+[x] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -251,5 +251,7 @@ In `issues/mocks/always-headers/`, each a copy from the branch at `81fde77`:
 
 ---------------------------------------------
 RESPONSE FROM DAVID
+
+Merge, and then release to `main`, and then close.
 
 ---------------------------------------------
