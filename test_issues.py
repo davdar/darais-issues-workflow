@@ -305,7 +305,7 @@ class Locks(Case):
         self.fails("open", "missing", saying="no issue missing")
 
     def test_release_sets_each_status(self):
-        path = self.issue("a")
+        path = self.issue("a", header=["Agent Blocked On: b"])
         for word, label in [("owner", "Ready for Owner"), ("blocked", "Agent Blocked"),
                             ("working", "Agent Working"), ("agent", "Ready for Agent")]:
             self.ok("take", "a") if word != "agent" else None
@@ -315,7 +315,31 @@ class Locks(Case):
             self.assertTrue(os.stat(path).st_mode & stat.S_IWUSR)
             self.assertEqual("wasn't locked" in result.stderr, word == "agent")
             # Back to what `take` accepts.
-            self.write("open/david/a.md", issue_text("a"))
+            self.issue("a", header=["Agent Blocked On: b"])
+
+    def test_release_blocked_needs_what_it_is_blocked_on(self):
+        path = self.issue("a")
+        self.write("open/david/b.md", old_text("b", ["Assigned: David"], "Agent Working",
+                                               body="Agent Blocked On: c\n"))
+        self.write("locks/b.lock", "someone\n")
+        os.chmod(self.path("open/david/b.md"), 0o444)
+        self.ok("take", "a")
+        before = self.tree()
+        # The line empty, and missing (the text's isn't it).
+        for name in ["a", "b"]:
+            result = self.fails("release", name, "blocked",
+                                saying=f"{name}: its `Agent Blocked On:` line is empty")
+            self.assertIn("Write the issues it waits for in that line first", result.stderr)
+            self.assertEqual(self.tree(), before)
+        self.ok("open", "a")
+        text = self.read("open/david/a.md")
+        self.write("open/david/a.md",
+                   text.replace("Agent Blocked On:\n", "Agent Blocked On: b, c\n"))
+        self.ok("release", "a", "blocked")
+        self.assertEqual(self.read("open/david/a.md"), issue_text(
+            "a", "Agent Blocked", header=["Agent Blocked On: b, c"]))
+        self.assertFalse(self.exists("locks/a.lock"))
+        self.assertTrue(os.stat(path).st_mode & stat.S_IWUSR)
 
     def test_release_refuses_the_old_words(self):
         self.issue("a")
@@ -391,7 +415,7 @@ class Locks(Case):
     def test_release_checks_long_lines_only_for_owner_and_not_in_todo(self):
         for word, label in [("blocked", "Agent Blocked"), ("working", "Agent Working"),
                             ("agent", "Ready for Agent")]:
-            self.issue("a", body="y" * 101 + "\n")
+            self.issue("a", header=["Agent Blocked On: b"], body="y" * 101 + "\n")
             self.ok("take", "a")
             self.ok("release", "a", word)
             self.assertEqual(self.status("open/david/a.md"), label)

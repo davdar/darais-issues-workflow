@@ -19,6 +19,8 @@ Locks, for an agent:
         Set the status ("Ready for Owner", "Ready for Agent", "Agent
         Blocked" or "Agent Working"), make the file writable, remove the
         lock. `agent` is refused when the last response block is empty.
+        `blocked` is refused while the issue's `Agent Blocked On:` line
+        is empty: the issues it waits for are written there first.
         `owner` is refused while a line of what the agent wrote (the text
         after the last response block that was answered) is over 100
         characters: it lists them. --long-lines releases all the same.
@@ -707,8 +709,14 @@ def long_lines(lines):
 
 def release(issue, status, allow_long_lines=False):
     path = issue_file(issue)
-    lines = read_status(path)[0]
+    lines, n, _ = read_status(path)
     response = last_response(lines)
+    # What `close` and `unblock` go by. (TODO.md has no such line.)
+    if status == "blocked" and issue != "TODO" \
+            and not read_header(lines, n)[0].get("Agent Blocked On"):
+        sys.exit(f"{issue}: its `Agent Blocked On:` line is empty. Write the issues it waits "
+                 f"for in that line first (`issues.py open {issue}` makes the file writable), "
+                 f"then release it")
     if status == "agent" and is_empty(response):
         sys.exit(f"{issue}: {awaiting(response)}. Release it as `owner`; or, if the agent "
                  f"has nothing to ask, remove the empty block first")
