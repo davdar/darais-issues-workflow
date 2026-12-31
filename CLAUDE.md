@@ -27,7 +27,7 @@ number to everything merged into `dev` since the last one.
    `X.Y.Z: <what it is>`:
    - `## Unreleased` becomes `## X.Y.Z (<date>)`, with a first paragraph
      that says what the release is;
-   - the version in `SKILL.md` and in `PROJECT.template.md`;
+   - the version in `SKILL.md` and in `config.template.yaml`;
    - the first line of `COLLABORATION.template.md`, only if its part one
      changed since the last release.
 4. **The tests,** at that commit: `python3 test_issues.py`. A failure

@@ -25,12 +25,12 @@ is right.
 | `issues.py`                 | takes, assigns, lists, logs, closes and commits issues        |
 | `issues-setup.sh`           | makes a checkout's `issues/`: a clone of the `issues` branch  |
 | `test_issues.py`            | the tests of both: `python3 test_issues.py`                   |
-| `PROJECT.template.md`       | the settings each project fills in, as its `issues/PROJECT.md`|
+| `config.template.yaml`      | the settings each project fills in, as `issues/config.yaml`   |
 | `COLLABORATION.template.md` | the guide for a project's people, as its `COLLABORATION.md`   |
 | `COLLABORATION.md`          | this repository's own guide: how its work is tracked          |
 | `CHANGELOG.md`              | what changed between versions, and how to upgrade             |
 | `checkout.sh`               | brings an issue's checks checkout to its branch               |
-| `full-checks.sh`            | runs a project's full checks there, from `issues/checks.sh`   |
+| `full-checks.sh`            | runs a project's full checks there, from `issues/config.yaml` |
 | `update.sh`                 | a `SessionStart` hook that keeps a clone current ("Updating") |
 | `Makefile`                  | `make status`, `watch`, `issues-log`, `issues-pull`, `-push`  |
 | `watch.sh`                  | the loop behind `make watch`, which can be run on its own     |
@@ -78,11 +78,13 @@ is right.
        sh ~/.claude/skills/darais-issues-workflow/issues-setup.sh --new
 
    It starts the branch in `issues/`, with a `.gitignore` (`/ME.md`,
-   `/TODO.md`, `/locks/` and `/mocks/`, each person's own), `PROJECT.md` from the
-   template, `checks.sh`, `open/unassigned/` and `closed/`, and pushes
-   it to the project's `origin`. (A project with no remote is set up the
-   same way: the branch is kept in the project's own repository, and the
-   issues are pulled and pushed between `issues/` and that repository.)
+   `/TODO.md` and `/locks/`, each person's own, `/mocks/`, which is
+   published apart from the branch, and `.DS_Store`, which macOS's Finder
+   writes in every folder that it shows), `config.yaml` from the template,
+   `open/unassigned/` and `closed/`, and pushes it to the project's
+   `origin`. (A project with no remote is set up the same way: the branch
+   is kept in the project's own repository, and the issues are pulled and
+   pushed between `issues/` and that repository.)
    Two options are for issues that the project's repository shouldn't
    have (`SKILL.md`, "Where the issues live"):
    - **`--new --from <url>`** keeps them in a repository of their own,
@@ -95,27 +97,35 @@ is right.
    ignore lines in each checkout's `.git/info/exclude`, in place of the
    `.gitignore`. Then fill in, commit and push (where there is a remote),
    in `issues/`:
-   - `PROJECT.md`: the skill's settings for the project, and only those,
-     with the table of the people who work in it, which of these
-     repositories the issues are in, and the remote that the development
-     branch is pulled from and pushed to: `origin`, another, or none
-     (`SKILL.md`, "The development branch and the release branch");
-   - `checks.sh`: the steps of the project's full checks, one per line,
-     such as
+   - `config.yaml`: the project's settings, which say who works in it and
+     which variant of the workflow it is (`SKILL.md`, "The project's
+     settings"). Its comments say what each one is. What is between `<`
+     and `>` is for you to fill in: the people, what ignores the folder,
+     the development branch and the release branch, each with the remote
+     that it is pulled from and pushed to (`origin`, another, or `none`),
+     how you have the skill, and the worktrees. `--new` has filled in
+     which repository the issues are in. At its end, in comments until you
+     write your own, are the steps of the project's full checks, such as
 
-         step tests . cargo test --workspace
+         checks:
+           - name: tests
+             directory: .
+             run: cargo test --workspace
 
-     (a name, a directory of the checkout, and the command to run there);
+     (a name, a directory of the checkout, and the command to run there).
+     `issues.py config` checks the file, says what is wrong with it, or
+     prints the settings;
    - optionally `README.md`, for readers of the branch: what the
-     directory is, pointing to this skill and to `PROJECT.md`, and
-     whatever the project adds to the workflow, such as its own
-     conventions for issues.
+     directory is, pointing to this skill and to `config.yaml`, and
+     whatever the project has to say in prose: what it adds to the
+     workflow, such as its own conventions for issues, how a release is
+     cut, who else reviews a merge.
 4. **Say who you are,** each person in their own checkout: `issues/ME.md`,
-   one line, your folder name from the people table. `issues.py`
-   makes your `issues/TODO.md` when it is missing.
+   one line, your `folder` in `config.yaml`. `issues.py` makes your
+   `issues/TODO.md` when it is missing.
 5. **Point the project's `CLAUDE.md` at it,** in a line such as "Work is
    tracked in `issues/` with the Darais Issues Workflow skill; read its
-   `SKILL.md`, and `issues/PROJECT.md` and `issues/README.md`, before
+   `SKILL.md`, and `issues/config.yaml` and `issues/README.md`, before
    working on an issue."
 6. **Give the project its `COLLABORATION.md`,** at the root of the
    development branch, from `COLLABORATION.template.md`: an Agent fills in
@@ -205,6 +215,11 @@ standing for `python3 ~/.claude/skills/darais-issues-workflow/issues.py`:
   round, a pause say, `make issues-push` commits the same way and
   pushes; `make issues-pull` pulls. Nothing does them behind your back:
   only a round you started, or the targets you ran.
+- **The files an Agent leaves for you to look at,** in
+  `issues/mocks/<issue>/`, are shared the same way: a pull brings those of
+  every open issue, and a push publishes those of your own issues. They
+  aren't in the `issues` branch, but in a ref for each issue, which is
+  deleted when the issue closes (`SKILL.md`, "Copies for review").
 - **Work reaches the development branch when you write "merge"** in the
   issue, in answer to your Agent's merge request. It never merges unasked.
   Where the project has a release branch apart, work reaches that when
@@ -212,23 +227,43 @@ standing for `python3 ~/.claude/skills/darais-issues-workflow/issues.py`:
 
 ## Updating
 
-Each project records the version it has applied (`Workflow version:` in
-its `PROJECT.md`), so a clone shared by every project can be updated in
-one project's session and still applied in each of the others at theirs:
+Each project records the version it has applied (`workflow-version` in
+its `config.yaml`), so a clone shared by every project can be updated in
+one project's round and still applied in each of the others at theirs:
 when `SKILL.md`'s version is newer than the project's, an Agent reads
 `CHANGELOG.md` and applies it. A project that several people work in is
 migrated once, by one person's Agent, after the others have pushed; an
 Agent whose copy of the skill is older than the project's version updates
-the skill before working. The checkout itself is kept current once per
-session, either way:
+the skill before working. The checkout itself is kept current by the
+Agent, at every round, and by a hook as well, at a session's start, where
+you set one up:
 
-- **By a hook** (recommended for a clone that every project shares):
-  `update.sh` pulls the clone and prints one line, with the skill's
-  version and the project's, into the session's context, so that the
-  Agent runs nothing. Hooks run outside the Bash sandbox, so the pull
-  reaches an SSH remote with your agent. In `~/.claude/settings.json`
-  (`startup|resume`, so that `/clear` and compaction don't pull again;
-  the timeout keeps an offline start from hanging):
+- **By the Agent, at the start of every round** ("make progress on
+  issues"): for a clone, `cd <checkout>`, `pwd` and `git pull --ff-only`,
+  each a command of its own, and the pull only if `pwd` prints the
+  clone's path; for a submodule, `git submodule update --remote
+  <checkout>`. This is what brings a release to a project: a session can
+  last for days and many rounds, and each of them starts from the current
+  skill. Claude Code loads a skill's text once in a session, so when the
+  pull brings a newer `SKILL.md` than the Agent has read in the session,
+  it reads the file again and goes by it. The pull of a clone needs two
+  settings of yours, both in "Sandboxes and permissions": the clone as a
+  working directory of the session (`permissions.additionalDirectories`),
+  so that the Agent's `cd` into it carries over to its next command, and,
+  in a sandbox, `git pull *` excluded from it
+  (`sandbox.excludedCommands`) and allowed. Where the pull can't be run,
+  or fails, the Agent goes on with the checkout as it is, and tells you
+  so, with the setting that would allow it.
+- **By a hook, at the start of a session** (an addition to the Agent's
+  pull, recommended for a clone that every project shares): `update.sh`
+  pulls the clone and prints one line, with the skill's version and the
+  project's, into the session's context. So a session that runs no round
+  has a current checkout too, you see the two versions as it starts, and
+  a checkout whose `issues/` isn't made yet is told so. Hooks run outside
+  the Bash sandbox, so the pull reaches an SSH remote with your agent. In
+  `~/.claude/settings.json` (`startup|resume`, so that `/clear` and
+  compaction don't pull again; the timeout keeps an offline start from
+  hanging):
 
       "hooks": {
         "SessionStart": [
@@ -245,16 +280,17 @@ session, either way:
         ]
       }
 
-  In a directory without `issues/PROJECT.md` it prints nothing, so other
-  projects' sessions see no line (the pull still happens).
-- **By the Agent,** otherwise: `git submodule update --remote
-  <checkout>` for a submodule, `git pull --ff-only` inside the checkout
-  for a clone, in the session's first round.
+  In a project that doesn't use the workflow, with neither
+  `issues/config.yaml` nor `issues/PROJECT.md`, it prints nothing, so other
+  projects' sessions see no line (the pull still happens). In a project
+  that hasn't been migrated to 3.0.0, it finds the version in
+  `issues/PROJECT.md`. A round doesn't rely on the hook: the Agent pulls
+  whether or not the line is there.
 
 An improvement to the skill is an issue of this repository, tracked with
 the skill itself (`COLLABORATION.md`). It merges into `dev` with an entry
 under "Unreleased" in `CHANGELOG.md`; a release gives it a version and
-moves `main`, and each project picks it up at its next session.
+moves `main`, and each project picks it up at its next round.
 
 ## Sandboxes and permissions
 
@@ -263,8 +299,9 @@ the skill (network access), from running its `issues.py`, or from writing
 under `.claude/skills/` (protected by default).
 
 - **Claude can't write under `.claude/skills/`.** That is no trouble for
-  using the skill: the hook of "Updating" pulls a clone there, outside
-  the sandbox. To improve the skill with Claude, keep the clone in a
+  using the skill: a clone there is pulled outside the sandbox, by the
+  Agent's `git pull`, which is excluded from it (below), and by the hook
+  of "Updating". To improve the skill with Claude, keep the clone in a
   folder of your own, with a symbolic link there (step 2 above).
 - **Some of the workflow's git commands can't run in the sandbox:** it
   can't reach SSH remotes or the SSH agent (`git pull`, `git push`, `git
@@ -272,7 +309,8 @@ under `.claude/skills/` (protected by default).
   where it doesn't allow them. Exclude them from the sandbox, and allow
   them, since an excluded command runs outside the sandbox, where
   `autoAllowBashIfSandboxed` doesn't approve it. (The workflow has an
-  Agent push three things, and nothing else: the `issues` branch, an
+  Agent push four things, and nothing else: the `issues` branch, the
+  issues' mocks (`refs/mocks/<issue>`, deleted when the issue closes), an
   issue's own branch, and, once a person has written "merge", the
   development branch. A project that cuts releases on a branch apart has
   it push what its own steps say, once a person has asked for the
@@ -321,19 +359,27 @@ under `.claude/skills/` (protected by default).
   `test_issues.py` that need a repository skip themselves where none can
   be made. An Agent commits, pulls and pushes in an `issues/` that
   exists like in any repository.
-- **A clone in a folder of your own** (step 2 above, shared by every
-  project) is outside what Claude Code lets a session reach, so in
-  `~/.claude/settings.json`, for every project, with the folder the clone
-  is really in:
+- **The skill's clone must be a working directory of every session,**
+  wherever it is. In `~/.claude/settings.json`, for every project, with
+  the folder the clone is really in (`<your folder>/darais-issues-workflow`
+  for a clone in a folder of your own, behind a symbolic link, as in step
+  2 above):
 
       "permissions": {
-        "additionalDirectories": ["<your folder>/darais-issues-workflow"]
+        "additionalDirectories": ["~/.claude/skills/darais-issues-workflow"]
       }
 
-  That makes it a working directory in every session: readable and
-  writable by Claude's file tools and by sandboxed commands, so the Agent
-  can read the skill, run its `issues.py` with `python3`, and improve the
-  skill and commit there, with no `sandbox.filesystem` entries.
+  The Agent pulls the clone at the start of every round ("Updating"),
+  with `cd <clone>`, `pwd` and `git pull --ff-only`, each a command of
+  its own, and a `cd` carries over to the next command only into a
+  working directory: anywhere else, the next command runs in the project
+  again, `pwd` shows it, and the Agent doesn't pull. A clone in a folder
+  of your own is, besides, outside what Claude Code lets a session reach.
+  As a working directory it is readable and writable by Claude's file
+  tools and by sandboxed commands, so the Agent can read the skill, run
+  its `issues.py` with `python3`, and improve the skill and commit there,
+  with no `sandbox.filesystem` entries. (A submodule is inside the
+  project, and needs none of this.)
 
 **Trust:** an Agent follows what this repository says, in every project
 that uses it, so only people you trust should be able to push to it. The

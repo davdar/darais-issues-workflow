@@ -75,30 +75,63 @@ Issues and people:
         `Parent:` when it has a value), move it to closed/<issue>.md,
         with git when it is tracked, and commit just that file, as
         `<issue>: closed`, with whatever was uncommitted in it; then
-        remove its lock and its mocks/<issue>/. It prints what it did,
-        then what is left to do outside the issues directory (the issue's
-        branch, here and on each remote of the project's repository that
-        has it, and its checks checkout), and the open issues whose
-        `Agent Blocked On:` line names it: what still blocks each, or
-        `issues.py unblock <name>`. It neither pulls nor pushes. Refused,
-        changing nothing, for TODO, when closed/<issue>.md exists, and
-        outside a git repository.
+        remove its lock, its mocks/<issue>/ and its refs/mocks/<issue>.
+        It prints what it did, then what is left to do outside the issues
+        directory (the issue's branch, here and on each remote of the
+        project's repository that has it, and its checks checkout), the
+        deletion of its published mocks, to run in the issues directory,
+        and the open issues whose `Agent Blocked On:` line names it: what
+        still blocks each, or `issues.py unblock <name>`. It neither pulls
+        nor pushes. Refused, changing nothing, for TODO, when
+        closed/<issue>.md exists, and outside a git repository.
     commit
         Commit every change in the issues directory, whatever each file's
         status: changed, new and deleted files, as `git status` shows them
-        (what .gitignore leaves out, such as TODO.md, ME.md, locks/ and
-        mocks/, stays out). The file of a locked issue is left out, even when it
-        is staged: an agent is writing it, and commits it itself. One
-        commit, its message naming whose changes and which files (an
-        issue by its name, another file by its path). It prints a line per
-        file committed, with what changed in it: `new`, `deleted`, `moved
-        from <path>`, its status as `Ready for Owner → Paused`, or
-        `changed`; then one per file left out, `locked, not committed`.
+        (what .gitignore leaves out, such as TODO.md, ME.md, locks/,
+        mocks/ and Finder's .DS_Store, stays out). The file of a locked
+        issue is left out, even when it is staged: an agent is writing
+        it, and commits it itself. One commit, its message naming whose
+        changes and which files (an issue by its name, another file by
+        its path). It prints a line per file committed, with what changed
+        in it: `new`, `deleted`, `moved from <path>`, its status as
+        `Ready for Owner → Paused`, or `changed`; then one per file left
+        out, `locked, not committed`.
         With nothing to commit, it says so. It neither pulls nor pushes.
         An agent runs it first in a round, and `make issues-push` runs it
         before the push.
+    mocks [--refs]
+        Bring the folders mocks/<issue>/ and the refs they are published
+        as into step, both ways. refs/mocks/<issue> is what the folder
+        was last published as here, or last updated to, and
+        refs/fetched-mocks/<issue> what the remote had when this was last
+        run, in the issues directory:
+
+            git fetch --prune origin '+refs/mocks/*:refs/fetched-mocks/*'
+
+        An open issue's folder is updated to newer mocks that were
+        fetched, unless it has changes of its own or two checkouts have
+        published: it is then left, and it says what to do. The folder of
+        an issue of mine that has changed is committed, on top of what was
+        published; someone else's never is. A closed issue's folder and
+        refs/mocks/<issue> are removed (the folder is left if it has
+        something never published). It prints a line for each of these,
+        then the commands that are left, to run in the issues directory:
+        the push of my issues' refs, and the deletion of the closed ones'
+        on the remote. It neither fetches nor pushes. With --refs, it does
+        the same and prints only the refs to push, one per line
+        (`make issues-push`). With no `origin`, it says so, and does
+        nothing. Every file in a folder counts but .DS_Store, which
+        macOS's Finder writes in every folder that it shows.
     who
         Print who I am, and the people.
+    config [<key>]
+        Read and check the project's settings, config.yaml, and print
+        them, one per line, by their dotted keys, in the file's order:
+        `development.branch: dev`, `people.1.name: David`. With a key,
+        print that one value alone (`config development.branch` prints
+        `dev`). `config checks` prints the steps of the full checks, for
+        a shell to read: a line per step, its name, its directory and its
+        command, with a tab between them; nothing when there are none.
     list [--color] [--mine] [--reverse]
         One line per file (TODO.md and the open issues): its name, who it
         is assigned to, its status, its Blocked On and Parent lines that
@@ -144,8 +177,8 @@ Issues and people:
         folder (with git when it is tracked, and staged; nothing is
         committed). An issue goes to whoever an `--assign
         <person>=<issue>,...` names for it; else to the person its own
-        `Assigned:` line names, if it has one that names someone in the
-        table; else to the plain `--assign <person>`. It prints a line
+        `Assigned:` line names, if it has one that names one of the
+        people; else to the plain `--assign <person>`. It prints a line
         per file; --dry-run prints them and changes nothing.
 
 The issues directory is --dir DIR, or the ISSUES_DIR environment variable,
@@ -156,8 +189,12 @@ for TODO.md. A name in two folders is an error, which `list` shows. A lock
 is locks/<issue>.lock, created with O_EXCL, so two agents can't both take
 an issue; it holds who took it and when.
 
-The people are the rows of the first table in PROJECT.md whose header has
-the columns Name and Folder. <person> is one of them, by folder or by name,
+The project's settings are in config.yaml, which is a small part of YAML
+(SKILL.md, "The project's settings"). A directory without one, as before
+version 3.0.0, stops every command; one that isn't right stops the commands
+that read it, which say what is wrong.
+
+The people are its `people`. <person> is one of them, by folder or by name,
 in upper or lower case, or `unassigned` for no one. "Me" is the person
 whose folder name is the first line of ME.md, which git ignores. TODO.md,
 also ignored, is made when it is missing, with "Ready for Owner" ticked.
@@ -190,6 +227,7 @@ import signal
 import stat
 import subprocess
 import sys
+import tempfile
 
 ISSUES = os.environ.get("ISSUES_DIR", "issues")
 # The status block's lines, in order, in every issue and in TODO.md. `list`
@@ -229,6 +267,13 @@ RULE = "-" * 45
 MARKER = re.compile(r"RESPONSE FROM (\S.*)")
 # What an issue may be named: nothing that is a path, or reads as an option.
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+# What an issue's mocks are published as, before its name: this checkout's own refs (the remote's
+# have the same names), and the remote's as last fetched.
+MOCKS = "refs/mocks/"
+FETCHED_MOCKS = "refs/fetched-mocks/"
+# A file that is no part of an issue's mocks, at any depth: macOS's Finder writes one in every
+# folder that it shows, so it is nobody's change, and nothing to share.
+FINDER_FILE = ".DS_Store"
 
 # Version 1.x's labels, in LABELS' order, for `migrate`; its files from before
 # 1.4.0 lack the last. And its header lines: what each became (None: dropped).
@@ -247,7 +292,7 @@ OLD_KEYS = {
     "Reviewer Blocked On": "Owner Blocked On",
 }
 
-# A row of the people table. NOBODY is who an unassigned issue belongs to: no
+# One of the people. NOBODY is who an unassigned issue belongs to: no
 # name, and the reserved folder.
 Person = collections.namedtuple("Person", "name folder")
 NOBODY = Person("", UNASSIGNED)
@@ -329,6 +374,340 @@ def refuse_locked(issue, command):
         with open(lock_file(issue)) as f:
             sys.exit(f"{issue} is locked ({f.read().strip()}): `{command}` waits until it "
                      f"is released")
+
+
+# ---------------------------------------------------------------- the settings
+
+# What config.yaml has at a key, and the number of the line it is on: a string; a mapping, {key:
+# Entry}; or a list of records, [Entry, ...], each of them such a mapping.
+Entry = collections.namedtuple("Entry", "value line")
+
+# `key: value`, or `key:` alone. A key is lower-case words with dashes.
+PAIR = re.compile(r"([a-z]+(?:-[a-z]+)*):(?: (.*))?")
+
+# Characters that end a line for some YAML readers, or that none of them takes.
+CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+
+# What a plain value can't start with, since YAML reads something else there.
+INDICATORS = {
+    "[": "flow syntax ([...])",
+    "{": "flow syntax ({...})",
+    "|": "a block scalar (|)",
+    ">": "a block scalar (>)",
+    "&": "an anchor (&)",
+    "*": "an alias (*)",
+}
+RESERVED = re.compile(r"[\]},!%@`]|[-?:](?= |$)")
+
+# What the reader accepts, said with whatever it refuses.
+ACCEPTED = """\
+What is allowed is a small part of YAML: blank lines; comments (`# ...`); `key: value`, on one
+line; and `key:` with, under it, either `key: value` lines indented by two spaces, or a list of
+records, each started by `  - key: value` and continued by `key: value` lines indented by four.
+A key is lower-case words with dashes. A value with ` #` or `: ` in it goes in "..." or '...'."""
+
+
+def refuse_line(path, number, line, why):
+    sys.exit(f"{path}, line {number}: {why}:\n    {line}\n{ACCEPTED}")
+
+
+def scalar(text, refuse):
+    """A value, from the text after its `key: `: without the comment after it, and without its
+    quotes, if it is in quotes. Empty when there is none. What a real YAML reader would take
+    for something else than this one does is refused: an escape, a `: `, a character with a
+    meaning of its own at the start."""
+    text = text.strip(" ")
+    quote = text[:1]
+    if quote in ("'", '"'):
+        end = text.find(quote, 1)
+        if end < 0:
+            refuse(f"a value that starts with {quote} and doesn't end with it")
+        value, rest = text[1:end], text[end + 1:]
+        if quote == '"' and "\\" in value:
+            refuse("a backslash in \"...\", where YAML has escapes and this has none (use '...')")
+        if rest.strip(" ") and not re.match(" +#", rest):
+            refuse(f"more text after the {quote} that ends the value")
+        if not value:
+            refuse("an empty value")
+        return value
+    value = re.split(r"(?:^| )#", text, maxsplit=1)[0].strip(" ")
+    if value[:1] in INDICATORS:
+        refuse(INDICATORS[value[:1]])
+    if RESERVED.match(value):
+        refuse(f"a value that starts with {value[0]}, which YAML reserves (put it in quotes)")
+    if re.search(r":(?: |$)", value):
+        refuse("a value with a `:` before a space or at its end (put it in quotes)")
+    return value
+
+
+def read_config(path):
+    """The settings file, as {key: Entry}: a subset of YAML, read here so that the skill needs
+    nothing but Python. Whatever this accepts means the same to a real YAML reader (whose
+    numbers and booleans are strings here); anything else stops the script, with the line."""
+    try:
+        with open(path, encoding="utf-8", newline="") as f:
+            lines = f.read().split("\n")
+    except UnicodeDecodeError:
+        sys.exit(f"{path}: it isn't text in UTF-8")
+    empty = "a key with no value, and nothing under it"
+    found = {}
+    opened = None  # A top-level `key:` with nothing under it yet: (key, line's number, line).
+    under = None   # What the last `key:` has under it so far: a mapping, or a list of records.
+    for number, line in enumerate(lines, 1):
+        line = line[:-1] if line.endswith("\r") else line
+
+        def refuse(why):
+            refuse_line(path, number, line, why)
+
+        if CONTROL.search(line):
+            refuse("a tab" if "\t" in line else "a control character")
+        text = line.lstrip(" ")
+        if not text or text.startswith("#"):
+            continue
+        if re.match(r"(?:---|\.\.\.)(?: |$)", line):
+            refuse("a document marker")
+        indent = len(line) - len(text)
+        is_item = text == "-" or text.startswith("- ")
+        if indent not in (0, 2, 4) or is_item and indent != 2:
+            refuse(f"an indentation of {indent} space{'' if indent == 1 else 's'}"
+                   + (" before a `-`" if is_item else ""))
+        pair = PAIR.fullmatch(text[2:] if is_item else text)
+        if pair is None:
+            refuse("a list item that isn't `- key: value`" if is_item else
+                   "a line that isn't `key: value`")
+        # The mapping that the line is a part of.
+        if indent == 0:
+            if opened:
+                refuse_line(path, *opened[1:], empty)
+            under, mapping = None, found
+        else:
+            if opened and indent == 2:
+                under = [] if is_item else {}
+                found[opened[0]] = Entry(under, opened[1])
+                opened = None
+            if under is None:
+                refuse("an indentation of 4 spaces, with no `  - key: value` above it" if opened
+                       else "an indented line that is under no `key:`")
+            if isinstance(under, dict) and indent == 4:
+                refuse("deeper nesting")
+            if isinstance(under, list) != (is_item or indent == 4):
+                refuse("a list and a mapping under one key")
+            if is_item:
+                under.append(Entry({}, number))
+            mapping = under[-1].value if isinstance(under, list) else under
+        key, value = pair.group(1), scalar(pair.group(2) or "", refuse)
+        if key in mapping:
+            refuse(f"the key `{key}` a second time")
+        if value:
+            mapping[key] = Entry(value, number)
+        elif indent == 0:
+            opened = (key, number, line)
+        else:
+            refuse("a key with no value (and nothing nests under it)")
+    if opened:
+        refuse_line(path, *opened[1:], empty)
+    return found
+
+
+# What a value may be: in words, and as a function that is true of one that is right; and whether
+# it is for a shell, where a `<` and a `>` are ordinary, and so no placeholder of the template.
+Kind = collections.namedtuple("Kind", "words accepts for_shell", defaults=[False])
+
+
+def one_of(*values):
+    names = [f"`{value}`" for value in values]
+    return Kind(f"{', '.join(names[:-1])} or {names[-1]}", lambda value: value in values)
+
+
+def matching(pattern, words):
+    return Kind(words, re.compile(pattern).fullmatch)
+
+
+def is_relative(path):
+    return not path.startswith("/") and ".." not in path.split("/")
+
+
+TEXT = Kind("some text", str.strip)
+BRANCH = matching("[^ ]+", "a branch's name, with no spaces")
+REMOTE = matching("[^ ]+", "a remote's name, such as `origin`, or `none`")
+FOLDER = Kind("a relative path, with no `..` in it", is_relative)
+
+# Every setting there is, in the shape and the order that the file has them: a Kind for a value,
+# a mapping, or a list with what each of its records has. SKILL.md, "The project's settings",
+# says what each one means.
+SETTINGS = {
+    "workflow-version": matching(r"[0-9]+\.[0-9]+\.[0-9]+", "a version, `X.Y.Z`"),
+    "people": [{
+        "name": TEXT,
+        "folder": Kind("a folder's name, in lower case with no spaces",
+                       lambda value: value == value.lower() and " " not in value),
+        "agent": TEXT,
+    }],
+    "issues": {
+        "directory": FOLDER,
+        "repository": one_of("project", "own"),
+        "remote": one_of("origin", "none"),
+        "url": TEXT,
+        "ignored-by": one_of("gitignore", "exclude"),
+    },
+    "development": {"branch": BRANCH, "remote": REMOTE},
+    "release": {"branch": BRANCH, "remote": REMOTE},
+    "skill": {
+        "checkout": Kind("a path", str.strip),
+        "kind": one_of("clone", "link", "submodule"),
+        "updated-by": one_of("hook", "agent"),
+    },
+    "worktrees": one_of("temporary", "per-issue"),
+    "checks": [{
+        "name": matching("[A-Za-z0-9._-]+", "a name of letters, digits, `.`, `_` and `-`"),
+        "directory": FOLDER,
+        "run": Kind("a command line", str.strip, for_shell=True),
+    }],
+}
+# The settings that a file may lack. (Which files have `issues.url` is for check_rules.)
+OPTIONAL = {"issues.url", "checks"}
+
+
+def words(shape):
+    """What a setting takes, for a message."""
+    if isinstance(shape, Kind):
+        return shape.words
+    if isinstance(shape, dict):
+        return f"these keys, under it: {', '.join(shape)}"
+    return f"a list of records, under it, each with these keys: {', '.join(shape[0])}"
+
+
+def refuse_setting(path, line, name, why):
+    sys.exit(f"{path}{f', line {line}' if line else ''}: {name}: {why}")
+
+
+def check_mapping(path, prefix, line, mapping, known):
+    """That a mapping (the whole file, a setting, or a record of a list), on that line, has the
+    keys it should have, and no other, each with what it takes. `prefix` is what its keys have
+    before them in their dotted form (`people.1.`)."""
+    for key, entry in mapping.items():
+        name = prefix + key
+        if key not in known:
+            refuse_setting(path, entry.line, name, f"there is no such setting. The keys allowed "
+                           f"here: {', '.join(known)}")
+        shape = known[key]
+        if not isinstance(entry.value, str if isinstance(shape, Kind) else type(shape)):
+            refuse_setting(path, entry.line, name, f"it takes {words(shape)}")
+        if isinstance(shape, dict):
+            check_mapping(path, name + ".", entry.line, entry.value, shape)
+        elif isinstance(shape, list):
+            for i, record in enumerate(entry.value, 1):
+                check_mapping(path, f"{name}.{i}.", record.line, record.value, shape[0])
+        elif not shape.for_shell and "<" in entry.value and ">" in entry.value:
+            refuse_setting(path, entry.line, name, f"not filled in: `{entry.value}`. It takes "
+                           f"{words(shape)} (and no value but a command line has both a `<` and "
+                           f"a `>`, as the template's placeholders do)")
+        elif not shape.accepts(entry.value):
+            refuse_setting(path, entry.line, name, f"`{entry.value}` isn't allowed. It takes "
+                           f"{words(shape)}")
+    for key, shape in known.items():
+        if key not in mapping and prefix + key not in OPTIONAL:
+            refuse_setting(path, line, prefix + key, f"missing. It takes {words(shape)}")
+
+
+def check_unique(path, records, name, key, value):
+    """That no two records of a list have the same `key`, going by what `value` makes of it."""
+    seen = {}
+    for i, record in enumerate(records, 1):
+        entry = record.value[key]
+        if value(entry.value) in seen:
+            refuse_setting(path, entry.line, f"{name}.{i}.{key}", f"`{entry.value}` is there "
+                           f"twice: line {seen[value(entry.value)]} has it too")
+        seen[value(entry.value)] = entry.line
+
+
+def check_rules(path, found):
+    """What the settings must be together, once each is right by itself."""
+    # So that a folder or a name on the command line can mean only one person, and none has the
+    # reserved folder.
+    people = found["people"].value
+    for i, person in enumerate(people, 1):
+        if person.value["folder"].value == UNASSIGNED:
+            refuse_setting(path, person.value["folder"].line, f"people.{i}.folder",
+                           f"the folder `{UNASSIGNED}` is for the issues that are no one's: "
+                           f"{person.value['name'].value} needs another")
+    check_unique(path, people, "people", "folder", str.lower)
+    check_unique(path, people, "people", "name", str.lower)
+    # A clone of the project's own branch always has an `origin`: the project's remote, or the
+    # project's repository itself.
+    issues = found["issues"].value
+    if issues["repository"].value == "project" and issues["remote"].value == "none":
+        refuse_setting(path, issues["remote"].line, "issues.remote", "`none` isn't allowed with "
+                       "`repository: project`: the issues directory is then a clone, whose "
+                       "`origin` is the project's remote, or the project's repository itself if "
+                       "it has none. Issues with no remote are `repository: own`")
+    # Only issues in a repository of their own, with a remote, are somewhere that nothing else
+    # says.
+    has_url = issues["repository"].value == "own" and issues["remote"].value != "none"
+    if has_url and "url" not in issues:
+        refuse_setting(path, found["issues"].line, "issues.url", "missing. It takes the URL of "
+                       "the issues' own repository, which `repository: own` with a remote has")
+    if not has_url and "url" in issues:
+        refuse_setting(path, issues["url"].line, "issues.url", "not allowed here: it is only "
+                       "for `repository: own` with a `remote` that isn't `none`")
+    # Each names a log file.
+    if "checks" in found:
+        check_unique(path, found["checks"].value, "checks", "name", str)
+
+
+def need_config():
+    """Stop in an issues directory with no config.yaml: one from before version 3.0.0, or a
+    checkout that hasn't pulled its project's migration."""
+    if not os.path.exists(in_issues("config.yaml")):
+        sys.exit(f"{in_issues('config.yaml')} is missing: the project's settings moved from "
+                 f"PROJECT.md to config.yaml in version 3.0.0 of the workflow. If someone has "
+                 f"migrated the project already, pull the issues; else CHANGELOG.md, 3.0.0, says "
+                 f"how to migrate it")
+
+
+def settings():
+    """The project's settings, from config.yaml in the issues directory, read and checked, in
+    read_config's form."""
+    path = in_issues("config.yaml")
+    found = read_config(path)
+    check_mapping(path, "", None, found, SETTINGS)
+    check_rules(path, found)
+    return found
+
+
+def dotted(prefix, value):
+    """The settings as {dotted key: value}, in the file's order: `development.branch`, and a
+    list's records by their number, from 1: `people.1.name`."""
+    if isinstance(value, str):
+        return {prefix: value}
+    inner = value.items() if isinstance(value, dict) else enumerate(value, 1)
+    flat = {}
+    for key, entry in inner:
+        flat.update(dotted(f"{prefix}.{key}" if prefix else key, entry.value))
+    return flat
+
+
+def show_config(key):
+    """`config`: every setting; or with `checks` the steps of the full checks, for
+    full-checks.sh (tabs can part them, since the reader takes no tab); or one setting."""
+    found = settings()
+    flat = dotted("", found)
+    if key is None:
+        for name, value in flat.items():
+            print(f"{name}: {value}")
+        for old in ("PROJECT.md", "checks.sh"):
+            if os.path.exists(in_issues(old)):
+                print(f"{in_issues(old)} is no longer read: remove it, once what it says is in "
+                      f"config.yaml, or in README.md beside it", file=sys.stderr)
+    elif key == "checks":
+        for step in found["checks"].value if "checks" in found else []:
+            print("\t".join(step.value[part].value for part in ("name", "directory", "run")))
+    elif key in flat:
+        print(flat[key])
+    else:
+        under = [name for name in flat if name.startswith(key + ".")]
+        sys.exit(f"{key} isn't one setting: it has {', '.join(under)}" if under else
+                 f"{key} isn't set in {in_issues('config.yaml')}")
 
 
 # ---------------------------------------------------------------- the status block and header
@@ -434,48 +813,10 @@ def awaiting(response):
 
 # ---------------------------------------------------------------- the people
 
-def table_row(line):
-    """A markdown table row's cells, without their spaces and backticks; None
-    for a line that isn't one."""
-    line = line.strip()
-    if not line.startswith("|"):
-        return None
-    return [cell.strip().strip("`").strip() for cell in line.strip("|").split("|")]
-
-
 def people():
-    """The people table of PROJECT.md: the rows of its first table whose
-    header has the cells Name and Folder, whatever its other columns."""
-    path = in_issues("PROJECT.md")
-    rows = [table_row(line) for line in read_lines(path)] if os.path.exists(path) else []
-    for i, header in enumerate(rows):
-        if header and "Name" in header and "Folder" in header:
-            name, folder = header.index("Name"), header.index("Folder")
-            table = []
-            for cells in rows[i + 1:]:
-                if cells is None:
-                    break
-                # Not the row of dashes under the header, nor a row with a cell missing.
-                if len(cells) > max(name, folder) and cells[name] and cells[folder] \
-                        and not all(set(cell) <= set("-: ") for cell in cells):
-                    table.append(Person(cells[name], cells[folder]))
-            return checked_people(table, path)
-    sys.exit(f"{path} has no people table: add one, with the columns Name, Folder and Agent "
-             f"and a row per person (PROJECT.template.md has one)")
-
-
-def checked_people(table, path):
-    """The table, if a folder or a name on the command line can mean only one
-    of its rows, and none is the reserved folder."""
-    for person in table:
-        if person.folder.lower() == UNASSIGNED:
-            sys.exit(f"{path}: the folder `{UNASSIGNED}` is for the issues that are no one's; "
-                     f"{person.name} needs another")
-    for words in ([p.folder.lower() for p in table], [p.name.lower() for p in table]):
-        twice = sorted(set(word for word in words if words.count(word) > 1))
-        if twice:
-            sys.exit(f"{path}: the people table has {twice[0]} twice")
-    return table
+    """The people of config.yaml, in its order: the `table` of the functions here."""
+    return [Person(person.value["name"].value, person.value["folder"].value)
+            for person in settings()["people"].value]
 
 
 def find_person(word, table, unassigned_ok):
@@ -488,13 +829,13 @@ def find_person(word, table, unassigned_ok):
     for person in table:
         if word.lower() in (person.folder.lower(), person.name.lower()):
             return person
-    sys.exit(f"no person {word} in the people table of {in_issues('PROJECT.md')}: it has "
-             f"{', '.join(p.folder for p in table) or 'no one'}")
+    sys.exit(f"no person {word} among the people of {in_issues('config.yaml')}: it has "
+             f"{', '.join(p.folder for p in table)}")
 
 
 def folder_person(folder, table):
-    """Whose folder of open/ this is: NOBODY's, a person's, or None when the
-    table has no such folder."""
+    """Whose folder of open/ this is: NOBODY's, a person's, or None when none
+    of the people has that folder."""
     if folder == UNASSIGNED:
         return NOBODY
     return next((person for person in table if person.folder == folder), None)
@@ -504,8 +845,8 @@ def me_or_why(table):
     """Who I am: the person whose folder name is ME.md's first line that isn't
     empty. Or None, and why not, in words that say how to fix it."""
     path = in_issues("ME.md")
-    how = (f"write your folder name in it, one of the people table's "
-           f"({', '.join(p.folder for p in table) or 'which is empty'}): "
+    how = (f"write your folder name in it, one of config.yaml's "
+           f"({', '.join(p.folder for p in table)}): "
            f"`echo <folder> > {path}`")
     if not os.path.exists(path):
         return None, f"{path} is missing: {how}"
@@ -513,7 +854,7 @@ def me_or_why(table):
     for person in table:
         if person.folder == first:
             return person, None
-    return None, f"{path} says \"{first}\", which is no folder of the people table: {how}"
+    return None, f"{path} says \"{first}\", which is no folder of the people in config.yaml: {how}"
 
 
 def me(table):
@@ -547,7 +888,7 @@ def owner_of(issue, path, fields, table):
 def named(who, owner, table):
     """The person a response block names: the issue's owner for a REVIEWER
     RESPONSE (who is None), else the person with that name, in any case. A
-    name that isn't in the table is someone with no folder."""
+    name that none of the people has is someone with no folder."""
     if who is None:
         return owner
     return next((p for p in table if p.name.upper() == who.upper()), Person(who, None))
@@ -555,22 +896,25 @@ def named(who, owner, table):
 
 # ---------------------------------------------------------------- git
 
-def git_in(directory, *args):
-    """Run git in a directory, and return what it did: the caller decides what
-    a failure means."""
+def git_in(directory, *args, index=None):
+    """Run git in a directory, with an index file other than the repository's
+    if one is given, and return what it did: the caller decides what a
+    failure means."""
+    env = dict(os.environ, GIT_INDEX_FILE=index) if index else None
     try:
-        return subprocess.run(["git", "-C", directory, *args], capture_output=True, text=True)
+        return subprocess.run(["git", "-C", directory, *args], capture_output=True, text=True,
+                              env=env)
     except FileNotFoundError:
         return subprocess.CompletedProcess(args, 127, "", "git isn't installed")
 
 
-def git(*args):
+def git(*args, index=None):
     """Run git in the issues directory, as git_in."""
-    return git_in(ISSUES, *args)
+    return git_in(ISSUES, *args, index=index)
 
 
-def git_or_exit(what, *args):
-    result = git(*args)
+def git_or_exit(what, *args, index=None):
+    result = git(*args, index=index)
     if result.returncode != 0:
         sys.exit(f"{what}: `git {' '.join(args)}` failed:\n{result.stderr.strip()}")
     return result
@@ -623,12 +967,16 @@ def todo_is_old():
     return os.path.exists(path) and bool(boxes(read_lines(path), OLD_LABELS)[2])
 
 
-def prepare():
-    """What every command but `migrate` starts with: stop in a directory still
-    laid out for 1.x, whose files it would misread, and make TODO.md when it is
-    missing (git ignores it, so a new clone has none)."""
+def prepare(name):
+    """What every command starts with, by its name: stop in a directory with
+    no config.yaml. Then, for all but `migrate`: stop in one still laid out for
+    1.x, whose files it would misread, and make TODO.md when it is missing (git
+    ignores it, so a new clone has none)."""
     if not os.path.isdir(ISSUES):
         sys.exit(f"no issues directory {ISSUES}")
+    need_config()
+    if name == "migrate":
+        return
     if old_issues() or todo_is_old():
         sys.exit(f"{ISSUES} is laid out for version 1.x of the workflow: run `issues.py "
                  f"migrate` first (CHANGELOG.md, 2.0.0, says how)")
@@ -1056,6 +1404,10 @@ def close(issue):
     if os.path.isdir(in_issues("mocks", issue)):
         shutil.rmtree(in_issues("mocks", issue))
         print(f"{issue}: {in_issues('mocks', issue)} is removed")
+    had_mocks = issue in mock_refs(MOCKS)
+    if had_mocks:
+        git_or_exit(f"{issue}: its mocks' ref is left", "update-ref", "-d", MOCKS + issue)
+        print(f"{issue}: {MOCKS}{issue} is deleted")
     # Outside the issues directory, and so not this script's: hints, each where it exists. The
     # branch's deletion on each remote that has it: often one, and none where the development
     # branch has no remote, since an issue's branch goes where that goes.
@@ -1065,6 +1417,9 @@ def close(issue):
                for remote in remotes_with(f"issue/{issue}")] \
             + [f"rm -rf .worktrees/{issue}-checks{end}" for end in ("", ".index", ".logs")]:
         print(f"    {hint}")
+    # Its own ref is enough, since a push of it isn't seen in the fetched ones until a fetch.
+    if "origin" in remotes(ISSUES) and (had_mocks or issue in mock_refs(FETCHED_MOCKS)):
+        print_left_in_issues([delete_mocks([issue])])
     blocked = blocked_on(issue)
     if blocked:
         print(f"Blocked on {issue}:")
@@ -1159,7 +1514,7 @@ def what_changed(code, path, old):
 
 
 def whose():
-    """My name, for a commit's message; None when ME.md or the people table
+    """My name, for a commit's message; None when ME.md or config.yaml
     can't say (a commit doesn't need it)."""
     try:
         mine, _ = me_or_why(people())
@@ -1211,6 +1566,198 @@ def commit():
     for path in left_out:
         print(f"{issue_name(path) or path}: locked, not committed")
     print(f"committed: {message}")
+
+
+# ---------------------------------------------------------------- mocks
+
+def mock_refs(prefix):
+    """The refs under MOCKS or FETCHED_MOCKS, as {issue: commit}."""
+    out = git_or_exit("the mocks' refs can't be read", "for-each-ref",
+                      "--format=%(objectname) %(refname)", prefix.rstrip("/")).stdout
+    pairs = [line.split(" ", 1) for line in out.splitlines()]
+    return {ref[len(prefix):]: commit for commit, ref in pairs}
+
+
+def delete_mocks(issues):
+    return "git push origin --delete " + " ".join(MOCKS + issue for issue in issues)
+
+
+def print_left_in_issues(commands):
+    """The commands that need the remote, which are not this script's to run."""
+    print(f"Left to do, in the issues directory ({ISSUES}):")
+    for line in commands:
+        print(f"    {line}")
+
+
+def with_folder(what, folder, index, *args):
+    """Run git with a folder as its work tree and an index file of its own, so that the issues
+    directory's index, files and branch are never touched. The repository is named, not looked
+    for from the folder, which may have a copy of another."""
+    git_dir = git_or_exit(what, "rev-parse", "--absolute-git-dir").stdout.strip()
+    return git_or_exit(what, f"--git-dir={git_dir}", f"--work-tree={os.path.abspath(folder)}",
+                       *args, index=index)
+
+
+def add_files(what, folder, index):
+    """Put a folder's files in an index, all of them (whatever git ignores elsewhere: a mock is
+    often something built) but Finder's."""
+    with_folder(what, folder, index, "add", "--all", "--force", "--",
+                f":(exclude,glob)**/{FINDER_FILE}")
+
+
+def folder_tree(folder):
+    """The tree of a folder's files (`add_files`), written to the repository's objects. The
+    empty tree when the folder is missing or has no files, and for None."""
+    what = f"{folder} can't be read"
+    with tempfile.TemporaryDirectory() as temporary:
+        index = os.path.join(temporary, "index")
+        if folder and os.path.isdir(folder):
+            add_files(what, folder, index)
+        return git_or_exit(what, "write-tree", index=index).stdout.strip()
+
+
+def write_folder(folder, commit):
+    """Make a folder what a commit has, once nothing in it is to be kept: only the files that
+    differ are written, and those that the commit lacks are removed. (A FINDER_FILE stays where
+    it is, but for one in a folder that a file replaces, or when the commit has no files.)"""
+    what = f"{folder} is not updated"
+    os.makedirs(folder, exist_ok=True)
+    with tempfile.TemporaryDirectory() as temporary:
+        index = os.path.join(temporary, "index")
+        add_files(what, folder, index)
+        with_folder(what, folder, index, "read-tree", "--reset", "-u", commit)
+        if not with_folder(what, folder, index, "ls-files").stdout:
+            shutil.rmtree(folder)
+
+
+def tree_of(commit):
+    return git_or_exit("the mocks are left as they are", "rev-parse",
+                       commit + "^{tree}").stdout.strip()
+
+
+def short(commit):
+    return git_or_exit("the mocks are left as they are", "rev-parse", "--short",
+                       commit).stdout.strip()
+
+
+def is_ancestor(old, new):
+    return git("merge-base", "--is-ancestor", old, new).returncode == 0
+
+
+def set_mocks(issue, commit, old):
+    """Move refs/mocks/<issue> from `old` (None: there is no such ref), and from nothing else,
+    so that two agents who do this at once can't undo each other's."""
+    git_or_exit(f"{issue}: its mocks' ref is left", "update-ref", MOCKS + issue, commit, old or "")
+
+
+def remove_closed(issue, local, fetched, empty, say):
+    """A closed issue's folder and ref go. What was never published is its person's to remove."""
+    folder = in_issues("mocks", issue)
+    if os.path.isdir(folder):
+        if folder_tree(folder) in [empty] + [tree_of(c) for c in (local, fetched) if c]:
+            shutil.rmtree(folder)
+            say(f"{issue}: closed: {folder} is removed")
+        else:
+            say(f"{issue}: closed, but {folder} has changes that were never published: it is "
+                f"left, to be removed by hand")
+    if local:
+        git_or_exit(f"{issue}: its mocks' ref is left", "update-ref", "-d", MOCKS + issue, local)
+        say(f"{issue}: closed: {MOCKS}{issue} is deleted")
+
+
+def bring_in(issue, tree, local, fetched, empty, is_mine, say):
+    """Update an open issue's folder, whose files are `tree`, to the mocks that were fetched, if
+    they are newer than its own, or say why it is left for a person to settle. False when there
+    is nothing newer, and the folder's own changes are still to be looked at."""
+    if fetched is None or fetched == local or local and is_ancestor(fetched, local):
+        return False
+    folder = in_issues("mocks", issue)
+    if local and not is_ancestor(local, fetched):
+        ref, theirs = MOCKS + issue, FETCHED_MOCKS + issue
+        settle = f"put {folder} right by hand, then `git -C {ISSUES} update-ref {ref} {theirs}`, " \
+                 f"and run this again, which commits it on top of theirs" if is_mine else \
+                 f"to have the published ones, remove {folder}, then `git -C {ISSUES} " \
+                 f"update-ref -d {ref}`, and run this again"
+        say(f"{issue}: two checkouts have published its mocks, {short(local)} here and "
+            f"{short(fetched)} on the remote: nothing is changed. Fetch, and {settle}")
+        return True
+    if tree != empty and not (local and tree == tree_of(local)):
+        say(f"{issue}: {folder} has changes of its own, and newer mocks are published "
+            f"({short(fetched)}): nothing is changed. To get them, remove the folder or move it "
+            f"elsewhere, and run this again")
+        return True
+    write_folder(folder, fetched)
+    set_mocks(issue, fetched, local)
+    say(f"{issue}: updated to {short(fetched)}")
+    return True
+
+
+def commit_folder(issue, tree, parent):
+    """A commit of an issue's folder, on top of the last, so that its push is a fast-forward."""
+    parents = ["-p", parent] if parent else []
+    made = git_or_exit(f"{issue}: its mocks are not committed", "commit-tree", tree, *parents,
+                       "-m", f"{issue}: mocks").stdout.strip()
+    set_mocks(issue, made, parent)
+    return made
+
+
+def mocks(only_refs):
+    """`mocks`. For each issue: a closed one's go; else what was fetched comes in; else what
+    changed in the folder of an issue of mine is committed."""
+    say = (lambda line: None) if only_refs else print
+    names = remotes(ISSUES)
+    if names is None:
+        sys.exit(f"{ISSUES} isn't in a git repository: its mocks can't be published")
+    if "origin" not in names:
+        say(f"{ISSUES} has no `origin`: there is nowhere to publish mocks to")
+        return
+    mine, why = me_or_why(people())
+    if mine is None:
+        say(f"no mocks are committed, nor to be pushed, without knowing whose this checkout "
+            f"is: {why}")
+    folders = os.listdir(in_issues("mocks")) if os.path.isdir(in_issues("mocks")) else []
+    refs, fetched_refs = mock_refs(MOCKS), mock_refs(FETCHED_MOCKS)
+    empty = folder_tree(None)
+    to_push, to_delete = [], []
+    for issue in sorted({*folders, *refs, *fetched_refs} - {"TODO"}):
+        local, fetched = refs.get(issue), fetched_refs.get(issue)
+        closed = os.path.exists(in_issues("closed", issue + ".md"))
+        paths = issue_paths(issue)
+        # What is no issue's isn't this command's.
+        if not closed and not paths:
+            continue
+        if closed + len(paths) > 1:
+            say(f"{issue}: it is in more than one folder: its mocks are left as they are")
+            continue
+        if closed:
+            remove_closed(issue, local, fetched, empty, say)
+            if fetched:
+                to_delete.append(issue)
+            continue
+        is_mine = mine is not None and folder_of(paths[0]) == mine.folder
+        folder = in_issues("mocks", issue)
+        tree = folder_tree(folder)
+        if bring_in(issue, tree, local, fetched, empty, is_mine, say):
+            continue
+        if tree != (tree_of(local) if local else empty):
+            if is_mine:
+                local = commit_folder(issue, tree, local)
+                say(f"{issue}: committed as {short(local)}")
+            else:
+                again = f". To have the published ones again, remove the folder, then `git -C " \
+                        f"{ISSUES} update-ref -d {MOCKS}{issue}`, and run this again"
+                say(f"{issue}: {folder} has local changes that are not published: only its "
+                    f"Owner's side publishes{again if fetched else ''}")
+        if is_mine and local and local != fetched:
+            to_push.append(MOCKS + issue)
+    if only_refs:
+        for ref in to_push:
+            print(ref)
+        return
+    left = ["git push origin " + " ".join(to_push)] if to_push else []
+    left += [delete_mocks(to_delete)] if to_delete else []
+    if left:
+        print_left_in_issues(left)
 
 
 # ---------------------------------------------------------------- list
@@ -1549,7 +2096,7 @@ def old_header(lines):
 def assigned_already(path, table):
     """The person a 1.x file's own `Assigned:` line names, by name or by
     folder, in any case; None when it has no such line, or one that names
-    nobody in the table. Whoever wrote the line knew whose the issue is, so
+    none of the people. Whoever wrote the line knew whose the issue is, so
     it is kept, unless the command line names the issue."""
     word = old_header(read_lines(path))[0].get("Assigned", "").lower()
     return next((p for p in table if word in (p.name.lower(), p.folder.lower())), None)
@@ -1603,8 +2150,6 @@ def rewrite(path, lines):
 
 
 def migrate(assigns, dry_run):
-    if not os.path.isdir(ISSUES):
-        sys.exit(f"no issues directory {ISSUES}")
     table = people()
     names = old_issues()
     if not names and not todo_is_old():
@@ -1700,8 +2245,12 @@ def command(args):
         return show_status
     if name == "commit" and not rest:
         return commit
+    if name == "mocks" and rest in ([], ["--refs"]):
+        return lambda: mocks(bool(rest))
     if name == "who" and not rest:
         return who
+    if name == "config" and len(rest) <= 1:
+        return lambda: show_config(rest[0] if rest else None)
     if name == "ask" and len(rest) >= 3:
         return lambda: ask(rest[0], rest[1], " ".join(rest[2:]))
     if name == "list":
@@ -1738,8 +2287,7 @@ def main(args):
     run = command(args)
     if run is None:
         sys.exit(__doc__)
-    if args[0] != "migrate":
-        prepare()
+    prepare(args[0])
     run()
 
 
