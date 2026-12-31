@@ -1,5 +1,5 @@
-[x] Ready for Owner
-[ ] Ready for Agent
+[ ] Ready for Owner
+[x] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -84,5 +84,43 @@ the lines that have a value, in that order.
 
 ---------------------------------------------
 RESPONSE FROM DAVID
+
+> ### Questions
+> 
+> 1. **Which lines, and is "Blocked On:" one line or two?** Your example has one line,
+>    "Blocked On:", and an issue has two today. Two readings:
+>    - **(a) The four lines as they are, all always there** (the plan above).
+>    - **(b) One `Blocked On:` line,** in place of `Owner Blocked On:` and `Agent Blocked On:`,
+>      with the ticked box saying who is blocked.
+> 
+>    I recommend (a). The two lines hold different things: `Agent Blocked On:` is a list of
+>    issues' names, which the scripts read (`unblock`, and `close`, which says what each
+>    closing unblocks), and `Owner Blocked On:` is free text for a person ("a name from
+>    Will", "the delivery"). With one line, the scripts would have to tell from the box which
+>    of the two they are reading. An issue can also need both at once: `unblock` already
+>    handles an "Agent Blocked" issue that waits for a person too.
+
+Yes, let's do (a). And I want the order to be this:
+
+    Assigned: David
+    Parent: review-api
+    Owner Blocked On: a name from Will
+    Agent Blocked On: parser, printer
+
+> 2. **The open issues that exist, here and in your other projects: rewritten at once, or as
+>    they are next touched?**
+>    - **(a) As they are touched:** the scripts read an issue with or without the lines, and
+>      write all four whenever they change an issue's status or header. An issue gets its
+>      lines the next time an Agent takes it, or a person runs `answer`, `ask` or `assign` on
+>      it. Nothing to migrate, so this is a minor version.
+>    - **(b) At once:** as (a), and the Agent that applies the version to a project also
+>      rewrites every open issue in one commit, with a new command (`issues.py headers`, say).
+> 
+>    I recommend (a): the scripts have to read both forms for a while either way (an issue
+>    that someone made by hand, or pulled from a checkout not yet updated), and (b) adds a
+>    command that is used once. The cost of (a) is that an issue nobody touches keeps its old
+>    header until someone does.
+
+Yes, (a) is fine.
 
 ---------------------------------------------
