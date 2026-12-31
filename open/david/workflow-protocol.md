@@ -1,5 +1,5 @@
-[ ] Ready for Owner
-[x] Ready for Agent
+[x] Ready for Owner
+[ ] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -221,5 +221,73 @@ commands that would be run.
 >    `protocol-cli`, with this issue as their parent?
 
 Sounds good.
+
+---------------------------------------------
+
+## Claude, 2026-12-31 10:04: your answers recorded, two questions of yours answered
+
+### What is decided
+
+- **The scope:** the three machines, and releases as a transition of their own.
+- **The model compiles** (`cargo check` in this project's full checks), and is compared
+  with the script by a test once there is a script, in `protocol-cli`, if that costs the
+  model no readability.
+- **The diagrams are Mermaid,** with a PDF in the mocks.
+- **The script prints the commands that touch a remote, and doesn't run them.**
+- **The split:** this issue is the parent of `protocol-model` (started today), `config-yaml`
+  and `protocol-cli` (made today, blocked on the other two).
+
+### Your question: can I convert Mermaid to PDF?
+
+Not with what is installed. Mermaid's own converter (`mmdc`, the package
+`@mermaid-js/mermaid-cli`) isn't here. Node is, so it could be installed, and it brings a
+headless browser of about 150 MB that it draws with. I don't know that this browser runs in
+the sandbox. Graphviz (`dot`) is installed, and makes a PDF from a graph directly. So:
+
+- **(a) Through Graphviz, now:** a few lines of script turn a state diagram's Mermaid (its
+  lines `A --> B: label`) into Graphviz's format, and `dot -Tpdf` draws it. No new
+  dependency. The PDF has Graphviz's layout, so it won't look as GitHub's rendering of the
+  same diagram does: the same states and arrows, placed differently.
+- **(b) Through Mermaid's converter:** you install it (`npm install -g
+  @mermaid-js/mermaid-cli`), and I try it. The PDF then looks as GitHub's does, if the
+  browser runs in the sandbox.
+
+I'll do (a) for the first hand-off of `protocol-model`, since it needs nothing, and the
+script stays with the mocks, outside the repository. Say so if you want (b), or if the
+converter should be a tool of the repository.
+
+### Your question: could an Agent pipe the printed commands to be executed?
+
+A person can: `... | sh` in their terminal runs them all. An Agent in your sandbox can't,
+for the commands that matter most. The sandbox lets a pull or a push reach the remote only
+when it is the whole command: `git push origin dev`, alone. Piped into `sh`, the same line
+runs inside the sandbox, where there is no SSH, and fails. So an Agent reads the printed
+commands and runs each as a command of its own, which is what I do today with the commands
+that `SKILL.md` lists; it is easy, and each one shows in the session. What follows for the
+script, in `protocol-cli`:
+
+- **One command per line, each complete,** so that a person can pipe the lot and an Agent
+  can run them one by one.
+- **Only what the sandbox can't run is printed.** The local steps (a commit of the
+  issues, a lock, a status) the script does itself, as `issues.py` does today.
+- **The script is asked again after the commands ran,** and says what comes next from the
+  state it finds, since it can't see whether a printed command was run.
+
+### One thing that doesn't fit: the order, and `config-yaml`
+
+You agreed here to the order `protocol-model`, then `config-yaml`, then `protocol-cli`. In
+`config-yaml` itself you had answered "Go ahead with next steps", which I took as a
+go-ahead to build, and it is built: its merge request is being prepared. The order's
+reason was that the file's keys are the model's parameters. The question of what to do
+about that is in `config-yaml`'s merge request, where you act on it: whether it is merged
+now, and whether its release (a major version) waits until the model has used its keys.
+
+### Question
+
+1. **The PDFs: (a), through Graphviz, or (b), through Mermaid's converter, which you would
+   install?** I recommend (a) to start with.
+
+---------------------------------------------
+RESPONSE FROM DAVID
 
 ---------------------------------------------
