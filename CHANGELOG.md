@@ -5,7 +5,7 @@ Each version, newest first: what changed in `SKILL.md` and `issues.py`
 what to do differently after updating, and how to migrate its issues
 directory when it must.
 
-## Unreleased
+## 2.12.0 (2026-12-30)
 
 Every open issue has the same four header lines, always, each with its
 value or with nothing after the colon. Until now only `Assigned:` was in
