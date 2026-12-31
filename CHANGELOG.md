@@ -5,6 +5,74 @@ Each version, newest first: what changed in `SKILL.md` and `issues.py`
 what to do differently after updating, and how to migrate its issues
 directory when it must.
 
+## Unreleased
+
+The issues may be in a repository of their own, with a remote or with
+none, and the development branch may have a remote other than `origin`, or
+none. Until now the issues were always a branch of the project's
+repository, and the code was on its `origin`, or the project had no
+remote at all (2.9.0). A project whose `origin` hosts only its release
+branch, and must never get the issues, the development branch or an
+issue's branch, fits neither: `issues-setup.sh` would have given its
+issues that `origin`, and `issues.py close` printed a deletion on it.
+David, setting up such a project (2026-12-23), on the issues: "I want
+(2), but also want to update the skill to allow the issues branch to be a
+separate repo, and also to support that separate repo having its own
+different remote, or no remote at all." And on the development branch,
+which is local there: "I want (1), but also to update the skill to allow
+for the development branch to be its own repo, either with separate
+remote or no remote, just like I answered in your question about the
+issues branch." By his decision (2026-12-30), the development branch as
+its own repository means a remote of its own, or none: all the branches
+stay in one repository on disk, since a merge needs them together.
+
+- **"Where the issues live"** (`SKILL.md`): the branch `issues` is in one
+  of three places, which the issues directory's setting names. It is a
+  branch of the project's repository (the usual one, unchanged, 2.9.0's
+  project with no remote included); or in a repository of its own, whose
+  URL the setting gives, where every command in the folder is the same; or
+  in a repository of its own with no remote, where the folder is the one
+  copy and nothing is pulled or pushed. In the last, a round's step 1 is
+  `issues.py commit` alone, a hand-off is committed and not pushed, and
+  assigning is `issues.py assign` alone. The folder may be ignored in
+  `.git/info/exclude`, for a project that wants no trace of the issues.
+- **"The development branch and the release branch"** (`SKILL.md`): the
+  commands for the development branch and for an issue's branch have
+  `<remote>` where they had `origin`. It is the remote that the development
+  branch's setting names: `origin`, another, or none, and then each of
+  those commands is skipped. An issue's branch goes where the development
+  branch goes. 2.9.0's "A project with no remote" is folded into this, and
+  the rest of what it said holds: an issue's branch is never rebased nor
+  amended, pushed or not. "Assignment", "A round" (steps 1 and 6),
+  "Branches and worktrees", "Merging into the development branch" and
+  "Closing an issue" follow both.
+- **`issues-setup.sh`** has two options, and does what it did without
+  them. `--from <url>` clones the issues from that repository, and with
+  `--new` starts the branch and pushes it there; `--new --no-remote`
+  starts a repository with no `origin`, and pushes nothing.
+- **`issues.py assign --sync`,** and the `Makefile`'s `issues-pull` and
+  `issues-push`, say that there is nothing to pull or push where the
+  issues directory's repository has no `origin`, which is how the scripts
+  know that the issues have no remote (they don't read `PROJECT.md`). The
+  first still assigns, and the last still commits.
+- **`issues.py close`** prints the hint `git push <remote> --delete
+  issue/<issue>` for each remote of the project's repository that has the
+  branch, and none where none has, in place of one for `origin` wherever
+  there is an `origin`.
+- **`PROJECT.template.md`:** the three alternatives of "The issues
+  directory" and of "The development branch".
+- **The collaboration guide's template:** part one still describes the
+  usual layout, with a paragraph, "Where a project differs"; part two
+  asks for the issues' repository ("Setting up here") and for the
+  development branch's remote ("The branches").
+- **`README.md`,** step 3: the two options.
+
+What a project does: nothing, unless it is of one of the new kinds. Then
+its `PROJECT.md` says so in the skill's words, in "The issues directory"
+and "The development branch", as `PROJECT.template.md` has them, and a
+copy of the `Makefile` that it changed by hand for want of this can be the
+skill's again. There is nothing to migrate.
+
 ## 2.9.0 (2026-12-23)
 
 A project with no remote: what the workflow skips there. Since 2.0.0
