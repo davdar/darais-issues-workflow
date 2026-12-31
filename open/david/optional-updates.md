@@ -1,5 +1,5 @@
-[x] Ready for Owner
-[ ] Ready for Agent
+[ ] Ready for Owner
+[x] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -297,5 +297,63 @@ do with that folder in auto mode.
 
 ---------------------------------------------
 RESPONSE FROM DAVID
+
+> ### Questions
+> 
+> 1. **The direction: a copy in the project, as `skill.kind: copy`, beside the kinds there
+>    are?** I recommend yes. The other way is to make it the only kind, which makes every
+>    project move, and is a major version.
+
+I'd like to make it the only kind... but it also brings up the following
+question: this would mean everyone (including me) should not load the skill in
+their global configuration. But without anything in the global configuration,
+there is no skill for initializing a new project to use the skill.
+
+Do we need something like `darais-issues-workflow-init`, which is just a simple
+skill that lives in everyone's global/system configuration and knows how to
+initialize a project with `darais-issues-workflow`, which is the skill that
+should be copied into each repo?
+
+> 2. **A plain copy, not a submodule?** I recommend the plain copy, for the reasons above.
+
+Plain copy sounds good.
+
+> 3. **The place: `.claude/skills/darais-issues-workflow/`, as you say?** I recommend yes,
+>    knowing fact 2: in your sandbox, rolling forward is a command you run in a terminal
+>    (or one you exclude from the sandbox), never the Agent's own edit. The other way is a
+>    plain folder outside `.claude/` (say `.issues-workflow/`) with a line in the project's
+>    `CLAUDE.md` that points to it: the Agent could then update it like any file, and it
+>    would no longer be a skill that Claude Code finds by itself.
+
+Let's put it somewhere else: `submodules/darais-issues-workflow`, and have
+`.claude/skills/darais-issues-workflow` be a softlink to that location. This
+allows Claude (or Codex) to automatically manage its contents.
+
+> 4. **The setting I proposed above (`skill.update: every-round | on-request`) is dropped?**
+>    I recommend yes: a project that wants no automatic update takes a copy, and that is
+>    one way to say it and not two.
+
+No, I still want this configured. Even if it's a copy, I still want it
+automatically managed. I want automatic updating to either be
+`every-round-auto`, `every-round-confirm`, `on-request` or `manual`, where
+`auto` vs `confirm` is just that `confirm` asks the user to confirm the upgrade
+after summarizing the changes.
+
+> 5. **`skill-version-here` (the update at every round, waiting for your "merge"): still
+>    merge it?** I recommend yes. It is written and checked, it is right for every project
+>    that keeps a clone, this one included, and its rule for a session that has the skill's
+>    old text is needed for copies too. If you'd rather not add rules that most projects
+>    will soon not use, say so there, and I cut it down to that one rule.
+
+Yes, go ahead.
+
+> **Next,** once you've answered: the design in full here (the script's steps, the file
+> that records the commit, how a first copy is made, what `SKILL.md` says for a copy), then
+> a branch. Three things would be tried in a scratch project of yours before it is built
+> on, since only a real session shows them: which text loads when both a personal clone and
+> a copy exist; a `git pull` that changes the copy, in your sandbox; and what the edit tools
+> do with that folder in auto mode.
+
+Sounds good.
 
 ---------------------------------------------
