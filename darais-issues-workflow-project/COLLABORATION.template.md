@@ -3,10 +3,12 @@
 # Working together on this project
 
 This project's work is tracked as *issues*, with the Darais Issues
-Workflow, a skill for Claude Code:
-<https://github.com/davdar/darais-issues-workflow>. This file is what you
-need to know to take part. Part one is the same in every project that
-uses the workflow, and isn't edited here. Part two is this project's own.
+Workflow, a skill for AI coding agents such as Claude Code:
+<https://github.com/davdar/darais-issues-workflow>. The project has its
+own copy of the skill, so there is nothing of your own to install. This
+file is what you need to know to take part. Part one is the same in every
+project that uses the workflow, and isn't edited here. Part two is this
+project's own.
 
 ## Part one: how the workflow works
 
@@ -33,6 +35,8 @@ uses the workflow, and isn't edited here. Part two is this project's own.
 | What                          | Where                                        |
 |-------------------------------|----------------------------------------------|
 | the code                      | the development branch, in your checkout     |
+| the workflow's skill          | `skills/darais-issues-workflow-project/`,    |
+|                               | a copy, on the development branch            |
 | the issues                    | the branch `issues`, in the folder `issues/` |
 | the work on one issue         | a branch `issue/<name>`, made by an agent    |
 | your requests, not yet issues | `issues/TODO.md`, which git ignores          |
@@ -60,18 +64,17 @@ Part two says which of these holds here.
 
 ### Setting up, once
 
-1. **Get the skill,** as a clone where Claude Code finds skills:
+1. **Clone the project,** and switch to its development branch if the
+   clone started on another (`git switch <branch>`: part two names it).
+   The clone has the workflow's skill in it, a folder of the project's
+   own, `skills/darais-issues-workflow-project/`, with the links by which
+   Claude Code and Codex find it as a skill. So you install nothing of
+   your own. That folder's `README.md` has the settings that Claude Code
+   needs for the workflow's commands ("Sandboxes and permissions").
+2. **Make the issues folder,** from the project's root, in your own
+   terminal:
 
-       git clone https://github.com/davdar/darais-issues-workflow \
-           ~/.claude/skills/darais-issues-workflow
-
-   Its `README.md` has the settings Claude Code needs for it ("Updating",
-   and "Sandboxes and permissions").
-2. **Clone the project,** switch to its development branch if the clone
-   started on another (`git switch <branch>`: part two names it), and
-   from the project's root make the issues folder:
-
-       sh ~/.claude/skills/darais-issues-workflow/issues-setup.sh
+       sh skills/darais-issues-workflow-project/issues-setup.sh
 
 3. **Say who you are:** write your folder name, from the `people` of
    `issues/config.yaml`, as the one line of `issues/ME.md`:
@@ -108,6 +111,16 @@ Part two says which of these holds here.
 - **Find a past issue** whose name you've forgotten with `make
   issues-log`: the issues opened and closed, newest first, each with its
   title, from the history of `issues/` (so as of your last pull).
+- **The skill is updated as the project's setting says** (`skill.update`
+  in `issues/config.yaml`): by your agent at the start of a round, with
+  or without asking you first; by your agent when you ask ("update the
+  skill"); or by you, with `make skill-update`. A new version replaces
+  the project's copy as one commit on the development branch, so
+  everyone gets it with their next pull. Your agent always asks before
+  a major version, which changes how the issues are laid out. Nobody
+  edits the copy here: what should change in the skill is an issue of
+  the skill's own repository. The copy's `README.md` says more
+  ("Updating").
 
 The boxes at the top of an issue, one of them ticked:
 
@@ -124,8 +137,8 @@ The boxes at the top of an issue, one of them ticked:
 ### Working with the others
 
 Here `issues.py` stands for `python3
-~/.claude/skills/darais-issues-workflow/issues.py`, run from the
-project's root.
+skills/darais-issues-workflow-project/issues.py`, run from the project's
+root.
 
 - **What needs doing is shared as issues, never in `TODO.md`,** which
   only you see. `issues.py new <name> --unassigned` makes an issue for
@@ -162,7 +175,7 @@ project's root.
   push is refused, someone pushed first: pull, then push again. Without
   the `Makefile`, from the project's root:
 
-      python3 ~/.claude/skills/darais-issues-workflow/issues.py commit
+      python3 skills/darais-issues-workflow-project/issues.py commit
       git -C issues pull --rebase --autostash origin issues
       git -C issues push origin issues
 
@@ -200,7 +213,8 @@ project's root.
   ends with a merge request: what the branch changes, the results of the
   project's full checks, and how to read it. The owner answers "merge", or
   says what should change. Asking for an issue to be closed also asks for
-  its merge.
+  its merge. (The one other thing an agent commits there is a new version
+  of the skill, as the project's `skill.update` allows.)
 - **A conflict that needs a decision** is written up in the issue, with
   both sides, for the people concerned. Agents resolve only the
   mechanical ones.
