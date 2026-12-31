@@ -151,7 +151,7 @@ if [ $new = 1 ]; then
     echo "NOT pushed: run \`git -C $dir push -u origin $branch\` when $url can be reached" >&2
   fi
   echo "next: fill in $dir/config.yaml, where it has < and > (the people, the branches, the"
-  echo "skill's checkout, the worktrees) and at its end (the full checks), until"
+  echo "skill, the worktrees) and at its end (the full checks), until"
   echo "    python3 $here/issues.py --dir $dir config"
   echo "prints the settings; write your folder name in $dir/ME.md; and commit$(
     [ $remote = 0 ] || echo ' and push') in $dir"
