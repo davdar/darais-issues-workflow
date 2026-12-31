@@ -1306,13 +1306,14 @@ class Migrate(Case):
         self.ok("migrate", *ASSIGNS)
         result = self.ok("list")
         self.assertEqual(result.stdout, "\n".join([
-            "e     -      Paused",
-            "",
+            "== My Issues ==",
             "TODO  -      Ready for Owner",
             "f     David  Ready for Agent",
             "a     David  Agent Working    Parent: collaboration  response written",
             "c     David  Agent Blocked    Agent Blocked On: a, b  Parent: a",
-            "",
+            "== Unassigned ==",
+            "e     -      Paused",
+            "== Other People's Issues ==",
             "b     Will   Ready for Owner",
             "d     Will   Owner Blocked    Owner Blocked On: feedback from a colleague",
             ""]))
