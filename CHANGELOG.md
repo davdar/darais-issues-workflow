@@ -29,18 +29,25 @@ and `SKILL.md` differ, `SKILL.md` is right.
   whose it is, its last response block, its lock, open or closed), an
   issue's branch (from no branch to merged and deleted, and what a merge
   needs), a checkout against its remotes (the commits, pulls and pushes
-  of the issues and of the code), a release, and a round, which has the
-  order in which an Agent makes the others' transitions. For each
-  transition: who may make it, in which states, its guard, what it
-  changes, what carries it out today (an `issues.py` command, a git
+  of the issues, of each issue's mocks and of the code), a release, and
+  a round, which has the order in which an Agent makes the others'
+  transitions, from the update of the skill's checkout to its report.
+  For each transition: who may make it, in which states, its guard, what
+  it changes, what carries it out today (an `issues.py` command, a git
   command, a script, or by hand), which setting turns a part of it off,
-  and where `SKILL.md` says so. Each machine has its diagrams, in Mermaid.
+  and where `SKILL.md` says so.
+- **Four diagrams, in Mermaid, one for each thing the protocol is
+  about:** an issue, an issue's branch, the project's repository (a
+  checkout against its remotes, and a release), and a round. Each is
+  drawn as boxes inside boxes: an open issue is a box that holds its
+  status box, its lock, its last response block and its assignment, each
+  a box with its own states and arrows.
 - **A guard says who enforces it:** `issues.py` or git, today, or only
   `SKILL.md`'s words. Most of who may do what is the second kind.
 - **The project's settings are parameters.** A transition that a setting
   turns off or changes says so: with no remote for the issues, or for the
   development branch, each pull and push is there, as skipped. The
-  settings are named by the keys that the issue `config-yaml` gives them.
+  settings are the keys of the project's `config.yaml`.
 - **`protocol/`** is the same in Rust: for each machine an enum of
   states, an enum of transitions, and a function from a state, a
   transition and the settings to the next state with what is run, or to a
@@ -49,12 +56,15 @@ and `SKILL.md` differ, `SKILL.md` is right.
   checks that every `match` covers every state and transition.
 - **`test_issues.py`** checks that the two agree: a state or a transition
   that is in a diagram and not in the model's enums, or the other way
-  round, fails.
+  round, fails, and so does a box that the model doesn't have.
 - **`PROTOCOL.md`'s last section** lists the places where writing the
   protocol down found `SKILL.md` silent, or at odds with itself or with
-  `issues.py`: nineteen of them, each with what the model assumes for now
-  and a question for David. None is decided here, and each that changes
-  the workflow will be a change of its own.
+  `issues.py`: twenty of them, each with what the model assumes for now
+  and a question for David. David has answered the first nineteen, "Yes
+  to all" (2026-12-31): the recommended answers are accepted. None is
+  carried out here: each becomes a change of the workflow, made by an
+  issue of its own, and is struck from the list when that is merged. The
+  twentieth, on the order of a round's first step, is still a question.
 
 What a project does: nothing.
 

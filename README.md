@@ -12,10 +12,10 @@ and work reaches the development branch only when a person asks for the
 merge. `SKILL.md` is the workflow itself, which Claude reads; this file is
 for people setting it up. `PROTOCOL.md` is the same workflow as a
 protocol, for people who want its states, who may make each transition
-and what the project's settings change, with a diagram of each machine;
-`protocol/` is that protocol again as a Rust model, which `cargo check`
-checks for completeness. Where either differs from `SKILL.md`, `SKILL.md`
-is right.
+and what the project's settings change, with four diagrams (an issue, its
+branch, the project's repository, a round); `protocol/` is that protocol
+again as a Rust model, which `cargo check` checks for completeness. Where
+either differs from `SKILL.md`, `SKILL.md` is right.
 
 | File                        | What it is                                                    |
 |-----------------------------|---------------------------------------------------------------|
