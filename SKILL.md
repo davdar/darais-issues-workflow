@@ -51,17 +51,18 @@ this file, is a template):
 
 - the *people*: a table with each person's name, folder and Agent's name
   (see "The people");
-- the *issues directory* (usually `issues/`), a clone of the project's
-  `issues` branch (see "Where the issues live");
+- the *issues directory* (usually `issues/`), and where its branch
+  `issues` is: in the project's repository, or in one of its own, with a
+  remote or with none (see "Where the issues live");
 - the *skill's checkout*: where this skill is, whether it's a git
   submodule of the project or a clone of its own, and whether a hook
   keeps a clone current;
 - the *workflow version*: the version of this skill whose changes the
   project has applied, as `Workflow version: 2.0.0`;
-- the *development branch*, and how to push it (or that the project has
-  no remote, and nothing of the code is pushed), and the *release branch*,
-  when the project has one apart, with how a release is cut (see "The
-  development branch and the release branch");
+- the *development branch*, and the remote it is pulled from and pushed
+  to (`origin`, another, or none), and the *release branch*, when the
+  project has one apart, with how a release is cut (see "The development
+  branch and the release branch");
 - how *worktrees* are used, when not as "Branches and worktrees" says;
 - the *full checks*, which must pass before an issue closes (their steps
   are in `checks.sh`, beside `PROJECT.md`);
@@ -123,20 +124,45 @@ is whichever branch `PROJECT.md` names. In an issue's text, and in its
 replies, the Agent calls the project's branches by their own names (`dev`,
 `main`), as it calls the people by theirs.
 
+**Nor does it name the code's remote: `<remote>`, in its commands, is the
+one that the development branch is pulled from and pushed to,** which
+`PROJECT.md` gives in the development branch's setting. An issue's branch
+goes to the same remote. The remote is one of:
+
+- **`origin`,** usually;
+- **another remote of the project's repository,** by its name: in a
+  project whose `origin` has only its release branch, say, and must never
+  get the development branch or an issue's;
+- **none:** the development branch is local, and so is every issue's
+  branch. **Each command with `<remote>` in it is then skipped:** the pull
+  of the development branch (in a round's step 1, and before a merge), its
+  push after a merge, and an issue's branch's push (at a hand-off, and
+  after a merge) and its deletion there at a close. All else holds: a
+  merge waits for a person's "merge" and for the full checks, and an
+  issue's branch is still never rebased nor amended, so that a project
+  that gets a remote later has nothing to unlearn.
+
+Whichever it is, the project's branches are all in one repository on
+disk, the checkout's, since a merge needs them together. The release
+branch's remote is the project's own matter, in that branch's setting.
+And the code's remote says nothing of the issues', which have their own
+setting (see "Where the issues live").
+
 **Every branch that a checkout is switched to ignores the issues
 directory, and tracks no file in it.** The issues directory is a clone
 inside the checkout, which the development branch ignores (see "Where the
-issues live"). Because the folder is ignored, git takes its files for
-ones it may replace: switching the main checkout to a branch that still
-tracks files there (a release branch that the issues' move to their own
-branch hasn't reached, an old line of work) writes that branch's files
-over the clone's, with no warning, and switching back deletes them. So
-the release branch has the line `/issues/` in its `.gitignore` too, and
-no file in the folder. A branch that isn't so is read with `git show`, or
-in a worktree, where there is no clone to harm, and the main checkout is
-never switched to it. (A file lost this way comes back as it was last
-committed, with `git -C issues restore <file>`; what wasn't committed in
-it is gone.)
+issues live"). Because the folder is ignored, git takes its files for ones
+it may replace: switching the main checkout to a branch that still tracks
+files there (a release branch that the issues' move to their own branch
+hasn't reached, an old line of work) writes that branch's files over the
+clone's, with no warning, and switching back deletes them. So the release
+branch has the line `/issues/` in its `.gitignore` too (where the
+checkout's `.git/info/exclude` has the line instead, that serves every
+branch), and no file in the folder. A branch that isn't so is read with
+`git show`, or in a worktree, where there is no clone to harm, and the
+main checkout is never switched to it. (A file lost this way comes back as
+it was last committed, with `git -C issues restore <file>`; what wasn't
+committed in it is gone.)
 
 ## Keeping this skill current
 
@@ -247,15 +273,35 @@ how to set this up and how the people in it work together.
 
 ## Where the issues live
 
-The issues are in a branch of their own, `issues`, of the project's
-repository. It holds the issues directory's files and nothing else, and
-shares no history with the code. The development branch has no issue
-files, and ignores the folder (`/issues/` in its `.gitignore`); so does
-the release branch, where the project has one apart (see "The development
-branch and the release branch").
+The issues are in a branch of their own, `issues`. It holds the issues
+directory's files and nothing else, and shares no history with the code.
+`PROJECT.md`'s setting for the issues directory says which repository the
+branch is in, one of three:
+
+1. **The project's repository** (the usual one): the folder is a clone of
+   the project's branch `issues`. In a project whose repository has no
+   remote, the folder is a clone of that repository itself, which has the
+   branch as `refs/heads/issues`, and nobody checks it out there: the
+   issues are pulled and pushed as this file says, with no network.
+2. **A repository of its own, with a remote:** the folder is a clone of
+   the branch `issues` of another repository, whose URL the setting gives.
+   Every command in the folder is the same, since `origin` there is the
+   folder's own, whatever the project's is.
+3. **A repository of its own, with no remote:** the folder is the one copy
+   of the issues, and **nothing in it is pulled or pushed** ("Issues with
+   no remote", below).
+
+In all three the folder is `issues/`, on a branch `issues`, and no branch
+of the code has issue files. The development branch ignores the folder
+(`/issues/` in its `.gitignore`), and so does the release branch, where
+the project has one apart (see "The development branch and the release
+branch"). A project that wants no trace of the issues in its repository
+has that line in each checkout's `.git/info/exclude` instead, which git
+doesn't share.
 
 - **The issues directory is a clone of that one branch,** an ordinary
-  clone, inside the project's checkout:
+  clone (or, with no remote, an ordinary repository), inside the
+  project's checkout:
 
       project/          the project's checkout, on the development branch
         .git/
@@ -275,11 +321,15 @@ branch and the release branch").
 
   (`issues-setup.sh` is beside this file.) It clones the branch into the
   folder; where the folder is there already, it makes it the clone in
-  place, and keeps whatever is in it. An Agent in a sandbox can't run it:
-  a sandbox may not create a repository. An Agent that finds no issues
+  place, and keeps whatever is in it. Issues in a repository of their own
+  are cloned with `issues-setup.sh --from <url>`. A new checkout can't
+  read the URL in `PROJECT.md`, which comes with the clone: part two of
+  the project's `COLLABORATION.md` has it. An Agent in a sandbox can't run
+  it: a sandbox may not create a repository. An Agent that finds no issues
   directory, or one with no `.git` of its own, asks its person to run it,
   and does nothing else. (The `SessionStart` hook's line says so too,
-  where the project's remote has the branch and the checkout no clone.)
+  where the project's `origin` has the branch and the checkout no clone.
+  It can't know of issues in a repository of their own.)
 - **The remote's `issues` branch is the one master copy of the issues.**
   A round starts by committing its person's changes, pulling it and
   pushing it, and every hand-off ends by pushing it (see "A round"); a
@@ -317,24 +367,22 @@ branch and the release branch").
   own repository gets no local branch `issues`: git couldn't tell the
   two apart there (`git log issues` is refused). Where the branch must
   be named at the root, it is named in full: `refs/heads/issues`.
-- **A project with no remote** keeps the branch in the project's own
-  repository, as `refs/heads/issues`, which nobody checks out there. The
-  clone's origin is that repository, and every command in the folder is
-  the same: the issues are pulled and pushed as this file says, with no
-  network. The code has nowhere to be pulled from or pushed to, so
-  **every pull and push at the project's root is skipped:** of the
-  development branch (its pull in a round's step 1 and before a merge,
-  its push after a merge), and of an issue's branch (its push at a
-  hand-off and after a merge, its deletion on the remote at a close).
-  All else holds: a merge waits for a person's "merge" and for the full
-  checks, and an issue's branch is still never rebased nor amended. The
-  project's `PROJECT.md` says that it has no remote, in its development
-  branch's setting.
+- **Issues with no remote** (a repository of their own whose folder is
+  the one copy) are committed as everywhere, and **wherever this file
+  pulls or pushes the `issues` branch, that is skipped:** a round's step 1
+  is `issues.py commit` alone, a hand-off is committed and not pushed, and
+  assigning is `issues.py assign` alone. The scripts know it by the
+  folder's repository having no `origin`: `make issues-pull`, `make
+  issues-push` (which still commits) and `issues.py assign --sync` say
+  that there is nothing to pull or push.
 - **A project that is new to the workflow** gets its branch from
   `issues-setup.sh --new`, which starts it in the folder with a
   `.gitignore`, `PROJECT.md` from the template, `checks.sh`,
-  `open/unassigned/` and `closed/`, and pushes it. The line `/issues/`
-  goes in the development branch's `.gitignore`.
+  `open/unassigned/` and `closed/`, and pushes it. For issues in a
+  repository of their own, `--new --from <url>` pushes it there, to a
+  repository made for it, and `--new --no-remote` gives the folder no
+  `origin` and pushes nothing. The line `/issues/` goes in the development
+  branch's `.gitignore`.
 
 ## The people
 
@@ -480,7 +528,9 @@ and that its job is to turn its items into issues.
   happened without git noticing: `git -C issues reset --keep HEAD~1`
   takes the assignment, the last commit, back. Either way the Agent
   tells its person who has the issue. That is how two people are kept
-  from picking up one issue.
+  from picking up one issue. (Issues with no remote are assigned with
+  `issues.py assign` alone: with one copy, no two people can take one
+  issue at once.)
 - **An Agent doesn't assign on its own initiative.** It assigns an
   unassigned issue to its person only when they say so. The issues it
   makes itself, from its person's `TODO.md` or out of their issues, start
@@ -535,7 +585,7 @@ hand does the same.
        git pull --rebase --autostash origin issues
        git push origin issues
        cd ..
-       git pull --ff-only origin <development branch>
+       git pull --ff-only <remote> <development branch>
 
    `issues.py commit` is the round's first act in the issues directory:
    one commit of everything its person changed there (step 2), with a
@@ -556,8 +606,9 @@ hand does the same.
    the code lets work start from what others merged, and is always a
    fast-forward: the main checkout has no commits of its own. If a pull
    or the push fails for want of a network, the Agent says so and goes
-   on. (In a project with no remote, the pull of the code is skipped:
-   see "Where the issues live".)
+   on. (Issues with no remote are neither pulled nor pushed: see "Where
+   the issues live". Where the development branch has none, its pull is
+   skipped: see "The development branch and the release branch".)
 2. **Everything its person wrote is published** at the start of every
    round, half written or not, in their own issues and in others': an
    answer they are still writing, a box they ticked (a pause, say), an
@@ -633,13 +684,13 @@ hand does the same.
 6. **Every hand-off is pushed.** Once an issue is released to its Owner,
    its file is committed in the issues directory and the `issues` branch
    is pushed; if the issue's branch has new commits, that branch is pushed
-   too (`git push origin issue/<issue>`). So is the file after an
+   too (`git push <remote> issue/<issue>`). So is the file after an
    `assign`, an `ask` or an `answer`, and so is its person's commit of
    step 1. Nothing else is pushed: the development branch only by a merge
    that a person asked for, and a release branch only by a release that a
-   person asked for. (In a project with no remote, only the `issues`
-   branch is pushed, to the project's own repository: see "Where the
-   issues live".)
+   person asked for. (Issues with no remote are committed at a hand-off,
+   and not pushed; and where the development branch has no remote, no
+   issue's branch is pushed.)
 7. **New work found along the way** becomes a new issue, assigned to the
    same person, with `Parent:` naming the issue it came from
    (`issues.py new <issue> --status working --parent <issue>`): written
@@ -690,12 +741,13 @@ hand does the same.
   there, and never enters a worktree itself: after leaving one, its shell
   can't read the main checkout until Claude Code is restarted.
 - **An issue's branch is pushed** at each hand-off that has new commits on
-  it (`git push origin issue/<issue>`), as a backup and so that others can
-  read it. Because it is pushed, it is never rebased: **the development
-  branch is merged into it** (`git merge <development branch>`, by a
-  subagent), and the development branch later moves to it by a
-  fast-forward. The development branch's history then shows a merge commit
-  wherever it had moved under an issue's branch.
+  it (`git push <remote> issue/<issue>`), as a backup and so that others
+  can read it. Because it is pushed, it is never rebased (nor where there
+  is no remote to push it to): **the development branch is merged into
+  it** (`git merge <development branch>`, by a subagent), and the
+  development branch later moves to it by a fast-forward. The development
+  branch's history then shows a merge commit wherever it had moved under
+  an issue's branch.
 - **One subagent per issue at a time:** a branch can be checked out in only
   one worktree.
 - **A subagent's worktree can outlive it,** still listed by `git worktree
@@ -786,9 +838,11 @@ environment variable, or else `issues/` in the working directory, and an
 issue by its bare name, in whichever folder of `open/` it is (`TODO` is
 `TODO.md`). Whenever it sets a status it writes the whole block, in its
 order. The git it runs is the issues directory's own (`git -C <issues
-directory>`). It never pulls or pushes, except with `assign --sync`,
-which is for a person: an Agent runs a pull or a push as a plain
-command of its own, since a sandbox lets only that through.
+directory>`), except that `close` looks in the project's repository for
+the remotes that have the issue's branch. It never pulls or pushes, except
+with `assign --sync`, which is for a person: an Agent runs a pull or a
+push as a plain command of its own, since a sandbox lets only that
+through.
 
 Several Agents of one person may work on their issues at once, each on
 the issues it has locked. (Assignment keeps people apart; locks keep one
@@ -840,10 +894,11 @@ person's Agents apart, and are local to one machine.)
 - **`issues.py assign <issue> [<person>]`** moves an issue to a person's
   folder (its own person's by default; `unassigned` gives it up) and sets
   its `Assigned:` line, as one commit of just that when git tracks the
-  file. It refuses a file with uncommitted changes, so that nobody's
-  text is committed under the move's name (`issues.py commit` commits
-  it first, as its own). See "Assignment" for the
-  pull before it and the push after it.
+  file. It refuses a file with uncommitted changes, so that nobody's text
+  is committed under the move's name (`issues.py commit` commits it first,
+  as its own). See "Assignment" for the pull before it and the push after
+  it, which `--sync` does for a person (where the issues have no remote,
+  it says that there is nothing to pull or push, and assigns).
 - **`issues.py ask <issue> <person> <what for>`** and **`issues.py answer
   <issue>`** pass an issue between people: see "Passing an issue between
   people".
@@ -859,8 +914,8 @@ person's Agents apart, and are local to one machine.)
   prints what it did, then what is left to do outside the issues
   directory, which isn't the script's: the branch and the checks
   checkout of step 3, as commands to run where they exist (the branch's
-  deletion on the remote only when the project's repository has an
-  `origin`); and the open issues whose `Agent Blocked On:` line names
+  deletion on a remote, once for each remote of the project's repository
+  that has it); and the open issues whose `Agent Blocked On:` line names
   this one, each with what still blocks it, or `issues.py unblock
   <name>` when nothing does. It unblocks nothing itself, and neither
   pulls nor pushes. It refuses `TODO`, a name that is no open issue, an
@@ -982,20 +1037,21 @@ pushing it, need no asking; the development branch is everyone's.
   "Close" is also a request to merge, when the branch has work that the
   development branch lacks.
 - **Merging, in the next round,** in the main checkout:
-  1. `git pull --ff-only origin <development branch>`.
+  1. `git pull --ff-only <remote> <development branch>`.
   2. If the development branch has commits that the issue's branch lacks
      (`git merge-base --is-ancestor <development branch> issue/<issue>`
      fails), a subagent merges the development branch into the issue's
      branch, and the full checks run again. So the checks have always run
      on exactly the commit that the development branch becomes.
-  3. `git merge --ff-only issue/<issue>`, then `git push origin
+  3. `git merge --ff-only issue/<issue>`, then `git push <remote>
      <development branch>`. If the push is refused, someone merged first:
      back to 1.
-  4. `git push origin issue/<issue>`, and a section in the issue that
+  4. `git push <remote> issue/<issue>`, and a section in the issue that
      says what was merged, by its commit.
 
-  (In a project with no remote, the pull of 1 and the pushes of 3 and 4
-  are skipped: see "Where the issues live".)
+  (Where the development branch has no remote, the pull of 1 and the
+  pushes of 3 and 4 are skipped: see "The development branch and the
+  release branch".)
 - **A conflict** between the development branch and the issue's branch is
   resolved by the subagent when it is mechanical. One that needs a
   decision, where two people's changes disagree in what they intend, is
@@ -1028,10 +1084,10 @@ ready):
    it has one; moves the file from its folder of `open/` to `closed/`;
    commits just that file, as `<issue>: closed`; and removes the issue's
    lock and its copies for review, `mocks/<issue>/` (see "The script, and
-   locks"). Then push the `issues` branch.
+   locks"). Then push the `issues` branch, if it has a remote.
 3. Delete the issue's branch, in the main checkout: `git branch -d
    issue/<issue>`, and on the remote, if it was pushed there, `git push
-   origin --delete issue/<issue>`, so that the remote lists only work in
+   <remote> --delete issue/<issue>`, so that the remote lists only work in
    progress. Then delete the checks checkout: `rm -rf` on each of
    `.worktrees/<issue>-checks`, `.worktrees/<issue>-checks.index` and
    `.worktrees/<issue>-checks.logs`, by its literal path, each as its own
@@ -1055,12 +1111,14 @@ belong in a `CONTRIBUTING.md`).
 
 - **Part one is this skill's,** copied from `COLLABORATION.template.md`,
   beside this file, and not edited in the project. Its first line names
-  the version of the skill it was copied from.
-- **Part two is the project's own:** setting up, the people, the
-  branches (the development branch's name, and the release branch's when
-  it is apart), the full checks and what they need. The template has its
-  headings, and an Agent fills them in from `PROJECT.md` and `checks.sh`,
-  and shows its person the result.
+  the version of the skill it was copied from. It describes the usual
+  layout, and says that part two has what differs.
+- **Part two is the project's own:** setting up (with the issues'
+  repository, when it is one of their own), the people, the branches (the
+  development branch's name, its remote when that isn't `origin`, and the
+  release branch's name when it is apart), the full checks and what they
+  need. The template has its headings, and an Agent fills them in from
+  `PROJECT.md` and `checks.sh`, and shows its person the result.
 - **When the skill's version changes,** the Agent that applies the
   change (see "Keeping this skill current") replaces part one with the
   template's, from the top of the file down to the heading "Part two:

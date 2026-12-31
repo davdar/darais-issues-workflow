@@ -49,6 +49,15 @@ status` shows the issues. In `issues/`:
 - `closed/` has the finished ones;
 - `PROJECT.md` has the project's settings, with the table of the people.
 
+**Where a project differs.** This part describes the usual layout: the
+issues in a branch of the project's repository, and everything pushed to
+`origin`. A project's issues may instead be in a repository of their own,
+and then `issues/` is made with another command than the one below. Its
+code may be pushed to a remote that isn't `origin`. And its issues, or its
+development branch (with the branches of single issues), may have no
+remote: what has none is never pulled nor pushed, whatever this part says.
+Part two says which of these holds here.
+
 ### Setting up, once
 
 1. **Get the skill,** as a clone where Claude Code finds skills:
@@ -201,8 +210,11 @@ project's root.
 
 ### Setting up here
 
-<Where the project is cloned from; what else to install or set before
-the full checks can run; any settings Claude Code needs in this project.>
+<Where the project is cloned from. Where the issues are, when they aren't
+in a branch of the project's repository: the command that makes `issues/`
+(`issues-setup.sh --from <url>`), or that they have no remote, and where
+the one copy is. What else to install or set before the full checks can
+run; any settings Claude Code needs in this project.>
 
 ### The people
 
@@ -211,9 +223,10 @@ to be added, and anything about who does what.>
 
 ### The branches
 
-<The development branch's name. The release branch: the same branch, or
-its name, who asks for a release, and where the steps of cutting one are
-written. Any other branch beyond the workflow's own.>
+<The development branch's name, and its remote when that isn't `origin`:
+another's name, or none. The release branch: the same branch, or its name,
+who asks for a release, and where the steps of cutting one are written.
+Any other branch beyond the workflow's own.>
 
 ### The full checks
 
