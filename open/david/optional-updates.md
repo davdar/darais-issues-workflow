@@ -1,12 +1,11 @@
 [ ] Ready for Owner
-[ ] Ready for Agent
+[x] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
-[x] Agent Blocked
+[ ] Agent Blocked
 [ ] Paused
 
 Assigned: David
-Agent Blocked On: config-yaml
 
 # optional-updates: updating the skill is a setting of the project, not automatic
 
