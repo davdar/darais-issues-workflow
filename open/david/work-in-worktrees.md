@@ -1,5 +1,5 @@
-[ ] Ready for Owner
-[x] Ready for Agent
+[x] Ready for Owner
+[ ] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -104,5 +104,86 @@ Ok I added this to `.claude/settings.local.json`:
     }
 
 Go ahead and try what you need to try.
+
+---------------------------------------------
+
+## Claude, 2026-12-31 10:42: trial 1 tried: the setting is in effect, and it isn't enough
+
+**Your setting reached the sandbox.** The sandbox's list of folders that commands may
+write, as this session reports it, now has
+`/Users/daviddarais/p/darais-issues-workflow/.git/worktrees`, with no new session needed.
+
+**Git's writes in a worktree of my own making still fail,** each as before. In a worktree
+`.worktrees/wt-experiment`, made at `ea32399` with no branch, after an edit to one file:
+
+    git -C .worktrees/wt-experiment add update.sh
+        fatal: Unable to create '.../.git/worktrees/wt-experiment/index.lock':
+        Operation not permitted
+    git -C .worktrees/wt-experiment commit ...
+        the same
+    git -C .worktrees/wt-experiment merge dev
+        fatal: update_ref failed for ref 'ORIG_HEAD': cannot lock ref 'ORIG_HEAD':
+        Unable to create '.../.git/worktrees/wt-experiment/ORIG_HEAD.lock':
+        Operation not permitted
+    git -C .worktrees/wt-experiment switch --detach main
+        the same as `add`
+
+**Why, as far as the session shows:** the sandbox has two lists for writing, the folders
+that are allowed and, inside them, the folders that are denied all the same. Your path is
+in the first. The only paths under `.git/worktrees/` that are let through the second are
+the worktrees of this session's running subagents, one entry each, added and removed by
+Claude Code as they start and end. So what the sandbox protects by itself wins over what
+a setting allows, and trial 1 can't work, here or in the global settings. (The second
+list is cut short where the session shows it, so I can't quote its entry for this
+folder; the failure and the per-subagent exceptions are what I go by.)
+
+**Not tried, since step 2 failed:** a subagent working there, the tests there, the full
+checks there.
+
+**Cleaned up:** I undid my one edit and removed the worktree (`git worktree remove`).
+It had no branch, so there is none to delete, and nothing was committed.
+
+**Your setting can go again:** it changes nothing. It does no harm either.
+
+### What is left: trial 2, and what I think of it
+
+One more entry in `sandbox.excludedCommands`, in `.claude/settings.local.json` (beside
+what you have there, or in its place):
+
+    {
+      "sandbox": {
+        "excludedCommands": ["git -C .worktrees/*"]
+      }
+    }
+
+Then `git -C .worktrees/<issue> commit ...`, run from the project's root as a whole
+command, would run with no sandbox, and so could write `.git/worktrees/`. I expect it to
+work, since it is how `git worktree add` and `git push` get through today. Two things I
+can't know before trying: whether a project's `excludedCommands` add to the global ones or
+replace them (if they replace them, the entry belongs in the global list); and whether
+the pattern matches with the path in the middle of the command.
+
+What it would cost, beyond what the first section says:
+
+- **Every git command in those worktrees runs unsandboxed,** with the hooks and filters of
+  the repository, and whatever a `git -C .worktrees/x ...` can be made to start.
+- **Only git gets through.** A subagent working in such a worktree still can't run, say, a
+  script of its own that calls git there (the tests of this project do exactly that, in
+  temporary folders, which is fine; a project whose build calls `git` in its own checkout
+  would fail).
+- **It is a setting that each person of a project must add,** like the exclusions for
+  `git push`.
+
+**My recommendation: stop here, and keep the worktrees that Claude Code makes.** They work
+with no setting, and the one thing that (b) was to give you, a folder where you read an
+issue's branch, is now served by the mocks, which you chose to keep and to share. If you
+do want to see (b) work, add the entry above and I'll run the rest of the trial.
+
+### Question
+
+1. **Stop here (and I close this issue), or trial 2?**
+
+---------------------------------------------
+RESPONSE FROM DAVID
 
 ---------------------------------------------
