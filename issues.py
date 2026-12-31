@@ -100,16 +100,20 @@ Issues and people:
         "waiting for <Name>" (mine, whose empty block names someone
         else), "locked"; and its problems: "folder <x> but Assigned:
         <y>", "unknown folder <x>", "duplicate name", "no status block".
-        In four groups, a blank line between them: unassigned; mine
-        (TODO first); someone else's that need me; the rest. Within a
-        group, by status in the status block's order, then by name.
-        --mine prints the second group only. Without ME.md: unassigned,
-        then all the others. --color prints each status in bold, in its
-        color. Each line is cut to the terminal's width, with … where it
-        was cut (gray with --color). --reverse prints the lines last
-        first: a terminal shows the end of what is printed, so of a list
-        longer than the terminal it then shows the top, and scrolling up
-        shows the rest (`make watch`).
+        In four sections, each under its header (`== My Issues ==`), with
+        no blank lines: Blocked on Me (someone else's that need me); My
+        Issues (TODO first); Unassigned; Other People's Issues (the
+        rest). A section with no lines has no header. Within a section,
+        by status in the status block's order, then by name. --mine
+        prints My Issues only, with no header. Without ME.md: Unassigned,
+        then all the others, as Everyone's Issues. --color prints each
+        status in bold, in its color, and a header as a bar across the
+        terminal, in the terminal's own colors swapped. Each line is cut to the terminal's
+        width, with … where it was cut (gray with --color). --reverse
+        prints the sections last first, and the lines of each, its header
+        still above them: a terminal shows the end of what is printed, so
+        of a list longer than the terminal it then shows the top, and
+        scrolling up shows the rest (`make watch`).
     log [--color]
         The issues opened and closed, newest first, one line each: the
         time, `opened` or `closed`, the issue's name, and its title (from
@@ -1181,6 +1185,13 @@ STATUS_WIDTH = max(len(text) for text in LABELS + [NOTHING, NO_BLOCK])
 # three columns, the label to color by, and what follows the columns.
 Row = collections.namedtuple("Row", "group rank name who status checked extras")
 
+# The list's sections, in the order they are printed: each a group of Row, and its header. What
+# blocks someone else comes first: unblocking them is the top priority in a collaboration.
+# Without ME.md no one's issues are other people's, so the last has another header.
+SECTIONS = [(2, "Blocked on Me"), (1, "My Issues"), (0, "Unassigned"),
+            (3, "Other People's Issues")]
+EVERYONE = "Everyone's Issues"
+
 
 def terminal_width():
     """The terminal's width in columns, or None when there is no terminal to fit (the output
@@ -1210,6 +1221,18 @@ def fit(plain, span, color, code, width):
     if truncated:
         plain += f"\033[1;{COLORS['Paused']}m{ELLIPSIS}\033[0m" if color else ELLIPSIS
     return plain
+
+
+def section_header(text, color, width):
+    """A section's header: `== <text> ==`, which no issue's line can be taken for. With color, a
+    bar across the terminal, in bold reverse video: that swaps the terminal's own text and
+    background colors, so it is light on dark in a light theme and dark on light in a dark one,
+    with no need to know which. Cut to the width, like any line."""
+    if not color:
+        return fit(f"== {text} ==", (0, 0), False, None, width)
+    # Cut as plain text: the ellipsis is in the bar's own colors.
+    bar = fit(f" {text}" + (" " if width is None else ""), (0, 0), False, None, width)
+    return f"\033[1;7m{bar:<{width or 0}}\033[0m"
 
 
 def listed_files():
@@ -1262,10 +1285,11 @@ def list_row(name, folder, path, table, mine, duplicate):
 
 
 def show_list(color, only_mine, reverse=False):
-    """One line per file, in its group; within a group TODO.md first, then by
-    status in LABELS' order, then by name; files with nothing checked or no
-    status block come last in their group. With `reverse`, the lines last
-    first."""
+    """One line per file, in its section, under the section's header (none
+    with `only_mine`); within a section TODO.md first, then by status in
+    LABELS' order, then by name; files with nothing checked or no status
+    block come last in their section. With `reverse`, the sections last
+    first, and the lines of each, its header still above them."""
     table = people()
     mine, why = me_or_why(table)
     if only_mine and mine is None:
@@ -1276,26 +1300,29 @@ def show_list(color, only_mine, reverse=False):
                      folder is not None and (count[name] > 1 or os.path.exists(
                          in_issues("closed", name + ".md"))))
             for name, folder, path in files]
-    rows = [row for row in rows if row.group == 1 or not only_mine]
+    rows = sorted((row for row in rows if row.group == 1 or not only_mine),
+                  key=lambda row: (row.name != "TODO", row.rank, row.name, row.who))
     name_width = max((len(row.name) for row in rows), default=0)
     who_width = max((len(row.who) for row in rows), default=0)
     columns = terminal_width()
-    group = None
-    lines = []
-    for row in sorted(rows, key=lambda row: (row.group, row.name != "TODO", row.rank,
-                                             row.name, row.who)):
-        if group is not None and row.group != group:
-            lines.append("")
-        group = row.group
-        status = f"{row.status:<{STATUS_WIDTH}}"
-        plain = "  ".join([f"{row.name:<{name_width}}", f"{row.who:<{who_width}}", status]
-                          + row.extras).rstrip()
-        # The status's place in the line (its padding not colored past the line's end).
-        start = name_width + who_width + 4
-        lines.append(fit(plain, (start, start + len(status)), color, COLORS.get(row.checked),
-                         columns))
-    for line in reversed(lines) if reverse else lines:
-        print(line)
+    for group, header in reversed(SECTIONS) if reverse else SECTIONS:
+        lines = []
+        for row in rows:
+            if row.group != group:
+                continue
+            status = f"{row.status:<{STATUS_WIDTH}}"
+            plain = "  ".join([f"{row.name:<{name_width}}", f"{row.who:<{who_width}}", status]
+                              + row.extras).rstrip()
+            # The status's place in the line (its padding not colored past the line's end).
+            start = name_width + who_width + 4
+            lines.append(fit(plain, (start, start + len(status)), color,
+                             COLORS.get(row.checked), columns))
+        if lines and not only_mine:
+            if mine is None and group == 3:
+                header = EVERYONE
+            print(section_header(header, color, columns))
+        for line in reversed(lines) if reverse else lines:
+            print(line)
     if mine is None:
         print(why, file=sys.stderr)
 

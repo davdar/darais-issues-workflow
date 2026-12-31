@@ -861,16 +861,25 @@ def cells(line):
 
 
 class List(Case):
-    def groups(self, *args, **options):
-        """The list's groups: each the names of its lines, in order."""
+    def sections(self, *args, **options):
+        """The list's sections, in order: each its header, then the names of
+        its lines, in order."""
         result = self.ok("list", *args, **options)
-        return [[cells(line)[0] for line in group.split("\n")]
-                for group in result.stdout.rstrip("\n").split("\n\n")], result
+        found = []
+        for line in result.stdout.splitlines():
+            header = re.fullmatch("== (.*) ==", line)
+            if header:
+                found.append([header[1]])
+            else:
+                found[-1].append(cells(line)[0])
+        return found, result
 
     def lines(self, *args):
-        """The list's lines by name: the cells after the name."""
+        """The list's lines by name, without the headers: the cells after the
+        name."""
         result = self.ok("list", *args)
-        return {cells(line)[0]: cells(line)[1:] for line in result.stdout.split("\n") if line}
+        return {cells(line)[0]: cells(line)[1:] for line in result.stdout.splitlines()
+                if not line.startswith("== ")}
 
     def several(self):
         self.issue("free", "unassigned", status="Ready for Owner")
@@ -881,21 +890,24 @@ class List(Case):
         self.issue("other", "will")
         self.issue("zed", "ann", status="Ready for Owner")
 
-    def test_the_four_groups_in_order(self):
+    def test_the_four_sections_in_order(self):
         self.several()
-        groups, result = self.groups()
-        self.assertEqual(groups, [["free"], ["TODO", "beta", "alpha"], ["review"],
-                                  ["zed", "other"]])
+        sections, result = self.sections()
+        self.assertEqual(sections, [["Blocked on Me", "review"],
+                                    ["My Issues", "TODO", "beta", "alpha"],
+                                    ["Unassigned", "free"],
+                                    ["Other People's Issues", "zed", "other"]])
         self.assertEqual(result.stderr, "")
         self.assertEqual(result.stdout, "\n".join([
-            "free    -      Ready for Owner",
-            "",
+            "== Blocked on Me ==",
+            "review  Will   Owner Blocked    Owner Blocked On: review from David  needs you",
+            "== My Issues ==",
             "TODO    -      Ready for Owner",
             "beta    David  Ready for Owner",
             "alpha   David  Ready for Agent",
-            "",
-            "review  Will   Owner Blocked    Owner Blocked On: review from David  needs you",
-            "",
+            "== Unassigned ==",
+            "free    -      Ready for Owner",
+            "== Other People's Issues ==",
             "zed     Ann    Ready for Owner",
             "other   Will   Ready for Agent",
             ""]))
@@ -903,48 +915,70 @@ class List(Case):
     def test_as_someone_else(self):
         self.several()
         self.i_am("will")
-        groups, _ = self.groups()
-        self.assertEqual(groups, [["free"], ["TODO", "other", "review"], ["beta", "zed", "alpha"]])
+        sections, _ = self.sections()
+        self.assertEqual(sections, [["My Issues", "TODO", "other", "review"],
+                                    ["Unassigned", "free"],
+                                    ["Other People's Issues", "beta", "zed", "alpha"]])
         self.assertEqual(self.lines()["review"][-1], "waiting for David")
 
-    def test_empty_groups_leave_no_blank_lines(self):
+    def test_an_empty_section_has_no_header(self):
+        self.assertEqual(self.sections()[0], [["My Issues", "TODO"]])
         self.issue("other", "will")
-        self.assertEqual(self.groups()[0], [["TODO"], ["other"]])
-        self.assertNotIn("\n\n\n", self.ok("list").stdout)
-        self.assertFalse(self.ok("list").stdout.startswith("\n"))
+        self.assertEqual(self.sections()[0], [["My Issues", "TODO"],
+                                              ["Other People's Issues", "other"]])
 
-    def test_reverse_prints_the_lines_last_first(self):
+    def test_no_blank_lines(self):
         self.several()
-        for flags in [(), ("--color",), ("--mine",)]:
-            lines = self.ok("list", *flags).stdout.rstrip("\n").split("\n")
-            self.assertGreater(len(lines), 2)
-            reversed_lines = self.ok("list", "--reverse", *flags).stdout.rstrip("\n").split("\n")
-            self.assertEqual(reversed_lines, lines[::-1])
-        last = self.ok("list", "--reverse").stdout.rstrip("\n").split("\n")[-1]
-        self.assertEqual(last, self.ok("list").stdout.split("\n")[0])
+        for flags in [(), ("--reverse",), ("--color",), ("--color", "--reverse"), ("--mine",)]:
+            for line in self.ok("list", *flags, columns=40).stdout.splitlines():
+                self.assertTrue(re.sub(r"\033\[[0-9;]*m", "", line).strip(), flags)
 
-    def test_mine(self):
+    def test_reverse_keeps_each_header_above_its_lines(self):
         self.several()
-        groups, result = self.groups("--mine")
-        self.assertEqual(groups, [["TODO", "beta", "alpha"]])
-        self.assertEqual(result.stdout.split("\n")[1], "beta   David  Ready for Owner")
+        sections, result = self.sections("--reverse")
+        self.assertEqual(sections, [["Other People's Issues", "other", "zed"],
+                                    ["Unassigned", "free"],
+                                    ["My Issues", "alpha", "beta", "TODO"],
+                                    ["Blocked on Me", "review"]])
+        # The same lines; the last is the first section's first.
+        lines = self.ok("list").stdout.splitlines()
+        self.assertEqual(sorted(result.stdout.splitlines()), sorted(lines))
+        self.assertEqual(result.stdout.splitlines()[-1], lines[1])
+        colored = self.ok("list", "--color", "--reverse").stdout.splitlines()
+        self.assertEqual(sorted(colored), sorted(self.ok("list", "--color").stdout.splitlines()))
+        self.assertEqual([line for line in colored if line.startswith("\033[1;7m")],
+                         [f"\033[1;7m {section[0]} \033[0m" for section in sections])
+        # --mine has no header to keep: its lines last first.
+        self.assertEqual(self.ok("list", "--mine", "--reverse").stdout.splitlines(),
+                         self.ok("list", "--mine").stdout.splitlines()[::-1])
+
+    def test_mine_has_no_header(self):
+        self.several()
+        self.assertEqual(self.ok("list", "--mine").stdout, "\n".join([
+            "TODO   -      Ready for Owner",
+            "beta   David  Ready for Owner",
+            "alpha  David  Ready for Agent",
+            ""]))
+        self.assertNotIn("\033[1;7m", self.ok("list", "--mine", "--color").stdout)
         os.remove(self.path("ME.md"))
         self.fails("list", "--mine", saying="ME.md is missing")
 
     def test_without_me(self):
         self.several()
         os.remove(self.path("ME.md"))
-        groups, result = self.groups()
-        self.assertEqual(groups, [["free"], ["TODO", "beta", "zed", "alpha", "other", "review"]])
+        sections, result = self.sections()
+        self.assertEqual(sections, [
+            ["Unassigned", "free"],
+            ["Everyone's Issues", "TODO", "beta", "zed", "alpha", "other", "review"]])
         self.assertIn("ME.md is missing", result.stderr.rstrip("\n").split("\n")[-1])
         self.assertNotIn("needs you", result.stdout)
         self.assertNotIn("waiting for", result.stdout)
         self.i_am("zed")
-        groups, result = self.groups()
-        self.assertEqual(len(groups), 2)
+        sections, result = self.sections()
+        self.assertEqual([section[0] for section in sections], ["Unassigned", "Everyone's Issues"])
         self.assertIn("which is no folder of the people table", result.stderr)
 
-    def test_within_a_group_by_status_then_name(self):
+    def test_within_a_section_by_status_then_name(self):
         for name, status in [("f", "Paused"), ("e", "Agent Blocked"), ("d", "Owner Blocked"),
                              ("c", "Agent Working"), ("b2", "Ready for Agent"),
                              ("b1", "Ready for Agent"), ("a", "Ready for Owner"),
@@ -952,8 +986,8 @@ class List(Case):
             self.issue(name, status=status)
         self.write("open/david/0.md", "# 0: no block\n")
         self.write("TODO.md", block("Paused") + "\n")
-        self.assertEqual(self.groups()[0],
-                         [["TODO", "a", "b1", "b2", "c", "d", "e", "f", "g", "0"]])
+        self.assertEqual(self.sections()[0], [
+            ["My Issues", "TODO", "a", "b1", "b2", "c", "d", "e", "f", "g", "0"]])
         lines = self.lines()
         self.assertEqual(lines["g"], ["David", "nothing checked"])
         self.assertEqual(lines["0"], ["David", "no status block"])
@@ -992,9 +1026,10 @@ class List(Case):
         self.assertEqual(lines["theirs-third"], ["Will", "Owner Blocked"])
         self.assertEqual(lines["free"], ["-", "Ready for Agent", "awaiting response", "needs you"])
         self.assertEqual(lines["held"], ["David", "Agent Working", "locked"])
-        groups, _ = self.groups()
-        self.assertEqual([groups[0], groups[2], groups[3]],
-                         [["free"], ["needs"], ["theirs", "theirs-third"]])
+        sections, _ = self.sections()
+        self.assertEqual([sections[0], *sections[2:]],
+                         [["Blocked on Me", "needs"], ["Unassigned", "free"],
+                          ["Other People's Issues", "theirs", "theirs-third"]])
 
     def test_problems(self):
         self.issue("wrong", assigned="Will")
@@ -1024,7 +1059,8 @@ class List(Case):
         self.assertIn(["lost", "bob", "Ready for Agent", "unknown folder bob"], rows)
         self.assertIn(["fine", "David", "Ready for Agent"], rows)
         self.assertIn(["TODO", "-", "Ready for Owner"], rows)
-        mine = self.groups()[0][1]
+        header, *mine = self.sections()[0][0]
+        self.assertEqual(header, "My Issues")
         self.assertEqual(mine[0], "TODO")
         self.assertEqual(mine[-1], "broken")
 
@@ -1048,7 +1084,9 @@ class List(Case):
                      "review  Will   \033[1;31mOwner Blocked  \033[0m  Owner Blocked On: review "
                      "from David  needs you"]:
             self.assertIn(line + "\n", colored)
-        self.assertEqual(re.sub(r"\033\[[0-9;]*m", "", colored), self.ok("list").stdout)
+        # The same text, but for the headers' form.
+        self.assertEqual(re.sub(r"\033\[[0-9;]*m", "", re.sub(
+            r"\033\[1;7m (.*) \033\[0m", r"== \1 ==", colored)), self.ok("list").stdout)
         self.assertEqual(self.ok("list", "--mine", "--color").stdout,
                          self.ok("list", "--color", "--mine").stdout)
 
@@ -1071,13 +1109,35 @@ class List(Case):
         for short, line in zip(cut, whole):
             self.assertEqual(short, line if len(line) <= 30 else line[:29] + "…")
         self.assertEqual([line[:6] for line in cut if line.endswith("…")], ["review"])
-        self.assertEqual(cut[0], "free    -      Ready for Owner")
-        # With color: the same text, the ellipsis gray, and no escape code cut.
+        self.assertIn("free    -      Ready for Owner", cut)
+        # With color: the same text (the headers apart), the ellipsis gray, and no escape code
+        # cut.
         colored = self.ok("list", "--color", columns=30).stdout.split("\n")
-        self.assertEqual([re.sub(r"\033\[[0-9;]*m", "", line) for line in colored], cut)
+        self.assertEqual([re.sub(r"\033\[[0-9;]*m", "", line) for line in colored
+                          if not line.startswith("\033[1;7m")],
+                         [line for line in cut if not line.startswith("== ")])
         self.assertIn("review  Will   \033[1;31mOwner Blocked \033[0m\033[1;90m…\033[0m", colored)
         narrow = self.ok("list", "--color", columns=20).stdout.split("\n")
         self.assertIn("alpha   David  \033[1;35mRead\033[0m\033[1;90m…\033[0m", narrow)
+
+    def test_a_colored_header_is_a_bar_across_the_terminal(self):
+        self.several()
+        headers = ["Blocked on Me", "My Issues", "Unassigned", "Other People's Issues"]
+        for columns in (40, 22):
+            colored = self.ok("list", "--color", columns=columns).stdout.splitlines()
+            self.assertEqual([line for line in colored if "\033[1;7m" in line],
+                             ["\033[1;7m" + f" {header}".ljust(columns) + "\033[0m"
+                              for header in headers])
+        # With no width known: a space on each side.
+        colored = self.ok("list", "--color").stdout.splitlines()
+        self.assertEqual([line for line in colored if "\033[1;7m" in line],
+                         [f"\033[1;7m {header} \033[0m" for header in headers])
+
+    def test_a_header_is_cut_to_the_width(self):
+        self.several()
+        self.assertIn("\n== Other People's Is…\n", self.ok("list", columns=21).stdout)
+        self.assertIn("\n\033[1;7m Other People's Issu…\033[0m\n",
+                      self.ok("list", "--color", columns=21).stdout)
 
 
 # A 1.6.0 directory: the old labels, `Priority:` lines, flat open/.
