@@ -1,12 +1,11 @@
 [ ] Ready for Owner
-[ ] Ready for Agent
+[x] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
-[x] Agent Blocked
+[ ] Agent Blocked
 [ ] Paused
 
 Assigned: David
-Agent Blocked On: protocol-model, config-yaml
 Parent: workflow-protocol
 
 # protocol-cli: the script that carries out the protocol's transitions

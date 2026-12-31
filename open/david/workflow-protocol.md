@@ -1,11 +1,12 @@
 [ ] Ready for Owner
-[x] Ready for Agent
+[ ] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
-[ ] Agent Blocked
+[x] Agent Blocked
 [ ] Paused
 
 Assigned: David
+Agent Blocked On: protocol-model, protocol-cli
 
 # workflow-protocol: the workflow as a formal protocol, with a diagram, a model and scripts
 
@@ -339,3 +340,42 @@ about sequencing with other issues. (Although do keep those new features in
 flight in mind...)
 
 ---------------------------------------------
+
+## Claude, 2026-12-31 10:58: your answers; the two modes; this issue waits for its two parts
+
+**The PDFs are drawn through Graphviz,** as you said. `protocol-model`'s first hand-off
+has them: 12 diagrams, in `issues/mocks/protocol-model/diagrams/`, each with its Mermaid
+source beside it.
+
+**The script's modes: yes to your two, and nothing about any sandbox in the script.** You
+asked whether "everything prints" and "everything runs" would do, with each person left to
+handle their own sandbox. I think that is right, and that "only what the sandbox can't run
+is printed" was wrong for the reason you give: it built my setup into the script. What I'd
+build, in `protocol-cli`:
+
+- **`--dry-run` prints every command and runs none.** A person audits them, or pipes them
+  to a shell; an Agent in any sandbox runs them line by line, in whatever form its own
+  rules need.
+- **Without it, the script runs them all,** pulls and pushes too. That is for a person in
+  a terminal, and for an Agent whose sandbox lets the script reach the remote.
+- **One thing makes the two fit together: the script goes by the state it finds, not by
+  what it remembers.** So when a command fails in the middle of a run (a push that a
+  sandbox stops, say), the script stops there, names the command, and prints what is left;
+  and after those were run by hand, the same script command, asked again, goes on from
+  where things are. An Agent in a strict sandbox then needs no mode of its own: it uses
+  `--dry-run`, or it runs, and takes over at the first command that its sandbox stops.
+- **"Every command" needs every step to be a command.** What `issues.py` does inside
+  itself today (ticking a box, making a lock) has to be a small command of its own that a
+  person could type, so that a step is a list of such commands and git's. `--dry-run`
+  prints that list.
+- **A list can't always be printed to its end.** What comes after a pull depends on
+  whether it conflicted; what comes after a push, on whether it was refused. So a dry run
+  prints up to the next point where a result decides, and says to ask again after it.
+
+That goes into `protocol-cli`'s design, which I start now, as you said, without waiting for
+your review of `protocol-model`: it builds on the transitions that the model's first
+version lists, and takes in what is in flight (the mocks' fetch and push of 3.1.0, the
+update of the skill at every round, the setting that turns it off).
+
+**This issue is "Agent Blocked" on its two parts from here on,** which is what a parent
+that waits for its children is. Your answers about either go in its own issue.
