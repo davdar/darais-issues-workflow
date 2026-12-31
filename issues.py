@@ -54,7 +54,9 @@ Issues and people:
         committed; one with uncommitted changes is refused. It neither
         pulls nor pushes, unless with --sync (for a person): pull first,
         push after, and when the push shows that someone else moved the
-        issue first, undo the commit and say where the issue is.
+        issue first, undo the commit and say where the issue is. In an
+        issues directory whose repository has no `origin`, --sync has
+        nothing to pull or push: it says so, and assigns.
     ask <issue> <person> <what for ...>
         Ask someone about one of my issues: tick "Owner Blocked", write
         `Owner Blocked On: <what for> from <Name>`, and append a response
@@ -71,11 +73,13 @@ Issues and people:
         tracked, and commit just that file, as `<issue>: closed`, with
         whatever was uncommitted in it; then remove its lock and its
         mocks/<issue>/. It prints what it did, then what is left to do
-        outside the issues directory (the issue's branch, its checks
-        checkout), and the open issues whose `Agent Blocked On:` line
-        names it: what still blocks each, or `issues.py unblock <name>`.
-        It neither pulls nor pushes. Refused, changing nothing, for TODO,
-        when closed/<issue>.md exists, and outside a git repository.
+        outside the issues directory (the issue's branch, here and on
+        each remote of the project's repository that has it, and its
+        checks checkout), and the open issues whose `Agent Blocked On:`
+        line names it: what still blocks each, or `issues.py unblock
+        <name>`. It neither pulls nor pushes. Refused, changing nothing,
+        for TODO, when closed/<issue>.md exists, and outside a git
+        repository.
         Commit every change in the issues directory, whatever each file's
         status: changed, new and deleted files, as `git status` shows them
         (what .gitignore leaves out, such as TODO.md, ME.md, locks/ and
@@ -526,13 +530,18 @@ def named(who, owner, table):
 
 # ---------------------------------------------------------------- git
 
-def git(*args):
-    """Run git in the issues directory, and return what it did: the caller
-    decides what a failure means."""
+def git_in(directory, *args):
+    """Run git in a directory, and return what it did: the caller decides what
+    a failure means."""
     try:
-        return subprocess.run(["git", "-C", ISSUES, *args], capture_output=True, text=True)
+        return subprocess.run(["git", "-C", directory, *args], capture_output=True, text=True)
     except FileNotFoundError:
         return subprocess.CompletedProcess(args, 127, "", "git isn't installed")
+
+
+def git(*args):
+    """Run git in the issues directory, as git_in."""
+    return git_in(ISSUES, *args)
 
 
 def git_or_exit(what, *args):
@@ -542,17 +551,23 @@ def git_or_exit(what, *args):
     return result
 
 
-def project_has_origin():
-    """Whether the project's repository, the one that the folder holding the
-    issues directory is in, has a remote named origin. The issues directory's
-    own origin says nothing of it: in a project with no remote, that is the
-    project's repository itself."""
+def remotes(directory):
+    """The names of the remotes of the repository that a directory is in, or
+    None when it is in none."""
+    result = git_in(directory, "remote")
+    return result.stdout.splitlines() if result.returncode == 0 else None
+
+
+def remotes_with(branch):
+    """The remotes of the project's repository, the one that the folder
+    holding the issues directory is in, that have a branch, as far as that
+    repository knows (a push or a fetch of the branch tells it). The issues
+    directory's own remote says nothing of it: the issues may be in another
+    repository, or have no remote."""
     project = os.path.dirname(os.path.abspath(ISSUES))
-    try:
-        return subprocess.run(["git", "-C", project, "remote", "get-url", "origin"],
-                              capture_output=True).returncode == 0
-    except FileNotFoundError:
-        return False
+    return [remote for remote in remotes(project) or []
+            if git_in(project, "show-ref", "--verify", "--quiet",
+                      f"refs/remotes/{remote}/{branch}").returncode == 0]
 
 
 def is_tracked(path):
@@ -843,6 +858,12 @@ def assign(issue, word, sync):
     table = people()
     owner = find_person(word, table, True) if word else me(table)
     refuse_todo(issue, "is no one's: it can't be assigned")
+    # The one copy of the issues, in a repository with no origin (SKILL.md, "Where the issues
+    # live"): --sync has nothing to do. (Outside a repository, current_branch says so.)
+    names = remotes(ISSUES) if sync else None
+    if names is not None and "origin" not in names:
+        print(f"{ISSUES} has no `origin`: nothing to pull or push")
+        sync = False
     branch = current_branch() if sync else None
     if sync:
         git_or_exit(f"{issue} is not assigned", "pull", "--rebase", "--autostash", "origin",
@@ -1002,10 +1023,12 @@ def close(issue):
         shutil.rmtree(in_issues("mocks", issue))
         print(f"{issue}: {in_issues('mocks', issue)} is removed")
     # Outside the issues directory, and so not this script's: hints, each where it exists. The
-    # branch on the remote only where the project has one: without, that push can't work.
+    # branch's deletion on each remote that has it: often one, and none where the development
+    # branch has no remote, since an issue's branch goes where that goes.
     print("Left to do, from the project's root, for what exists of it:")
     for hint in [f"git branch -d issue/{issue}"] \
-            + ([f"git push origin --delete issue/{issue}"] if project_has_origin() else []) \
+            + [f"git push {remote} --delete issue/{issue}"
+               for remote in remotes_with(f"issue/{issue}")] \
             + [f"rm -rf .worktrees/{issue}-checks{end}" for end in ("", ".index", ".logs")]:
         print(f"    {hint}")
     blocked = blocked_on(issue)

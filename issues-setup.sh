@@ -1,11 +1,12 @@
 #!/bin/sh
-# Makes a checkout's issues directory: a clone of the project's `issues`
-# branch, in the folder issues/ of the project's checkout, which the
-# development branch ignores ("Where the issues live" in SKILL.md). Run by a
-# person, once per checkout, from anywhere in it, on the development branch,
-# in their own terminal:
+# Makes a checkout's issues directory: a clone of the branch `issues`, the
+# project's or that of a repository of its own, in the folder issues/ of the
+# project's checkout, which the development branch ignores ("Where the issues
+# live" in SKILL.md). Run by a person, once per checkout, from anywhere in it,
+# on the development branch, in their own terminal:
 #
-#   sh ~/.claude/skills/darais-issues-workflow/issues-setup.sh [--new]
+#   sh ~/.claude/skills/darais-issues-workflow/issues-setup.sh \
+#       [--new] [--from <url> | --no-remote]
 #
 # An agent in a sandbox can't run it: a sandbox may not create a repository,
 # and can't reach an SSH remote.
@@ -20,17 +21,40 @@
 # - --new, for a project that has no `issues` branch: the branch is started
 #   in the folder, with a .gitignore, PROJECT.md from the template, checks.sh,
 #   open/unassigned/ and closed/, as one commit, and pushed.
+# - --from <url>, for a project whose issues are in a repository of their own:
+#   the branch is cloned from there, or, with --new, started here and pushed
+#   there. <url> is whatever `git clone` takes.
+# - --new --no-remote, for issues in a repository of their own that has no
+#   remote: the repository is started in the folder, with no origin, and
+#   nothing is pushed. The folder is then the one copy of the issues.
 #
-# The clone's origin is the project's own origin; in a project with no
-# remote, the project's repository itself. The folder is issues/, or the
-# ISSUES_DIR environment variable, as for issues.py.
+# Without --from or --no-remote, the clone's origin is the project's own
+# origin; in a project with no remote, the project's repository itself. The
+# folder is issues/, or the ISSUES_DIR environment variable, as for issues.py.
 set -eu
+usage() {
+  echo "usage: issues-setup.sh [--new] [--from <url>]" >&2
+  echo "       issues-setup.sh --new --no-remote" >&2
+  exit 2
+}
 new=0
-case "${1:-}" in
-  "") ;;
-  --new) new=1 ;;
-  *) echo "usage: issues-setup.sh [--new]" >&2; exit 2 ;;
-esac
+from=
+remote=1
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --new) new=1 ;;
+    --no-remote) remote=0 ;;
+    --from)
+      case "${2:-}" in ""|-*) usage ;; esac
+      from=$2
+      shift ;;
+    *) usage ;;
+  esac
+  shift
+done
+if [ $remote = 0 ] && { [ $new = 0 ] || [ -n "$from" ]; }; then usage; fi
+# A folder is named from where the person is, and what follows runs elsewhere.
+if [ -d "$from" ]; then from=$(cd "$from" && pwd); fi
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(git rev-parse --show-toplevel 2>/dev/null) || {
   echo "not in a git repository: run this from the project's checkout" >&2; exit 1; }
@@ -46,9 +70,11 @@ me() {
 }
 
 if [ -e "$dir/.git" ]; then
-  echo "$dir is a clone already, on $(git -C "$dir" symbolic-ref --short HEAD 2>/dev/null \
-    || echo 'no branch'), from $(git -C "$dir" remote get-url origin 2>/dev/null \
-    || echo 'no origin'): nothing to do"
+  on=$(git -C "$dir" symbolic-ref --short HEAD 2>/dev/null) || on="no branch"
+  if url=$(git -C "$dir" remote get-url origin 2>/dev/null)
+  then echo "$dir is a clone already, on $on, from $url: nothing to do"
+  else echo "$dir is a repository already, on $on, with no origin: nothing to do"
+  fi
   me
   exit 0
 fi
@@ -59,8 +85,12 @@ if [ -n "$(git ls-files -- "$dir" | head -1)" ]; then
   echo "branch). CHANGELOG.md, 2.0.0, has the move." >&2
   exit 1
 fi
-url=$(git remote get-url origin 2>/dev/null) || url=$root
-if git ls-remote --exit-code --heads "$url" "$branch" > /dev/null 2>&1; then exists=1
+if [ -n "$from" ]; then url=$from
+else url=$(git remote get-url origin 2>/dev/null) || url=$root
+fi
+# With --no-remote the issues are in no other repository: none is looked at.
+if [ $remote = 1 ] \
+  && git ls-remote --exit-code --heads "$url" "$branch" > /dev/null 2>&1; then exists=1
 else exists=0
 fi
 
@@ -71,7 +101,7 @@ if [ $new = 1 ]; then
   fi
   mkdir -p "$dir/open/unassigned" "$dir/closed"
   git init -q -b "$branch" "$dir"
-  git -C "$dir" remote add origin "$url"
+  if [ $remote = 1 ]; then git -C "$dir" remote add origin "$url"; fi
   [ -e "$dir/.gitignore" ] || printf '/ME.md\n/TODO.md\n/locks/\n/mocks/\n' > "$dir/.gitignore"
   [ -e "$dir/PROJECT.md" ] || cp "$here/PROJECT.template.md" "$dir/PROJECT.md"
   [ -e "$dir/checks.sh" ] || printf '%s\n' \
@@ -82,17 +112,24 @@ if [ $new = 1 ]; then
   git -C "$dir" add .gitignore PROJECT.md checks.sh open/unassigned/.gitkeep closed/.gitkeep
   git -C "$dir" commit -q -m "The issues directory, for the Darais Issues Workflow"
   echo "$dir is a new repository, on a new branch \`$branch\`, with its first commit"
-  if git -C "$dir" push -q -u origin "$branch"; then
+  if [ $remote = 0 ]; then
+    echo "it has no remote: nothing is pushed, and $dir is the one copy of the issues"
+  elif git -C "$dir" push -q -u origin "$branch"; then
     echo "pushed to $url"
   else
     echo "NOT pushed: run \`git -C $dir push -u origin $branch\` when $url can be reached" >&2
   fi
   echo "next: fill in $dir/PROJECT.md (the people, the branches, the full checks) and"
-  echo "$dir/checks.sh, write your folder name in $dir/ME.md, and commit and push in $dir"
+  echo "$dir/checks.sh, write your folder name in $dir/ME.md, and commit$(
+    [ $remote = 0 ] || echo ' and push') in $dir"
 elif [ $exists = 0 ]; then
   echo "no branch \`$branch\` at $url" >&2
   echo "For a project that is new to the workflow, --new starts one. For a project whose" >&2
   echo "issues are still in its development branch, CHANGELOG.md, 2.0.0, has the move." >&2
+  if [ -z "$from" ]; then
+    echo "For a project whose issues are in a repository of their own, --from <url> clones" >&2
+    echo "them: the project's COLLABORATION.md has its URL." >&2
+  fi
   exit 1
 elif [ ! -e "$dir" ]; then
   git clone -q --single-branch --branch "$branch" "$url" "$dir"
@@ -116,6 +153,8 @@ else
 fi
 
 if ! git check-ignore -q "$dir/PROJECT.md"; then
-  echo "NOTE: this branch doesn't ignore $dir: add the line /$dir/ to $root/.gitignore" >&2
+  echo "NOTE: this branch doesn't ignore $dir: add the line /$dir/ to $root/.gitignore," >&2
+  echo "or, to keep it out of the project's repository, to $(git rev-parse --git-path \
+    info/exclude)" >&2
 fi
 me
