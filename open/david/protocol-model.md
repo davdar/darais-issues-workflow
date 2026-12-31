@@ -1,5 +1,5 @@
-[x] Ready for Owner
-[ ] Ready for Agent
+[ ] Ready for Owner
+[x] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -187,5 +187,39 @@ where it is a check that the script should make (2, 6, 7, 9, 12, 14).
 
 ---------------------------------------------
 RESPONSE FROM DAVID
+
+First, please number the diagrams with two digits, so 01, 02, etc., so that they
+display in order when I sort the directory by name. And then also create one pdf
+that has all of the diagrams included as pages within it.
+
+Second... I want to have fewer diagrams. Some of the diagrams are hierarchical,
+and a hierarchical diagram would be better than two separate diagrams. Ideally
+the hierarchical nature would be depicted visually, e.g., a square background
+around all of the nodes in super-state A, a separate square background for
+super-state B, etc. Also, I'd like all diagrams that follow the lifecycle of an
+"issue" to be in one diagram (e.g., with hierarchical structure), the lifecycle
+of a "project" (or "repo", with dev->release structure, etc) in another, etc.
+
+Think about how to consolidate these into a smaller number of diagrams that are
+more intuitive, following the essential objects in the protocol.
+
+> ### Questions
+> 
+> 1. **The fifth machine, a round: keep it?** I recommend yes: without it the order of a
+>    round, and the two `skill` settings, have no place in the model.
+
+Yes, keep it.
+
+> 2. **The findings: which of the recommended answers are yes?** By number is enough ("all",
+>    "all but 4 and 13", or a different answer for one). I then make the issues, grouped.
+>    Unanswered ones stay marked in the model as they are.
+
+Yes to all.
+
+> 3. **Next for this branch: bring it to 3.1.0 and ask for its merge, with the findings
+>    still open in it?** I recommend yes: the model is of the workflow as it is, the findings
+>    are part of what it says, and each one is struck from it when its change merges.
+
+Yes.
 
 ---------------------------------------------
