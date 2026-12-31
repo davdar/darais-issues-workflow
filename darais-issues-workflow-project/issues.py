@@ -187,10 +187,11 @@ directory nor a config.yaml):
 
     skill [--checkout PATH]
         Print the copy's folder, its version, the commit and the URL it
-        was taken from, the project's `skill.update`, and whether the
-        copy was edited here, with the files: `changed`, `missing` or
-        `added`. The folder is PATH, else config.yaml's `skill.checkout`,
-        else skills/darais-issues-workflow-project.
+        was taken from, config.yaml's `skill.url` where that is another
+        URL, the project's `skill.update`, and whether the copy was
+        edited here, with the files: `changed`, `missing` or `added`. The
+        folder is PATH, else config.yaml's `skill.checkout`, else
+        skills/darais-issues-workflow-project.
     skill take <commit> [--checkout PATH] [--url URL] [--discard-edits]
         Make the copy, or replace it, with the skill of that commit, a
         release that this repository has already, fetched by a command of
@@ -200,8 +201,8 @@ directory nor a config.yaml):
             issues.py skill take FETCH_HEAD
 
         It writes the copy's file SOURCE too, which says what the copy is
-        of: the URL (--url, else the old copy's, else config.yaml's
-        `skill.url`), the commit, the version, and each file's SHA-256.
+        of: the URL (--url, else config.yaml's `skill.url`, else the old
+        copy's), the commit, the version, and each file's SHA-256.
         It prints the versions, the files added, changed and removed, and
         the commit that is left to make. It commits nothing, and neither
         fetches nor pushes. Refused, changing nothing: for a commit that
@@ -2347,6 +2348,10 @@ def show_skill(checkout):
         edits = differences(source.files, copied_files(folder), "missing")
         print(f"copy: {folder}\nversion: {source.version}\ncommit: {source.commit}\n"
               f"url: {source.url}")
+        url = clean_settings().get("skill.url", source.url)
+        if url != source.url:
+            print(f"skill.url: {url} ({in_issues('config.yaml')} has another URL than the "
+                  f"copy's: the next version is taken from there)")
     print("update: " + clean_settings().get(
         "skill.update", f"not set ({in_issues('config.yaml')} is missing, or isn't right)"))
     if source is not None:
@@ -2394,10 +2399,12 @@ def release_files(commit):
 
 
 def skill_url(given, source):
-    url = given or (source.url if source else clean_settings().get("skill.url"))
+    """The URL that a take uses, and records. The settings come before the old copy's SOURCE, so
+    that a project that changes its `skill.url` takes its next version from there."""
+    url = given or clean_settings().get("skill.url") or (source.url if source else None)
     if not url:
-        sys.exit(f"nothing says what the URL of the skill's repository is (no {SOURCE}, and no "
-                 f"`skill.url` in {in_issues('config.yaml')}): give it with `--url <url>`")
+        sys.exit(f"nothing says what the URL of the skill's repository is (no `skill.url` in "
+                 f"{in_issues('config.yaml')}, and no {SOURCE}): give it with `--url <url>`")
     return url
 
 

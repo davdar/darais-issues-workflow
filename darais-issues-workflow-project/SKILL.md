@@ -1396,7 +1396,8 @@ person's Agents apart, and are local to one machine.)
 - **`issues.py skill`** says what the project's copy of this skill is
   (see "Keeping this skill current"), in a line each: its folder
   (`copy:`), its `version:`, the `commit:` and the `url:` that it was
-  taken from, as the copy's `SOURCE` has them, the project's
+  taken from, as the copy's `SOURCE` has them, the settings' `skill.url`
+  (`skill.url:`), only where that is another URL, the project's
   `skill.update` (`update:`), and whether the copy was edited here:
   `edited here: no`, or a line for each file that is `changed`, `missing`
   or `added` against what `SOURCE` lists. A folder with no copy in it,
@@ -1421,11 +1422,11 @@ person's Agents apart, and are local to one machine.)
   that it made; and a copy that was edited here, unless with
   `--discard-edits`, which puts the release in the place of the edits
   too. The commit that the copy is of already changes nothing, and it
-  says so. The URL that `SOURCE` gets is `--url URL`, else the one that
-  it had, else `skill.url`: so a project that changes its `skill.url`
-  takes its next version with `--url`. **`issues.py skill take --fetch`**
-  fetches by itself, then takes: it is for a person, as `assign --sync`
-  is, and `make skill-update` runs it.
+  says so. The URL that `SOURCE` gets is `--url URL`, else `skill.url`,
+  else the one that it had: so a project that changes its `skill.url`
+  takes its next version from there. **`issues.py skill take --fetch`**
+  fetches by itself, from that same URL, then takes: it is for a person,
+  as `assign --sync` is, and `make skill-update` runs it.
 
 Use `TODO` as the issue to lock `TODO.md`.
 

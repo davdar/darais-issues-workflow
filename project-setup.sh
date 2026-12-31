@@ -13,7 +13,8 @@
 #
 # - --url <url>: the skill's repository; without it, the `origin` of the clone
 #   that this script is in. <url> is whatever `git fetch` takes. The copy's file
-#   SOURCE records it, for the updates.
+#   SOURCE records it, and an update uses it where config.yaml has no
+#   `skill.url`.
 # - A copy that is there already stays as it is: a newer version is taken with
 #   `issues.py skill take` (`make skill-update`).
 # - A link that is right already is left alone. Anything else in a link's place

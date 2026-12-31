@@ -103,8 +103,9 @@ else can be done in it.
   copy and its `config.yaml` change together. The skill's own release
   branch is `main`, which is a fact about its repository and no setting.
 - **`issues.py skill`,** a new command, prints the copy's folder, its
-  version, the commit and the URL that it was taken from, the project's
-  `skill.update`, and whether the copy was edited here, with the files.
+  version, the commit and the URL that it was taken from, the settings'
+  `skill.url` where that is another URL, the project's `skill.update`,
+  and whether the copy was edited here, with the files.
 - **`issues.py skill take <commit>`,** a new command, replaces the copy
   with the project skill of a commit that the project's own repository
   has already, fetched by a plain command of its own (`git fetch <url>

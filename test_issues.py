@@ -4174,13 +4174,24 @@ class Skill(SkillCase):
         commit = self.first()
         self.assertEqual(self.run_skill(),
                          self.about(commit) + self.NOT_SET + "edited here: no\n")
-        self.put(self.a, "issues/config.yaml", CONFIG)
+        self.put(self.a, "issues/config.yaml",
+                 CONFIG.replace("git@example.com:d/skill.git", self.skill))
         self.assertEqual(self.run_skill(),
                          self.about(commit) + "update: on-request\nedited here: no\n")
         # What Python and the Finder write is no edit.
         self.put(self.a, COPY + "/sub/__pycache__/x.pyc", "x")
         self.put(self.a, COPY + "/sub/.DS_Store", "x")
         self.assertIn("edited here: no\n", self.run_skill())
+
+    def test_settings_with_another_url(self):
+        commit = self.first()
+        self.put(self.a, "issues/config.yaml", CONFIG)
+        self.assertEqual(self.run_skill(), self.about(commit) + (
+            "skill.url: git@example.com:d/skill.git (issues/config.yaml has another URL than the "
+            "copy's: the next version is taken from there)\n"
+            "update: on-request\nedited here: no\n"))
+        # With no copy, there is no other URL.
+        self.assertNotIn("skill.url", self.run_skill("--checkout", "tools/none"))
 
     def test_an_edited_copy(self):
         commit = self.first()
@@ -4396,17 +4407,33 @@ Left to do, from the project's root, on its development branch:
     def test_the_url(self):
         self.release("4.0.0")
         self.unchanged(fails="give it with `--url <url>`")
-        # The settings', then the old copy's, then the option's.
+        # The settings', for a first copy; the old copy's, with no settings or with some that
+        # aren't right; and the option's, before both.
         self.put(self.a, "issues/config.yaml", CONFIG)
         self.take()
         self.assertEqual(self.recorded(), "url: git@example.com:d/skill.git")
-        self.put(self.a, "issues/config.yaml", CONFIG.replace("d/skill.git", "other.git"))
+        self.put(self.a, "issues/config.yaml", "---\n")
         self.release("4.0.1")
         self.take()
         self.assertEqual(self.recorded(), "url: git@example.com:d/skill.git")
+        os.remove(os.path.join(self.a, "issues/config.yaml"))
         self.release("4.0.2")
+        self.take()
+        self.assertEqual(self.recorded(), "url: git@example.com:d/skill.git")
+        self.put(self.a, "issues/config.yaml", CONFIG)
+        self.release("4.0.3")
         self.take("--url", "https://example.com/new")
         self.assertEqual(self.recorded(), "url: https://example.com/new")
+
+    def test_the_settings_url_comes_before_the_old_copys(self):
+        self.first()
+        self.put(self.a, "issues/config.yaml", CONFIG)
+        # The commit that the copy is of already changes nothing, the URL included.
+        self.assertIn("up to date", self.take())
+        self.assertEqual(self.recorded(), f"url: {self.skill}")
+        self.release("4.1.0")
+        self.take()
+        self.assertEqual(self.recorded(), "url: git@example.com:d/skill.git")
 
     def test_the_folder(self):
         self.release("4.0.0")
@@ -4473,6 +4500,18 @@ Left to do, from the project's root, on its development branch:
         nowhere = os.path.join(self.root, "nowhere")
         self.run_skill("take", "--fetch", "--url", nowhere,
                        fails=f"`git fetch {nowhere} main` failed: nothing was changed")
+
+    def test_fetch_from_the_settings_url(self):
+        self.first()
+        # The skill's repository has moved, and only the new one has the next release.
+        moved = os.path.join(self.root, "moved.git")
+        self.release("4.1.0")
+        self.git(self.root, "clone", "-q", "--bare", self.skill, moved)
+        self.git(self.skill, "reset", "-q", "--hard", "HEAD~1")
+        self.put(self.a, "issues/config.yaml",
+                 CONFIG.replace("git@example.com:d/skill.git", moved))
+        self.assertIn("4.0.0 → 4.1.0\n", self.run_skill("take", "--fetch"))
+        self.assertEqual(self.recorded(), f"url: {moved}")
 
     @unittest.skipUnless(shutil.which("make"), "no make")
     def test_make_skill_update(self):
