@@ -157,4 +157,60 @@ One issue can't carry all of this. With your yes, this issue stays open as the p
 ---------------------------------------------
 RESPONSE FROM DAVID
 
+> ### Questions
+> 
+> 1. **The scope of the model: the three machines above?** I recommend yes, and leaving
+>    releases out: how a release is cut is each project's own (`SKILL.md` has only three rules
+>    for it), so it would be a transition "a person asks for a release" with nothing inside.
+
+Yes, and include releases, even if it is just the one simple transition in the
+protocol.
+
+> 2. **How strictly is the Rust model kept true?** You wrote that it needn't run. Three levels:
+>    - **(a) Text only:** nothing checks it. It can drift into pseudo-code that no compiler
+>      would take.
+>    - **(b) It compiles:** the full checks type-check it (`cargo check`, nothing is run). The
+>      compiler then enforces what Rust is good for here: a `match` over the states that
+>      misses a case is an error. The cost is a Rust toolchain for whoever runs this
+>      project's full checks. The skill's users need none: they never build it.
+>    - **(c) It compiles, and a test compares it with the script:** the names of the model's
+>      states and transitions are checked against the script's own table of them.
+> 
+>    I recommend (b) now, and deciding (c) with `protocol-cli`. (b) is a new dependency of
+>    this project's checks, so it is yours to allow.
+
+Yes, (b) for now. If you think you could do (c) without making it any less human
+readable, we could go for (c) now as well. And I agree we should grow this into
+(c) eventually.
+
+> 3. **The diagrams: Mermaid, in `PROTOCOL.md`?** GitHub renders it on the branch's page, and
+>    its source is text that reads acceptably raw and diffs line by line. The alternatives are
+>    Graphviz (better layout, but a picture has to be made and committed) and plain ASCII
+>    (readable anywhere, tedious to keep right). I recommend Mermaid, one diagram per machine.
+>    I can't render one here, so you would look at it on GitHub.
+
+Yes, let's do Mermaid. Do you have any way of converting Mermaid to pdf? I'd
+like you to do that as you create mocks of things (in addition to the raw
+Mermaid format).
+
+> 4. **The pulls and pushes, and the sandbox.** This decides how much one command can do. In
+>    your setup an Agent's script can't reach a remote: the sandbox lets only a plain `git
+>    pull` or `git push` through, which is why `issues.py` never pulls or pushes and a round's
+>    first step is six commands. Three ways:
+>    - **(a) As now:** the script does what is local, and prints the plain git command that
+>      comes next, for the Agent to run. Nothing to change in your settings, and a step stays
+>      several commands.
+>    - **(b) The whole script outside the sandbox:** one setting excludes it, and a step is
+>      one command. But then all of it runs unsandboxed, the full checks included, which run
+>      the project's own code.
+>    - **(c) Two scripts:** the main one stays in the sandbox, and a small second one does
+>      nothing but the pulls and pushes that the protocol calls for, as the config says. Only
+>      that one is excluded from the sandbox. It can't force a push, and it refuses a push
+>      that the protocol's state doesn't allow.
+> 
+>    I recommend (c). It needs one change to your settings, which I'd give you as exact JSON
+>    when it is built.
+> 5. **The split above, and its order:** `protocol-model`, then `config-yaml`, then
+>    `protocol-cli`, with this issue as their parent?
+
 ---------------------------------------------
