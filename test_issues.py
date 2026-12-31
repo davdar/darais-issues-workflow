@@ -6,14 +6,16 @@ issues.py on it as a command, with --dir, as an agent or a person would.
 
 The tests that need a git repository (`assign` on tracked files, `assign
 --sync` against a bare "remote" with two clones, `migrate` with `git mv`,
-`commit`, `log`, `close`, `mocks`, issues-setup.sh, which makes the issues
-directory's clone, and the Makefile's pull and push of the issues) skip
+`commit`, `log`, `close`, `mocks`, `skill`, issues-setup.sh, which makes the
+issues directory's clone, project-setup.sh, update.sh, and the Makefile's
+pull and push of the issues) skip
 themselves where no repository can be made: where `git init` fails in a
 temporary folder, as in a sandbox that may not write a repository's hooks and
 config, or where there is no git. Elsewhere they all run. The test of `log` to
 a terminal skips itself where no pseudo-terminal can be made, as in a sandbox.
 """
 
+import hashlib
 import importlib.util
 import os
 import re
@@ -34,6 +36,7 @@ TEMPLATE = os.path.join(PROJECT, "config.template.yaml")
 FULL_CHECKS = os.path.join(PROJECT, "full-checks.sh")
 UPDATE = os.path.join(ROOT, "update.sh")
 WATCH = os.path.join(PROJECT, "watch.sh")
+PROJECT_SETUP = os.path.join(ROOT, "project-setup.sh")
 MAKEFILE = os.path.join(PROJECT, "Makefile")
 SH = shutil.which("sh") or "/bin/sh"
 
@@ -3805,6 +3808,22 @@ class Setup(SetupCase):
         self.assertIn("has a branch `issues` already", self.setup(c, "--new", fails=True).stderr)
         self.assertFalse(os.path.exists(os.path.join(c, "issues")))
 
+    def test_new_in_a_projects_copy_of_the_skill_fills_in_its_url(self):
+        a = self.checkout("a")
+        skill = os.path.join(a, "skills/darais-issues-workflow-project")
+        shutil.copytree(PROJECT, skill, ignore=shutil.ignore_patterns("__pycache__"))
+        self.put(skill, "SOURCE", "url: git@example.com:d/skill.git\ncommit: x\n")
+        result = subprocess.run(["sh", os.path.join(skill, "issues-setup.sh"), "--new"], cwd=a,
+                                env=self.env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        text = self.get(a, "issues/config.yaml")
+        self.assertIn("\n  url: git@example.com:d/skill.git\n", text)
+        # Nothing else is filled in with it, and without SOURCE it is left to fill in.
+        self.assertEqual(text.count("d/skill.git"), 1)
+        self.setup(self.checkout("b"), "--new", "--no-remote")
+        self.assertIn("\n  url: <the URL of the skill's repository>\n",
+                      self.get(self.root, "b/issues/config.yaml"))
+
     def test_new_says_when_the_development_branch_does_not_ignore_the_folder(self):
         a = self.checkout("a")
         self.put(a, ".gitignore", "")
@@ -4050,56 +4069,618 @@ class FullChecks(SetupCase):
         self.assertIn("no commit issue/y", self.stderr)
 
 
+COPY = "skills/darais-issues-workflow-project"
+
+
+class SkillCase(SetupCase):
+    """Besides the project and its checkout `a`: a repository that stands in for the skill's,
+    with small files, whose branch `main` has its releases."""
+
+    # The files of its first release, but for the two that have its version.
+    FILES = {"issues.py": "print('one')\n", "tool.sh": "echo one\n", "sub/deep/note.md": "one\n"}
+
+    def setUp(self):
+        super().setUp()
+        self.a = self.checkout("a")
+        self.skill = os.path.join(self.root, "skill")
+        self.git(self.root, "init", "-q", "-b", "main", self.skill)
+
+    def commit(self, files, executable=("tool.sh",)):
+        """A commit of the skill's repository, with just these files in the project skill's
+        folder."""
+        folder = os.path.join(self.skill, "darais-issues-workflow-project")
+        shutil.rmtree(folder, True)
+        self.put(self.skill, "README.md", "The skill's own.\n")
+        for relative, text in files.items():
+            self.put(folder, relative, text)
+            if relative in executable:
+                os.chmod(os.path.join(folder, relative), 0o755)
+        self.git(self.skill, "add", "-A")
+        self.git(self.skill, "commit", "-q", "--allow-empty", "-m", "a commit")
+        return self.git(self.skill, "rev-parse", "HEAD").strip()
+
+    def release(self, version, files=None, heading=None, **options):
+        return self.commit({
+            "SKILL.md": f"# A skill\n\nVersion {version}. More.\n",
+            "CHANGELOG.md": f"# Changes\n\n## {heading or version + ' (2027-01-01)'}\n\nWhat.\n",
+            **(self.FILES if files is None else files)}, **options)
+
+    def run_skill(self, *args, fails=None, cwd=None):
+        """`issues.py skill` in the project's root: what it prints, or, when it is to fail
+        saying something, what it says."""
+        result = subprocess.run([sys.executable, SCRIPT, "skill", *args], cwd=cwd or self.a,
+                                env=self.env, capture_output=True, text=True, timeout=60)
+        if fails is None:
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            return result.stdout
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertIn(fails, result.stderr)
+        return result.stderr
+
+    def take(self, *args, **options):
+        self.git(self.a, "fetch", "-q", self.skill, "main")
+        return self.run_skill("take", "FETCH_HEAD", *args, **options)
+
+    def first(self, version="4.0.0"):
+        """A first copy, of a release of that version."""
+        commit = self.release(version)
+        self.take("--url", self.skill)
+        return commit
+
+    def tree(self, folder):
+        """The files below a folder: {path: (bytes, whether it is executable)}."""
+        found = {}
+        for directory, _, names in os.walk(folder):
+            for name in names:
+                path = os.path.join(directory, name)
+                with open(path, "rb") as f:
+                    found[os.path.relpath(path, folder)] = (
+                        f.read(), bool(os.stat(path).st_mode & stat.S_IXUSR))
+        return found
+
+    def files(self):
+        """The files of the copy: {path: (text, whether it is executable)}."""
+        return {path: (content.decode(), executable) for path, (content, executable)
+                in self.tree(os.path.join(self.a, COPY)).items()}
+
+    def unchanged(self, *args, fails):
+        """`skill take` is refused, and leaves the project as it was, with its .git."""
+        self.git(self.a, "fetch", "-q", self.skill, "main")
+        before = self.tree(self.a)
+        message = self.run_skill("take", "FETCH_HEAD", *args, fails=fails)
+        self.assertEqual(self.tree(self.a), before)
+        return message
+
+
+@needs_git
+class Skill(SkillCase):
+    """`skill`, which says what the project's copy of the skill is."""
+
+    NOT_SET = "update: not set (issues/config.yaml is missing, or isn't right)\n"
+
+    def test_no_copy(self):
+        self.assertEqual(self.run_skill(), f"copy: none in {COPY}\n" + self.NOT_SET)
+
+    def test_a_folder_that_is_no_copy(self):
+        self.put(self.a, COPY + "/SKILL.md", "mine\n")
+        self.assertEqual(self.run_skill(), "copy: none that `issues.py skill take` made: "
+                         f"{COPY} has files, and no SOURCE\n" + self.NOT_SET)
+
+    def about(self, commit):
+        return f"copy: {COPY}\nversion: 4.0.0\ncommit: {commit}\nurl: {self.skill}\n"
+
+    def test_a_fresh_copy(self):
+        commit = self.first()
+        self.assertEqual(self.run_skill(),
+                         self.about(commit) + self.NOT_SET + "edited here: no\n")
+        self.put(self.a, "issues/config.yaml", CONFIG)
+        self.assertEqual(self.run_skill(),
+                         self.about(commit) + "update: on-request\nedited here: no\n")
+        # What Python and the Finder write is no edit.
+        self.put(self.a, COPY + "/sub/__pycache__/x.pyc", "x")
+        self.put(self.a, COPY + "/sub/.DS_Store", "x")
+        self.assertIn("edited here: no\n", self.run_skill())
+
+    def test_an_edited_copy(self):
+        commit = self.first()
+        folder = os.path.join(self.a, COPY)
+        self.put(folder, "issues.py", "print('mine')\n")
+        os.remove(os.path.join(folder, "sub/deep/note.md"))
+        self.put(folder, "sub/a new one.md", "mine\n")
+        os.chmod(os.path.join(folder, "tool.sh"), 0o644)
+        os.symlink("sub", os.path.join(folder, "link"))
+        self.assertEqual(self.run_skill(), self.about(commit) + self.NOT_SET + """\
+edited here:
+    changed  issues.py
+    added    link
+    added    sub/a new one.md
+    missing  sub/deep/note.md
+    changed  tool.sh
+""")
+
+    def test_an_executable_bit_that_was_added(self):
+        self.first()
+        os.chmod(os.path.join(self.a, COPY, "issues.py"), 0o755)
+        self.assertTrue(self.run_skill().endswith("edited here:\n    changed  issues.py\n"))
+
+    def test_the_folder(self):
+        self.release("4.0.0")
+        self.take("--url", self.skill, "--checkout", "tools/skill")
+        self.assertIn(f"copy: none in {COPY}\n", self.run_skill())
+        self.assertIn("copy: tools/skill\n", self.run_skill("--checkout", "tools/skill/"))
+        self.put(self.a, "issues/config.yaml", CONFIG.replace(COPY, "tools/skill"))
+        self.assertIn("copy: tools/skill\n", self.run_skill())
+        self.assertIn(f"copy: none in {COPY}\n", self.run_skill("--checkout", COPY))
+        for path in ("/tmp/skill", "../skill", "a/../../skill"):
+            self.run_skill("--checkout", path, fails="a path from the project's root")
+
+    def test_a_source_that_is_not_right(self):
+        self.first()
+        text = self.get(self.a, COPY + "/SOURCE")
+        for wrong in ("", text.replace("commit: ", "commit: x"), text + "more\n",
+                      "<<<<<<< ours\n" + text):
+            self.put(self.a, COPY + "/SOURCE", wrong)
+            self.run_skill(fails=f"{COPY}/SOURCE isn't as `issues.py skill take` writes it")
+
+    def test_only_in_the_root_of_a_project(self):
+        os.makedirs(os.path.join(self.a, "sub"))
+        for args in ((), ("take", "HEAD"), ("take", "--fetch")):
+            self.run_skill(*args, cwd=os.path.join(self.a, "sub"),
+                           fails="has no .git: run this from the project's root")
+
+    def test_usage(self):
+        for args in (["give"], ["take"], ["take", "a", "b"], ["take", "a", "--fetch"], ["--fetch"],
+                     ["--url", "x"], ["take", "a", "--url"], ["take", "a", "--old"],
+                     ["take", "a", "--url", "x", "--url", "y"]):
+            self.run_skill(*args, fails="issues.py [--dir DIR] <command>")
+
+
+@needs_git
+class SkillTake(SkillCase):
+    """`skill take`."""
+
+    def test_a_first_copy(self):
+        commit = self.release("4.0.0")
+        refs = self.git(self.a, "for-each-ref")
+        head = self.git(self.a, "rev-parse", "HEAD")
+        self.assertEqual(self.take("--url", self.skill), f"""\
+{COPY}: 4.0.0, new
+commit {commit}
+    added    CHANGELOG.md
+    added    SKILL.md
+    added    issues.py
+    added    sub/deep/note.md
+    added    tool.sh
+Left to do, from the project's root, on its development branch:
+    git add {COPY}
+    git commit -m "darais-issues-workflow: 4.0.0"
+""")
+        files = self.files()
+        source = files.pop("SOURCE")
+        self.assertEqual(files, {
+            "SKILL.md": ("# A skill\n\nVersion 4.0.0. More.\n", False),
+            "CHANGELOG.md": ("# Changes\n\n## 4.0.0 (2027-01-01)\n\nWhat.\n", False),
+            "issues.py": ("print('one')\n", False), "tool.sh": ("echo one\n", True),
+            "sub/deep/note.md": ("one\n", False)})
+        lines = "".join(
+            f"  {hashlib.sha256(files[name][0].encode()).hexdigest()}  {name}"
+            f"{'  x' if name == 'tool.sh' else ''}\n" for name in sorted(files))
+        self.assertEqual(source, (f"url: {self.skill}\ncommit: {commit}\nversion: 4.0.0\n"
+                                  f"files:\n{lines}", False))
+        # Nothing is committed or staged, no ref is new, and nothing else is left behind.
+        self.assertEqual(self.git(self.a, "for-each-ref"), refs)
+        self.assertEqual(self.git(self.a, "rev-parse", "HEAD"), head)
+        self.assertEqual(self.git(self.a, "status", "--porcelain"), "?? skills/\n")
+        self.assertEqual(os.listdir(os.path.join(self.a, "skills")), [os.path.basename(COPY)])
+
+    def test_an_update(self):
+        self.first()
+        self.git(self.a, "add", "skills")
+        self.git(self.a, "commit", "-q", "-m", "the skill")
+        commit = self.release("4.10.0", {"issues.py": "print('two')\n", "tool.sh": "echo one\n",
+                                         "new/run.sh": "echo new\n"},
+                              executable=("tool.sh", "new/run.sh"))
+        self.assertEqual(self.take(), f"""\
+{COPY}: 4.0.0 → 4.10.0
+commit {commit}
+    changed  CHANGELOG.md
+    changed  SKILL.md
+    changed  issues.py
+    added    new/run.sh
+    removed  sub/deep/note.md
+Left to do, from the project's root, on its development branch:
+    git add {COPY}
+    git commit -m "darais-issues-workflow: 4.0.0 → 4.10.0"
+""")
+        files = self.files()
+        self.assertEqual(sorted(files), ["CHANGELOG.md", "SKILL.md", "SOURCE", "issues.py",
+                                         "new/run.sh", "tool.sh"])
+        self.assertEqual(files["issues.py"], ("print('two')\n", False))
+        self.assertEqual(files["new/run.sh"], ("echo new\n", True))
+        self.assertEqual(files["tool.sh"], ("echo one\n", True))
+        self.assertFalse(os.path.exists(os.path.join(self.a, COPY, "sub")))
+        self.assertIn("edited here: no\n", self.run_skill())
+        # The versions are compared as numbers: 4.9.0 is older than 4.10.0.
+        self.release("4.9.0")
+        self.unchanged(fails="has version 4.10.0, and ")
+        # An executable bit alone is a change too.
+        self.release("4.11.0", {"issues.py": "print('two')\n", "tool.sh": "echo one\n",
+                                "new/run.sh": "echo new\n"}, executable=("new/run.sh",))
+        self.assertIn("    changed  tool.sh\n", self.take())
+        self.assertFalse(self.files()["tool.sh"][1])
+
+    def test_the_same_commit_again(self):
+        commit = self.first()
+        before = self.files()
+        for args in ((), ("--discard-edits",)):
+            self.assertEqual(self.take(*args), f"{COPY}: 4.0.0, up to date (commit {commit})\n")
+        self.assertEqual(self.files(), before)
+
+    def test_an_older_version(self):
+        self.first("4.1.0")
+        self.release("4.0.9")
+        self.assertIn("is an older one, 4.0.9: nothing was changed",
+                      self.unchanged(fails=f"{COPY} has version 4.1.0"))
+
+    def test_no_such_commit(self):
+        self.run_skill("take", "FETCH_HEAD", "--url", "x",
+                       fails="no commit FETCH_HEAD in this repository")
+
+    def test_a_commit_that_is_no_release(self):
+        # The project's own commit, which has nothing of the skill.
+        self.run_skill("take", "HEAD", "--url", "x",
+                       fails="it has no darais-issues-workflow-project/SKILL.md")
+        skill, log = "# A skill\n\nVersion 4.0.0. More.\n", "# Changes\n\n## 4.0.0 (2027-01-01)\n"
+        for files, saying in [
+                ({"SKILL.md": "# A skill\n", "CHANGELOG.md": log},
+                 "SKILL.md has no line that starts with `Version X.Y.Z.`"),
+                ({"SKILL.md": skill},
+                 "it has no darais-issues-workflow-project/CHANGELOG.md with a `## ` heading"),
+                ({"SKILL.md": skill, "CHANGELOG.md": "# Changes\n"}, "with a `## ` heading"),
+                ({"SKILL.md": skill, "CHANGELOG.md": log.replace("4.0.0", "4.0.1")},
+                 "SKILL.md is version 4.0.0, and the first heading of its CHANGELOG.md is "
+                 "`## 4.0.1 (2027-01-01)`"),
+                ({"SKILL.md": skill, "CHANGELOG.md": log, "a file": "x\n"}, "'a file' isn't a "
+                 "plain file with no space in its name")]:
+            self.commit(files)
+            self.unchanged("--url", self.skill, fails=saying)
+        # The development branch, once something has been merged into it since the release.
+        self.release("4.0.0", heading="Unreleased")
+        self.unchanged("--url", self.skill, fails="CHANGELOG.md is `## Unreleased`. The "
+                                                  "releases are on the branch `main`")
+        self.assertFalse(os.path.exists(os.path.join(self.a, "skills")))
+
+    def test_an_edited_copy(self):
+        commit = self.first()
+        folder = os.path.join(self.a, COPY)
+
+        def edit():
+            self.put(folder, "tool.sh", "echo mine\n")
+            self.put(folder, "mine/more.md", "mine\n")
+            os.remove(os.path.join(folder, "issues.py"))
+            os.chmod(os.path.join(folder, "tool.sh"), 0o444)
+
+        edit()
+        edits = "\n    missing  issues.py\n    added    mine/more.md\n    changed  tool.sh\n"
+        # The commit it is a copy of already: its files are put back.
+        self.assertIn(edits, self.unchanged(fails=f"{COPY} was edited here"))
+        said = self.take("--discard-edits")
+        self.assertIn(f"commit {commit}\n    added    issues.py\n    removed  mine/more.md\n"
+                      "    changed  tool.sh\n", said)
+        self.assertIn("edited here: no\n", self.run_skill())
+        self.assertFalse(os.path.exists(os.path.join(folder, "mine")))
+        # Another version.
+        edit()
+        self.release("4.1.0")
+        self.assertIn(edits, self.unchanged(fails=f"{COPY} was edited here"))
+        self.assertIn("4.0.0 → 4.1.0\n", self.take("--discard-edits"))
+        self.assertEqual(self.files()["tool.sh"], ("echo one\n", True))
+        self.assertIn("edited here: no\n", self.run_skill())
+
+    def test_a_folder_that_is_no_copy(self):
+        self.release("4.0.0")
+        self.put(self.a, COPY + "/mine.md", "mine\n")
+        for args in ((), ("--discard-edits",)):
+            self.unchanged("--url", self.skill, *args, fails=f"{COPY} has files, and no SOURCE")
+        # With nothing in it, it is taken for none.
+        os.remove(os.path.join(self.a, COPY, "mine.md"))
+        self.put(self.a, COPY + "/.DS_Store", "x")
+        self.assertIn(f"{COPY}: 4.0.0, new\n", self.take("--url", self.skill))
+        self.put(self.a, "a-file", "x\n")
+        self.unchanged("--url", self.skill, "--checkout", "a-file", fails="a-file is a file")
+
+    def recorded(self):
+        return self.get(self.a, COPY + "/SOURCE").splitlines()[0]
+
+    def test_the_url(self):
+        self.release("4.0.0")
+        self.unchanged(fails="give it with `--url <url>`")
+        # The settings', then the old copy's, then the option's.
+        self.put(self.a, "issues/config.yaml", CONFIG)
+        self.take()
+        self.assertEqual(self.recorded(), "url: git@example.com:d/skill.git")
+        self.put(self.a, "issues/config.yaml", CONFIG.replace("d/skill.git", "other.git"))
+        self.release("4.0.1")
+        self.take()
+        self.assertEqual(self.recorded(), "url: git@example.com:d/skill.git")
+        self.release("4.0.2")
+        self.take("--url", "https://example.com/new")
+        self.assertEqual(self.recorded(), "url: https://example.com/new")
+
+    def test_the_folder(self):
+        self.release("4.0.0")
+        self.put(self.a, "issues/config.yaml", CONFIG.replace(COPY, "tools/one"))
+        self.assertIn("    git add tools/one\n", self.take())
+        self.assertIn("tools/two: 4.0.0, new\n", self.take("--checkout", "tools/two"))
+        self.assertEqual(sorted(os.listdir(os.path.join(self.a, "tools"))), ["one", "two"])
+        self.unchanged("--checkout", "../out", fails="a path from the project's root")
+        self.assertFalse(os.path.exists(os.path.join(self.a, "skills")))
+
+    def test_by_a_link_to_the_folder(self):
+        self.first()
+        link = os.path.join(self.a, "link")
+        os.symlink(COPY, link)
+        self.release("4.1.0")
+        self.assertIn("link: 4.0.0 → 4.1.0\n", self.take("--checkout", "link"))
+        self.assertTrue(os.path.islink(link))
+        self.assertIn("version: 4.1.0\n", self.run_skill())
+
+    def test_settings_that_are_not_right(self):
+        # Those of a project that is still to be moved from 3.x, and a file that can't be read.
+        old = CONFIG.replace(f"  checkout: {COPY}\n  url: git@example.com:d/skill.git\n"
+                             "  update: on-request\n",
+                             "  checkout: ~/.claude/skills/darais-issues-workflow\n"
+                             "  kind: clone\n  updated-by: hook\n")
+        self.assertIn("kind: clone", old)
+        for number, text in enumerate((old, "---\n")):
+            self.put(self.a, "issues/config.yaml", text)
+            self.release(f"4.0.{number}")
+            if number == 0:
+                self.unchanged(fails="give it with `--url <url>`")
+            self.assertIn(f"{COPY}: ", self.take("--url", self.skill))
+            self.assertIn("update: not set", self.run_skill())
+        # No TODO.md is made, as the other commands make it.
+        self.assertEqual(os.listdir(os.path.join(self.a, "issues")), ["config.yaml"])
+
+    def test_the_real_script_from_the_copy_replaces_itself(self):
+        with open(SCRIPT) as f:
+            script = f.read()
+        self.release("4.0.0", {"issues.py": script})
+        self.take("--url", self.skill)
+        self.release("4.1.0", {"issues.py": script + "# More.\n"})
+        self.git(self.a, "fetch", "-q", self.skill, "main")
+        for said in ("4.0.0 → 4.1.0\n", "4.1.0, up to date"):
+            result = subprocess.run([sys.executable, COPY + "/issues.py", "skill", "take",
+                                     "FETCH_HEAD"], cwd=self.a, env=self.env, capture_output=True,
+                                    text=True, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(said, result.stdout)
+        self.assertTrue(self.files()["issues.py"][0].endswith("# More.\n"))
+
+    def test_fetch(self):
+        self.release("4.0.0")
+        refs = self.git(self.a, "for-each-ref")
+        self.run_skill("take", "--fetch", fails="give it with `--url <url>`")
+        self.assertIn(f"{COPY}: 4.0.0, new\n",
+                      self.run_skill("take", "--fetch", "--url", self.skill))
+        self.release("4.1.0")
+        # From the URL that the copy has.
+        self.assertIn("4.0.0 → 4.1.0\n", self.run_skill("take", "--fetch"))
+        self.assertIn("4.1.0, up to date", self.run_skill("take", "--fetch"))
+        self.assertEqual(self.git(self.a, "for-each-ref"), refs)
+        self.assertEqual(self.git(self.a, "status", "--porcelain"), "?? skills/\n")
+        nowhere = os.path.join(self.root, "nowhere")
+        self.run_skill("take", "--fetch", "--url", nowhere,
+                       fails=f"`git fetch {nowhere} main` failed: nothing was changed")
+
+    @unittest.skipUnless(shutil.which("make"), "no make")
+    def test_make_skill_update(self):
+        with open(SCRIPT) as f:
+            script = f.read()
+        self.release("4.0.0", {"issues.py": script})
+        self.take("--url", self.skill)
+        self.release("4.1.0", {"issues.py": script})
+        result = subprocess.run(["make", "-f", MAKEFILE, "skill-update"], cwd=self.a, env=self.env,
+                                capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("4.0.0 → 4.1.0\n", result.stdout)
+
+
+@needs_git
+class ProjectSetup(SkillCase):
+    """project-setup.sh, in a clone of the stand-in for the skill's repository, which has the
+    real issues.py."""
+
+    LINKS = [".claude/skills/darais-issues-workflow-project",
+             ".agents/skills/darais-issues-workflow-project"]
+
+    def setUp(self):
+        super().setUp()
+        with open(SCRIPT) as f:
+            script = f.read()
+        shutil.copy(PROJECT_SETUP, self.skill)
+        self.release("4.0.0", {"issues.py": script})
+        self.clone = os.path.join(self.root, "clone")
+        self.git(self.root, "clone", "-q", self.skill, self.clone)
+
+    def project_setup(self, *args, fails=None, cwd=None):
+        env = dict(self.env, GIT_CEILING_DIRECTORIES=self.root)
+        result = subprocess.run(["sh", os.path.join(self.clone, "project-setup.sh"), *args],
+                                cwd=cwd or self.a, env=env, capture_output=True, text=True,
+                                timeout=60)
+        if fails is None:
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        else:
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn(fails, result.stderr)
+        self.stderr = result.stderr
+        return result.stdout
+
+    def status(self):
+        return self.git(self.a, "status", "--porcelain", "-uall").splitlines()
+
+    def test_a_first_run_and_a_second(self):
+        said = self.project_setup()
+        self.assertEqual(self.stderr, "")
+        self.assertIn(f"{COPY}: 4.0.0, new\n", said)
+        self.assertNotIn("git commit", said)
+        self.assertIn(f"    git add {' '.join([COPY, *self.LINKS])}\n", said)
+        self.assertIn(f"    sh {COPY}/issues-setup.sh\n(with --new, ", said)
+        for link in self.LINKS:
+            self.assertEqual(os.readlink(os.path.join(self.a, link)), "../../" + COPY)
+            self.assertIn("Version 4.0.0.", self.get(self.a, link + "/SKILL.md"))
+        self.assertIn(f"url: {self.skill}\n", self.get(self.a, COPY + "/SOURCE"))
+        before = self.status()
+        self.assertEqual(before, sorted(["?? " + link for link in self.LINKS] + [
+            f"?? {COPY}/{name}" for name in ("CHANGELOG.md", "SKILL.md", "SOURCE", "issues.py")]))
+        # Again, when there is a newer release: it isn't this script's to take.
+        self.release("4.1.0")
+        files = self.files()
+        said = self.project_setup()
+        for path in (COPY, *self.LINKS):
+            self.assertIn(f"{path} is there already: left as it is\n", said)
+        self.assertEqual(self.files(), files)
+        self.assertEqual(self.status(), before)
+
+    def test_what_is_missing_is_made(self):
+        self.project_setup()
+        os.remove(os.path.join(self.a, self.LINKS[1]))
+        self.assertIn(f"{self.LINKS[1]} is a link to ../../{COPY}\n", self.project_setup())
+        self.assertTrue(os.path.islink(os.path.join(self.a, self.LINKS[1])))
+
+    def test_one_folder_of_links_is_a_link_to_the_other(self):
+        os.makedirs(os.path.join(self.a, ".claude/skills"))
+        os.makedirs(os.path.join(self.a, ".agents"))
+        os.symlink("../.claude/skills", os.path.join(self.a, ".agents/skills"))
+        self.project_setup()
+        for link in self.LINKS:
+            self.assertIn("Version 4.0.0.", self.get(self.a, link + "/SKILL.md"))
+
+    def test_something_else_in_a_links_place(self):
+        path = os.path.join(self.a, self.LINKS[1])
+        os.makedirs(path)
+        self.project_setup(fails=f"{self.LINKS[1]} is a folder, and not a link to ../../{COPY}")
+        os.rmdir(path)
+        self.put(self.a, self.LINKS[1], "x\n")
+        self.project_setup(fails=f"{self.LINKS[1]} is a file")
+        os.remove(path)
+        os.symlink("../elsewhere", path)
+        self.project_setup(fails=f"{self.LINKS[1]} is a link to ../elsewhere")
+        self.assertEqual(self.status(), ["?? " + self.LINKS[1]])
+
+    def test_a_folder_that_is_no_copy_stops_it_before_the_links(self):
+        self.put(self.a, COPY + "/mine.md", "mine\n")
+        self.project_setup(fails=f"{COPY} has files, and no SOURCE")
+        self.assertEqual(self.status(), [f"?? {COPY}/mine.md"])
+
+    def test_the_url(self):
+        # Another repository than the clone's.
+        other = os.path.join(self.root, "other.git")
+        self.git(self.root, "clone", "-q", "--bare", self.skill, other)
+        self.project_setup("--url", other)
+        self.assertIn(f"url: {other}\n", self.get(self.a, COPY + "/SOURCE"))
+        # Neither: a clone with no origin, then a folder that is no clone.
+        self.git(self.clone, "remote", "remove", "origin")
+        self.project_setup(fails="is no clone with an `origin`")
+        shutil.rmtree(os.path.join(self.clone, ".git"))
+        self.project_setup(fails="--url <url>")
+
+    def test_a_url_that_can_not_be_fetched(self):
+        self.project_setup("--url", os.path.join(self.root, "nowhere"),
+                           fails="failed: nothing was changed")
+        self.assertEqual(self.status(), [])
+
+    def test_only_in_the_root_of_a_checkout(self):
+        os.makedirs(os.path.join(self.a, "sub"))
+        for cwd in (os.path.join(self.a, "sub"), os.path.join(self.a, ".git"), self.root):
+            self.project_setup(cwd=cwd, fails="run this from the project's root")
+        self.assertEqual(self.status(), [])
+
+    def test_paths_that_git_ignores(self):
+        self.put(self.a, ".gitignore", "/issues/\n/.claude/\n")
+        self.project_setup()
+        self.assertIn(f"NOTE: git ignores {self.LINKS[0]}, which is meant to be committed",
+                      self.stderr)
+        self.assertEqual(self.stderr.count("NOTE"), 1)
+
+    def test_usage(self):
+        for args in (["--old"], ["--url"], ["--url", ""], ["--url", "--new"], ["more"]):
+            self.project_setup(*args, fails="usage: project-setup.sh [--url <url>]")
+        self.assertEqual(self.status(), [])
+
+
 @needs_git
 class Update(SetupCase):
-    """update.sh, the SessionStart hook: a copy of it beside a SKILL.md, in a folder that is no
-    clone, so that it has nothing to pull. It is run in checkouts of a project."""
+    """update.sh, what is left of the SessionStart hook: run from a clone of a repository that
+    stands in for the skill's, in checkouts of a project."""
 
-    LINE = ("darais-issues-workflow: checkout NOT updated (the pull failed: offline, or not a "
-            "clone?); skill version 9.8.7")
+    END = "remove it from ~/.claude/settings.json\n"
+    GO = "darais-issues-workflow: this SessionStart hook is no longer needed since 4.0.0: " + END
 
     def setUp(self):
         super().setUp()
         self.skill = os.path.join(self.root, "skill")
-        self.put(self.skill, "SKILL.md", "# A skill\n\nVersion 9.8.7. More.\n")
+        self.git(self.root, "init", "-q", "-b", "main", self.skill)
         shutil.copy(UPDATE, self.skill)
+        self.git(self.skill, "add", "-A")
+        self.git(self.skill, "commit", "-q", "-m", "one")
+        self.clone = os.path.join(self.root, "clone")
+        self.git(self.root, "clone", "-q", self.skill, self.clone)
         self.a = self.checkout("a")
 
+    def move(self, version):
+        """What it prints in a project of that version that has no copy of the skill."""
+        return (f"darais-issues-workflow: this project has the workflow of before 4.0.0 (its "
+                f"version {version}); since 4.0.0 the skill is a copy in the project, and \"make "
+                f"progress on issues\" starts the move. This SessionStart hook is no longer "
+                f"needed: " + self.END)
+
     def update(self, **variables):
-        # git looks for a repository no further up than the test's folder.
         env = dict(self.env, GIT_CEILING_DIRECTORIES=self.root, **variables)
-        result = subprocess.run(["sh", os.path.join(self.skill, "update.sh")], cwd=self.a,
+        result = subprocess.run(["sh", os.path.join(self.clone, "update.sh")], cwd=self.a,
                                 env=env, capture_output=True, text=True, timeout=20)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr, "")
         return result.stdout
 
-    def test_the_version_in_config_yaml(self):
+    def test_it_updates_its_clone_quietly(self):
+        self.git(self.skill, "commit", "-q", "--allow-empty", "-m", "two")
+        self.assertEqual(self.update(), "")
+        self.assertEqual(self.git(self.clone, "rev-parse", "HEAD"),
+                         self.git(self.skill, "rev-parse", "HEAD"))
+        # Where it can't, it says nothing of it.
+        self.git(self.clone, "remote", "remove", "origin")
+        self.assertEqual(self.update(), "")
+
+    def test_a_project_with_no_copy_of_the_skill(self):
         old = "- **Workflow version:** `1.2.3`, the version applied.\n"
-        for written in ("4.5.6", '"4.5.6"', "'4.5.6'  # applied", "  4.5.6"):
+        for written in ("3.1.0", '"3.1.0"', "'3.1.0'  # applied", "  3.1.0"):
             self.put(self.a, "issues/config.yaml", CONFIG.replace("2.12.0", written))
-            self.assertEqual(self.update(), f"{self.LINE}, this project's 4.5.6\n", written)
+            self.assertEqual(self.update(), self.move("3.1.0"), written)
             # PROJECT.md, if it is still there, says nothing any more.
             self.put(self.a, "issues/PROJECT.md", old)
+        self.put(self.a, "issues/config.yaml", "")
+        self.assertEqual(self.update(), self.move("unknown"))
         self.put(self.a, "elsewhere/config.yaml", CONFIG)
-        self.assertEqual(self.update(ISSUES_DIR="elsewhere"),
-                         f"{self.LINE}, this project's 2.12.0\n")
+        self.assertEqual(self.update(ISSUES_DIR="elsewhere"), self.move("2.12.0"))
 
-    def test_the_version_in_project_md_before_the_migration(self):
+    def test_a_project_from_before_config_yaml(self):
         self.put(self.a, "issues/PROJECT.md",
                  "# Settings\n\n- **Workflow version:** `2.12.0`, the version applied.\n")
-        self.assertEqual(self.update(), f"{self.LINE}, this project's 2.12.0\n")
+        self.assertEqual(self.update(), self.move("2.12.0"))
+        self.put(self.a, "issues/PROJECT.md", "# Settings\n")
+        self.assertEqual(self.update(), self.move("unknown"))
 
-    def test_a_checkout_with_no_clone_of_the_issues(self):
-        self.assertEqual(self.update(), "")
-        self.seed("issues", self.ISSUES)
-        self.git(self.a, "fetch", "-q")
-        self.assertIn("this checkout has no clone of the project's `issues` branch in issues/",
-                      self.update())
+    def test_a_project_with_its_copy(self):
+        self.put(self.a, "issues/config.yaml", CONFIG)
+        self.put(self.a, COPY + "/SKILL.md", "# A skill\n")
+        self.assertEqual(self.update(), self.GO)
 
     def test_nothing_elsewhere(self):
-        os.makedirs(os.path.join(self.root, "other"))
-        self.a = os.path.join(self.root, "other")
+        self.assertEqual(self.update(), "")
+        self.put(self.a, "issues/notes.md", "another kind of issues\n")
+        self.put(self.a, COPY + "/SKILL.md", "# A skill\n")
         self.assertEqual(self.update(), "")
 
 
@@ -4265,7 +4846,7 @@ class Watch(Case):
     def test_the_makefile_runs_it(self):
         with open(MAKEFILE) as f:
             text = f.read()
-        self.assertIn("\nISSUES_SKILL = ~/.claude/skills/darais-issues-workflow\n", text)
+        self.assertIn("\nISSUES_SKILL = skills/darais-issues-workflow-project\n", text)
         self.assertIn("\nISSUES_PY = python3 $(ISSUES_SKILL)/issues.py\n", text)
         self.assertIn("\nwatch:\n\t@sh $(ISSUES_SKILL)/watch.sh\n\n", text)
 
@@ -4283,7 +4864,7 @@ class MakeIssues(unittest.TestCase):
     def test_issues_push_commits_everything_then_pushes(self):
         commands = self.commands("issues-push")
         self.assertEqual(commands[0],
-                         "python3 ~/.claude/skills/darais-issues-workflow/issues.py commit")
+                         "python3 skills/darais-issues-workflow-project/issues.py commit")
         self.assertIn("git -C issues push origin issues $mocks;", commands[-1])
 
     def test_issues_pull(self):
@@ -4292,12 +4873,16 @@ class MakeIssues(unittest.TestCase):
         places = [commands.index(command) for command in [
             "git -C issues pull --rebase --autostash origin issues ",
             "git -C issues fetch --prune origin '+refs/mocks/*:refs/fetched-mocks/*' ",
-            "python3 ~/.claude/skills/darais-issues-workflow/issues.py mocks;"]]
+            "python3 skills/darais-issues-workflow-project/issues.py mocks;"]]
         self.assertEqual(places, sorted(places))
 
     def test_issues_log(self):
         self.assertEqual(self.commands("issues-log"),
-                         ["python3 ~/.claude/skills/darais-issues-workflow/issues.py log --color"])
+                         ["python3 skills/darais-issues-workflow-project/issues.py log --color"])
+
+    def test_skill_update(self):
+        self.assertEqual(self.commands("skill-update"), [
+            "python3 skills/darais-issues-workflow-project/issues.py skill take --fetch"])
 
 
 @needs_git
