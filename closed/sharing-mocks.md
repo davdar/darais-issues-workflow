@@ -1,10 +1,3 @@
-[ ] Ready for Owner
-[x] Ready for Agent
-[ ] Agent Working
-[ ] Owner Blocked
-[ ] Agent Blocked
-[ ] Paused
-
 Assigned: David
 
 # sharing-mocks: reviewing an issue's whole branch, and sharing mocks with other people
@@ -573,3 +566,38 @@ Yes, I want `.DS_Store` left out of everything.
 Go ahead and merge, release, and close.
 
 ---------------------------------------------
+
+## Claude, 2026-12-31 10:54: `.DS_Store` left out; merged, released as 3.1.0, closed
+
+**`.DS_Store`, "left out of everything",** which I took as two places:
+
+- **The mocks:** a `.DS_Store`, at any depth of `mocks/<issue>/`, is never published and
+  is no change to the folder. A folder with nothing else in it counts as empty. When a
+  folder is updated, one that is there stays where it is; it goes with the folder when the
+  issue closes.
+- **The issues' own commits:** `issues.py commit` commits every new file, so one in
+  `open/david/` would have been pushed to everyone. The issues directory's `.gitignore`
+  now has the line `.DS_Store`: `issues-setup.sh --new` writes it, and the changelog tells
+  a project that exists to add it.
+
+Not covered: the code's own `.gitignore`, on `dev`, which is no part of the workflow. Say
+so if "everything" meant that too.
+
+**Merged.** The branch took `dev` in (3.0.0), and its changelog part moved out of the
+3.0.0 section into one of its own. `dev` moved by a fast-forward to `ab82b90`, the commit
+that the full checks passed on (291 tests, `OK (skipped=1)`), and was pushed.
+
+One thing in the history is not as it should be: the merge commit `6ae431b` says that it
+moved the changelog part, and the move is in the next commit, `d6b620c` (the subagent
+committed the merge before staging that file, and nothing is amended here). The tests
+pass at both, and from `d6b620c` on the changelog is right.
+
+**Released, as you asked:** `cf9b4d4`, "3.1.0: an issue's mocks are shared, each in a ref
+of its own", a minor version, with nothing to migrate. The tests at that commit: 291, `OK
+(skipped=1)`. `dev` is pushed, and `main` moved to it by a fast-forward.
+
+**Still not tested:** the script against GitHub (it ran against local repositories only),
+and big folders. The first real use will be this project's, once it has applied 3.1.0.
+
+**Closed.** The branch is deleted here and on `origin`. `work-in-worktrees`, which came
+from this issue, stays open with its own question.
