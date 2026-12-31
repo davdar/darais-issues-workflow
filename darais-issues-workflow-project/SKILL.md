@@ -7,13 +7,19 @@ description:
   and decide) and their Agents (AI agents who do the work, on a branch per
   issue). Use when asked to "make progress on issues", to work on, file,
   assign, split or close an issue, or to look at TODO.md or the issues
-  directory.
+  directory. This is the project's own copy of the workflow, in
+  skills/darais-issues-workflow-project: in a project that has it, it is
+  the skill to go by.
 ---
 
 # The Darais Issues Workflow
 
 Version 3.2.0. `CHANGELOG.md`, beside this file, lists what changed
 between versions.
+
+This is the *project skill*: each project that uses the workflow has its
+own copy of this folder, committed on its development branch, and "beside
+this file" means in that folder (see "Keeping this skill current").
 
 A way for people and their AI agents to work through a project's tasks
 asynchronously, through files in the repository. Each task is an *issue*,
@@ -48,7 +54,8 @@ throughout; in an issue's text, the Agent uses the names.
 Each project's settings are in `config.yaml`, in its issues directory.
 They say who works in the project, and which variant of this workflow it
 is: where its issues are, what its branches are and where they are pushed,
-how it has this skill, and what its full checks run. This file refers to
+where its copy of this skill is and how that is updated, and what its
+full checks run. This file refers to
 them by their keys (`development.branch`). `config.template.yaml`, beside
 this file, is a template, with a comment on each. All of them are in every
 project's file, but for the two that are marked optional:
@@ -79,14 +86,18 @@ project's file, but for the two that are marked optional:
   name, or `none`; see "The development branch and the release branch").
 - **`release`:** the release branch, in the same way. In a project with no
   release branch apart, it has the development branch's name and remote.
-- **`skill`:** the *skill's checkout* (see "Keeping this skill current"):
-  - `checkout`: where it is, for everyone in the project.
-  - `kind`: `clone`, a clone of the skill's repository; `link`, a symbolic
-    link to a clone that the person keeps elsewhere; or `submodule`, a git
-    submodule of the project, or a link to one.
-  - `updated-by`: what updates it besides the Agent, which updates it at
-    the start of every round: `hook`, a `SessionStart` hook that pulls a
-    clone too, at a session's start; or `agent`, nothing else.
+- **`skill`:** the project's copy of this skill (see "Keeping this skill
+  current"):
+  - `checkout`: the copy's folder, by its path from the project's root:
+    `skills/darais-issues-workflow-project`.
+  - `url`: the URL of the skill's repository, whose branch `main` has its
+    releases.
+  - `update`: who looks for a newer release, and who takes it:
+    `every-round-auto`, the Agent looks at the start of every round, and
+    takes what it finds; `every-round-confirm`, the same look, and the
+    Agent takes it once its person has said yes; `on-request`, the Agent
+    looks and takes when its person asks; or `manual`, a person takes it,
+    and the Agent never changes the copy.
 - **`worktrees`:** `temporary`, as "Branches and worktrees" says, or
   `per-issue`, its one long-lived worktree for each issue (whose folder
   goes in the `README.md` below).
@@ -132,7 +143,8 @@ Two of a project's branches have a part in this workflow, and its
 - **The development branch** is where the project's work comes together.
   Every issue's branch is made from it and merged into it, the main
   checkout stays on it, and the files this workflow keeps beside the code
-  (`COLLABORATION.md`, the `Makefile`'s targets, the `.gitignore` line for
+  (the project's copy of this skill and the two links to it,
+  `COLLABORATION.md`, the `Makefile`'s targets, the `.gitignore` line for
   the issues directory) are changed there. It is `dev` in one project,
   `future` in another, and `main` in many.
 - **The release branch** is where the project's releases are: it has the
@@ -180,8 +192,9 @@ remote. The remote is one of:
 - **`none`:** the development branch is local, and so is every issue's
   branch. **Each command with `<remote>` in it is then skipped:** the pull
   of the development branch (in a round's step 1, and before a merge), its
-  push after a merge, and an issue's branch's push (at a hand-off, and
-  after a merge) and its deletion there at a close. All else holds: a
+  push after a merge or with a new version of this skill, and an issue's
+  branch's push (at a hand-off, and after a merge) and its deletion there
+  at a close. All else holds: a
   merge waits for a person's "merge" and for the full checks, and an
   issue's branch is still never rebased nor amended, so that a project
   that gets a remote later has nothing to unlearn.
@@ -210,117 +223,260 @@ committed in it is gone.)
 
 ## Keeping this skill current
 
-This skill lives in its own git repository, and its checkout is kept
-current, so that improvements made in one project reach every project
-that uses it. **The Agent updates the checkout at the start of every
-round** (step 1 of "A round"), as the project's `skill.kind` and
-`skill.updated-by` say. A session can last for days and many rounds, and a
-new version reaches it at its next round, not only when a new session
-starts.
+**Each project has its own copy of this skill, and that is the only
+kind.** The copy is a plain folder of files (no clone, no submodule),
+committed on the development branch like any other file of the project's,
+at `skill.checkout`: `skills/darais-issues-workflow-project`. So everyone
+who works in the project has the same version, a clone of the project has
+the skill in it, and a new version reaches the project as a commit that
+says so. The skill itself lives in a git repository of its own, at
+`skill.url`. That repository's branch `main` has the releases and nothing
+else: its latest commit is the latest release. (`main`, here, is the
+skill's repository's own branch, whatever the project's are called.)
 
-- **A clone** (outside the project, or in a folder git ignores), whether
-  or not a hook pulls it too: three commands, each a call of its own,
+- **`<checkout>`, in this file's commands, is the copy's folder,** by its
+  path from the project's root, where the commands are run:
 
-      cd <checkout>
-      pwd
-      git pull --ff-only
+      python3 skills/darais-issues-workflow-project/issues.py list --mine
 
-  then `cd` back to the project. **The Agent pulls only if `pwd` prints
-  the checkout's path:** where the `cd` didn't carry over, the shell is
-  still in the project, whose own branch the pull would move. `pwd` is a
-  call of its own, made after the `cd` has returned: in one call with the
-  `cd` it says nothing of the next call, and sent together with the `cd`
-  it can print the old directory. (Not `git -C <checkout> pull`, nor
-  `cd <checkout> && git pull`: a sandbox's exclusion matches only a plain
-  command that is the whole call, so either form stays sandboxed and can't
-  reach the remote.) That the clone is up to date already is the usual
-  result, and costs a second. There's nothing to commit in the project,
-  beyond the changes below.
-  - **The pull needs the checkout to be a working directory of the
-    session,** so that the `cd` carries over to the next command, and, in
-    a sandbox, a plain `git pull` let through to the remote. For Claude
-    Code these are settings of the person's own, in their
-    `~/.claude/settings.json`: the checkout's path in
-    `permissions.additionalDirectories`, and `git pull *` in
-    `sandbox.excludedCommands`. `README.md` has both ("Sandboxes and
-    permissions").
-  - **Where the pull can't be run** (`pwd` shows that the `cd` didn't
-    carry over, or the command is blocked) **or fails** (offline, say),
-    the Agent goes on with the checkout as it is, and says so in its
-    report, once in a session, with the setting that would allow it, as
-    "Blocked commands" says for any blocked command. It doesn't try
-    another form.
-- **A submodule of the project:** from the project's root,
+- **`SOURCE`, a file in the copy, says what it is a copy of:** the URL
+  that it was taken from, the commit, the version, and each file's
+  SHA-256. `issues.py skill take` writes it, and `issues.py skill` reads
+  it (see "The script, and locks").
+- **Two symbolic links to the copy,** committed with it, are how an agent
+  finds it as a skill: `.claude/skills/darais-issues-workflow-project`
+  (Claude Code) and `.agents/skills/darais-issues-workflow-project`
+  (Codex), each to `../../skills/darais-issues-workflow-project`. A
+  person makes them, once per project, with the `project-setup.sh` of
+  the skill's repository: an Agent in a sandbox may not write under
+  `.claude/skills/`. For the same reason an Agent reads and writes the
+  copy by its real path, never by a link's.
+- **Nobody edits the copy in a project.** An improvement to the skill is
+  an issue of the skill's own repository, and reaches the project with a
+  release. `issues.py skill` says whether the copy was edited here, and
+  which files. An Agent that finds it edited tells its person, with the
+  files, and takes no new version; the round goes on with the copy as it
+  is. `skill take --discard-edits` puts a release in the place of the
+  edits, and an Agent runs it only on its person's word.
 
-      git submodule update --remote <checkout>
+**How the copy is updated is the project's setting, `skill.update`:**
 
-  which moves it to the latest commit of the branch it tracks (set when it
-  was added, with `git submodule add -b <branch>`). A submodule is checked
-  out at a commit, not on a branch, so `git pull` inside it doesn't work.
-  If the checkout moved, the Agent commits it on the development branch
-  (`git add <checkout>`), with any changes the update calls for (below).
+- **`every-round-auto`:** at the start of every round the Agent looks for
+  a newer release. If there is one, it takes it and applies it without
+  asking, and says what changed in its report.
+- **`every-round-confirm`:** the same look. If there is a newer release,
+  the Agent summarizes what it changes, from its changelog, and asks its
+  person. It takes it once they have said yes. Until then each round goes
+  on with the project as it is, and repeats the offer in a line of its
+  report.
+- **`on-request`:** nothing looks. When its person asks ("update the
+  skill"), the Agent looks, takes and applies, as under
+  `every-round-auto`.
+- **`manual`:** the Agent never changes the copy. A person takes a new
+  version, in their own terminal, from the project's root:
 
-**A hook may pull a clone too, and a round doesn't rely on it.** Where a
-person has set it up (`README.md` says how), a Claude Code `SessionStart`
-hook runs the clone's `update.sh`, outside the sandbox, which pulls the
-clone at the start of a session and prints a line into the session's
-context (on one line), such as
+      make skill-update
 
-    darais-issues-workflow: checkout updated; skill version 2.0.0,
-    this project's 1.6.0
+  (which is `python3 <checkout>/issues.py skill take --fetch`), then
+  makes the commit that it prints. At its next round the Agent finds the
+  copy's version newer than the project's (below), shows its person what
+  the version asks of the project, and applies it once they have said
+  yes.
 
-The hook is an addition to the Agent's pull, and no alternative to it.
-With it, a session that runs no round has a current checkout, a person
-sees the two versions as the session starts, and a checkout with no clone
-of the issues is told so (see "Where the issues live"). The Agent pulls at
-the start of a round whether or not the hook's line is in context.
+Under every one of them, a major version is shown to its person first,
+and waits for their yes ("A major version", below). A person's yes, and
+their request for an update, are said to the Agent in the session.
+
+**The two versions are compared at every round, whatever the setting:**
+the copy's, which is the `version:` line of
+
+    python3 <checkout>/issues.py skill
+
+and the project's, which is `workflow-version` in `config.yaml`: the
+version whose changes the project has applied. The Agent compares them in
+step 1 of "A round", after the pull of the issues, which brings the
+project's version as it is now, and the pull of the development branch,
+which brings the copy as anyone else has updated it.
+
+- **They are the same:** there is nothing to apply.
+- **The copy's is newer:** a version was taken, and not applied to the
+  project. Either a person took it themselves (as under `manual`), or
+  another person's Agent has pushed the development branch and not yet
+  the issues: so the Agent first pulls the issues again, which may bring
+  the project's version up to the copy's. If the copy's is still the
+  newer, the Agent applies it ("Taking a release, and applying it",
+  below, from its step 2): under `every-round-auto` without asking,
+  unless it is a major version; under the other three settings, it first
+  shows its person what the version asks of the project, from the
+  changelog, and applies it once they have said yes. Until then the round
+  goes on with the project as it is.
+- **The project's is newer:** this checkout's copy is behind what the
+  project has applied. The Agent pulls the development branch again, and
+  if the copy is still behind, it stops the round and tells its person:
+  the copy's scripts and its text are an older version's than the issues
+  directory is laid out for. (Whoever applies a version pushes the
+  development branch before the issues, so this is rare.) A command of
+  step 1 that stops on a `config.yaml` that it can't read, after the pull
+  of the issues, is this case too: the Agent goes on to the pull of the
+  development branch, and runs the command again after it.
 
 **A session may have this skill's old text.** A session loads the text of
-this file once, and the update may have brought a newer one. So after the
-update the Agent reads the version at the top of `SKILL.md` in the
-checkout: the file, not the text that the session loaded. It compares
-that with the version of the text that it last read in the session: the
-text that the session loaded, or the file, as it read it again in an
-earlier round. **If the file's version is the newer,** the Agent reads
-the whole of `SKILL.md` again, from the file, before it does anything
-else in the round: the session's text is an older version's, and invoking
-the skill again may give the same old text back. The round then goes by
-the file. So the file is read again once for each new version, and not
-once a round.
+this file once, and the copy may have changed since: by a pull of the
+development branch, or by the Agent's own take. So whenever it has run
+`issues.py skill`, the Agent compares the copy's version with the version
+of the text that it last read in the session: the text that the session
+loaded, or the file, as it read it again since. **If the copy's version
+is the newer,** the Agent reads the whole of `<checkout>/SKILL.md` again,
+from the file, before it does anything else in the round: the session's
+text is an older version's, and invoking the skill again may give the same
+old text back. The round then goes by the file. So the file is read again
+once for each new version, and not once a round.
 
-Then the Agent compares the version at the top of this file, as it is in
-the checkout, with the project's `workflow-version`. (The hook's line has
-both versions, as they were when the session started: it may serve in the
-session's first round, when it is in context, but the file is what
-counts.) It doesn't compare with what the checkout was before the update:
-a shared clone may have been updated in another project's round, whose
-changes this project hasn't applied yet.
+**The look for a newer release** comes next in step 1, when `skill.update`
+is `every-round-auto` or `every-round-confirm`; and, under every setting
+but `manual`, whenever its person asks for an update, after a pull of the
+development branch like step 1's. Under `on-request` that is the only
+look there is. Under `manual` the Agent makes none: it answers a request
+with the command for its person, `make skill-update`. The look is two
+commands, each a call of its own, from the project's root:
 
-- **This file's version is newer:** the Agent re-reads this
-  file (unless it has just read it, above), reads `CHANGELOG.md`
-  from the project's version to this one, applies what it
-  says to the project (a new status, a renamed file, a migration of the
-  issues directory), brings part one of the project's `COLLABORATION.md`
-  up to date (see "The collaboration guide"), sets the project's
-  `workflow-version` to this one, commits and pushes that, and tells its
-  person what changed. **What a new version changes on the development
-  branch waits for its person's yes:** the development branch is
-  everyone's, and this is the one change to it that has no issue to ask
-  for a merge in. So when the version changes files there (the guide's
-  part one, the `Makefile`'s targets), the Agent first shows its person
-  those changes in its reply, and applies the version (the development
-  branch's part, the issues directory's part and the project's
-  `workflow-version` together) once they say yes; until then the round
-  goes on with the project as it is. A version that changes nothing on the
-  development branch is applied without asking. A new major version means
-  the issues directory needs migrating, and the changelog says how: the
-  Agent shows its person the migration before applying it, and does
-  nothing else in that round. A project is migrated once, for everyone who
-  works in it, after the others have pushed their changes to issues: the
-  Agent asks its person to make sure of that first.
-- **The project's version is newer** (someone else migrated the project,
-  and this checkout of the skill is behind): the Agent updates the skill
-  before doing anything else, and stops if it can't.
+    python3 <checkout>/issues.py skill
+    git ls-remote <skill.url> refs/heads/main
+
+The first prints the commit that the copy is of (its `commit:` line; the
+round has run it already, for the two versions), and the second the
+commit that the skill's `main` has now. **The same commit: there is
+nothing more to do.** A look that can't be run (the command is blocked)
+or that fails (offline, say) is said in the round's report, with the
+setting that would allow it where one would, as "Blocked commands" says
+for any blocked command. The round goes on with the copy as it is, and
+the Agent tries no other form.
+
+**Another commit is a newer release.** The Agent fetches it, with a plain
+command of its own, so that a sandbox's exclusion lets it reach the
+remote, and reads what it is without taking it:
+
+    git fetch <skill.url> main
+    git show FETCH_HEAD:darais-issues-workflow-project/CHANGELOG.md
+
+The changelog's first heading has the new version, and its entries from
+there down to the project's `workflow-version` (that one not included)
+say what changed, and what a project does. Then, by the setting:
+
+- **Under `every-round-auto`,** and whenever its person has asked for
+  the update: the Agent takes the release and applies it, and says what
+  changed in its report.
+- **Under `every-round-confirm`:** the Agent summarizes the release for
+  its person, in its reply (what changes in the workflow, what the
+  version asks of the project, and what it changes on the development
+  branch besides the copy), and asks. It takes it and applies it once
+  they have said yes. Until then each round goes on with the project as
+  it is, and repeats the offer in a line of its report. A person who
+  wants no more offers changes the setting.
+- **A major version,** under every setting: the Agent shows its person
+  the migration first, and takes the release only once they have said yes
+  ("A major version", below).
+
+**`FETCH_HEAD` is what the last fetch or pull in the project brought,**
+whatever it was of. So a take that names it follows the fetch of the
+skill directly, with no other fetch or pull at the project's root between
+them. A take that waited for its person's yes names the commit instead,
+by the hash that `git ls-remote` printed: a yes is for the release that
+was shown, and the next look finds whatever came after it. (Where the
+project's repository no longer has that commit, `skill take` says so, and
+the Agent fetches again.)
+
+**Taking a release, and applying it,** in the main checkout, on the
+development branch, from the project's root:
+
+1. **Take it:**
+
+       python3 <checkout>/issues.py skill take FETCH_HEAD
+
+   It puts the release's files in the place of the copy's, with a new
+   `SOURCE`, and prints the two versions, the files that changed, and the
+   commit that is left to make. It commits nothing. It refuses a copy
+   that was edited here, an older version than the copy's, and a commit
+   that is no release, and then changes nothing.
+2. **Read the whole of `<checkout>/SKILL.md` again,** from the file, as
+   above: what follows is done by the new text.
+3. **Read `<checkout>/CHANGELOG.md`,** from the project's
+   `workflow-version` (not included) up to the copy's version, and apply
+   what it says a project does, in the order of the versions: a new
+   status, a renamed file, a changed setting, a migration of the issues
+   directory.
+4. **The development branch's part, in one commit:** the copy, and
+   whatever the version changes beside it there, which is part one of the
+   project's `COLLABORATION.md`, brought up to date (see "The
+   collaboration guide"), the `Makefile`'s targets, where the project has
+   copies of them, and what the changelog names. The files are staged by
+   name, and the commit is named as `skill take` printed it, with the old
+   version and the new; then it is pushed. Each is a command of its own:
+
+       git add <checkout> COLLABORATION.md
+       git commit -m "darais-issues-workflow: 4.0.0 → 4.1.0"
+       git push <remote> <development branch>
+
+   (The push is skipped where `development.remote` is `none`.)
+5. **The issues directory's part,** once that push has gone through: the
+   project's `workflow-version`, set to the copy's version, and what the
+   changelog asks for in the issues directory. It is committed by name,
+   and pushed, as any commit of the Agent's there is (see "Where the
+   issues live"). **The development branch goes first,** so that whoever
+   sees the new `workflow-version` can get the copy that goes with it.
+6. **Tell its person what changed,** in the round's report.
+
+A version that was taken already, and is only to be applied (a person's
+own take), starts at step 2. The commit of step 4 then has the copy only
+if it isn't committed yet, and there is no such commit when nothing is
+left to change on the development branch. The push is made all the same
+when the development branch is ahead of its remote by the commit of the
+copy, which its person's yes to the version covers.
+
+**A push of the development branch that is refused** means that someone
+pushed first: an issue's merge, or the same release, taken by another
+person's Agent. The Agent takes its own commit back,
+
+    git reset --keep HEAD~1
+
+(it is unpushed, and the copy is the old one again), pulls the development
+branch, and starts again from the two versions and the look: the copy may
+be current by then. Nothing in the issues directory was changed yet, by
+the order of steps 4 and 5. A commit of its person's own is not the
+Agent's to take back: if the pull is no fast-forward because of one, the
+Agent says so, and leaves it to them.
+
+**This is the one change that an Agent makes to the development branch
+with no issue and no "merge".** The development branch is everyone's, and
+every other change reaches it through an issue's branch, once a person has
+written "merge" (see "Merging into the development branch"). Here the
+project's setting stands in for that. Under `every-round-auto`, the
+setting is the project's standing yes to every new version that isn't a
+major one. Under the other three, a person has said yes to the version, or
+has taken the copy themselves. **The setting approves nothing else:** no
+merge, no release, and nothing that an issue asks for. And the commit has
+nothing else in it: the copy, and what that version's changelog changes
+beside it.
+
+**A major version** (the first number of the new version is greater than
+that of the project's `workflow-version`) means that the issues directory
+needs migrating, and the changelog says how. Under every setting, the
+Agent shows its person the migration, from the changelog that it fetched,
+before it takes the release, and takes it only once they have said yes. A
+project is migrated once, for everyone who works in it, after the others
+have pushed their changes to issues: the Agent asks its person to make
+sure of that first. The migration is the only thing done in the round
+that applies it. Where a major version was taken already (a person's own
+take), the Agent does nothing else in the project until it is applied:
+the copy's scripts may refuse the issues directory as it is.
+
+**Several people** work in one project, and each one's Agent may look at
+the start of its round. Two Agents that take the same release make the
+same commit, and the second one's push of the development branch is
+refused: the rule above settles it, and the copy that its pull brings is
+current. So a version is applied once, by the Agent whose push went
+through, and everyone else gets the copy and the project's new version
+with their next pulls.
 
 ## Files
 
@@ -352,9 +508,20 @@ its branch, its lock, and other issues' `Parent:` and `Agent Blocked On:`
 lines all use the bare name, and `issues.py` finds an issue by it,
 whichever folder it is in.
 
-At the root of the project's development branch is `COLLABORATION.md` (see
-"The collaboration guide"), which tells a person who is new to the project
-how to set this up and how the people in it work together.
+On the project's development branch, beside the code:
+
+- `skills/darais-issues-workflow-project/`: the project's copy of this
+  skill, with its file `SOURCE`, which says what it is a copy of (see
+  "Keeping this skill current").
+- `.claude/skills/darais-issues-workflow-project` and
+  `.agents/skills/darais-issues-workflow-project`: the two symbolic links
+  to the copy, by which Claude Code and Codex find it as a skill.
+- `COLLABORATION.md`, at the root (see "The collaboration guide"), which
+  tells a person who is new to the project how to set this up and how the
+  people in it work together.
+- The line `/issues/` in `.gitignore` (unless each checkout's
+  `.git/info/exclude` has it), and the `Makefile`'s targets for the
+  issues, where the project has them.
 
 ## Where the issues live
 
@@ -393,6 +560,7 @@ doesn't share. `issues.ignored-by` says which.
       project/          the project's checkout, on the development branch
         .git/
         .gitignore      has the line /issues/
+        skills/         has the project's copy of this skill
         issues/         a clone of the branch `issues`, always on it
           .git/
           .gitignore    has /ME.md, /TODO.md, /locks/, /mocks/, .DS_Store
@@ -406,7 +574,8 @@ doesn't share. `issues.ignored-by` says which.
 
       sh <checkout>/issues-setup.sh
 
-  (`issues-setup.sh` is beside this file.) It clones the branch into the
+  (`issues-setup.sh` is beside this file: a clone of the project has it,
+  in the project's copy of this skill.) It clones the branch into the
   folder; where the folder is there already, it makes it the clone in
   place, and keeps whatever is in it. Issues in a repository of their own
   are cloned with `issues-setup.sh --from <url>`. A new checkout can't
@@ -414,9 +583,7 @@ doesn't share. `issues.ignored-by` says which.
   the project's `COLLABORATION.md` has it. An Agent in a sandbox can't run
   it: a sandbox may not create a repository. An Agent that finds no issues
   directory, or one with no `.git` of its own, asks its person to run it,
-  and does nothing else. (The `SessionStart` hook's line says so too,
-  where the project's `origin` has the branch and the checkout no clone.
-  It can't know of issues in a repository of their own.)
+  and does nothing else.
 - **The remote's `issues` branch is the one master copy of the issues.**
   A round starts by committing its person's changes, pulling it and
   pushing it, and every hand-off ends by pushing it (see "A round"); a
@@ -467,11 +634,15 @@ doesn't share. `issues.ignored-by` says which.
   repository having no `origin`: `make issues-pull`, `make issues-push`
   (which still commits), `issues.py assign --sync` and `issues.py mocks`
   say that there is nothing to pull or push, or nowhere to publish to.
-- **A project that is new to the workflow** gets its branch from
-  `issues-setup.sh --new`, which starts it in the folder with a
-  `.gitignore`, `config.yaml` from the template (what is under `issues`
-  filled in, as far as the command says it), `open/unassigned/` and
-  `closed/`, and pushes it. For issues in a repository of their own,
+- **A project that is new to the workflow** gets its copy of this skill
+  first, and the two links to it: the *starting skill*,
+  `darais-issues-workflow`, which is the root of the skill's repository
+  and which a person has as a clone, has the steps, in its `SKILL.md`.
+  Then the project gets its branch from `issues-setup.sh --new`, which
+  starts it in the folder with a `.gitignore`, `config.yaml` from the
+  template (what is under `issues` filled in, as far as the command says
+  it, and the skill's URL, from the copy's `SOURCE`), `open/unassigned/`
+  and `closed/`, and pushes it. For issues in a repository of their own,
   `--new --from <url>` pushes it there, to a repository made for it, and
   `--new --no-remote` gives the folder no `origin` and pushes nothing. The
   line `/issues/` goes in the development branch's `.gitignore`.
@@ -685,9 +856,7 @@ hand does the same.
 
 ## A round: "make progress on issues"
 
-1. **Update this skill's checkout,** in every round, as "Keeping this
-   skill current" says, before the project's settings are read; then read
-   the project's `config.yaml` and, if there is one, the issues
+1. **Read the project's `config.yaml`** and, if there is one, the issues
    directory's `README.md`. **Then commit its person's changes, pull
    twice, push, and bring in the mocks,** each a plain command of its
    own, from the project's root:
@@ -723,12 +892,17 @@ hand does the same.
    open and whose they are; and the commands that it prints, of a push or
    a deletion still to do, are run then too, in the issues directory. The
    pull of the code lets work start from what others merged, and is
-   always a fast-forward: the main checkout has no commits of its own. If
-   a pull, the fetch or a push fails for want of a network, the Agent
-   says so and goes on. (Issues with no remote are neither pulled nor
-   pushed, nor are their mocks: see "Where the issues live". Where the
-   development branch has none, its pull is skipped: see "The development
-   branch and the release branch".)
+   always a fast-forward: the main checkout has no commits of its own. It
+   also brings the project's copy of this skill, as anyone else has
+   updated it. If a pull, the fetch or a push fails for want of a network,
+   the Agent says so and goes on. (Issues with no remote are neither
+   pulled nor pushed, nor are their mocks: see "Where the issues live".
+   Where the development branch has none, its pull is skipped: see "The
+   development branch and the release branch".) **Then this skill,** in
+   every round, as "Keeping this skill current" says: the copy's version
+   is compared with the project's, and, where `skill.update` says so, the
+   Agent looks for a newer release. It comes after the two pulls, so that
+   a version that someone else took or applied has arrived first.
 2. **Everything its person wrote is published** at the start of every
    round, half written or not, in their own issues and in others': an
    answer they are still writing, a box they ticked (a pause, say), an
@@ -816,9 +990,11 @@ hand does the same.
    issue/<issue>`). So is the file after an `assign`, an `ask` or an
    `answer`, and so is its person's commit of step 1. Nothing else is
    pushed: the development branch only by a merge that a person asked for,
-   and a release branch only by a release that a person asked for. (Issues
-   with no remote are committed at a hand-off, and not pushed; and where
-   the development branch has no remote, no issue's branch is pushed.)
+   or with a new version of this skill, as the project's `skill.update`
+   allows (see "Keeping this skill current"), and a release branch only by
+   a release that a person asked for. (Issues with no remote are committed
+   at a hand-off, and not pushed; and where the development branch has no
+   remote, no issue's branch is pushed.)
 7. **New work found along the way** becomes a new issue, assigned to the
    same person, with `Parent:` naming the issue it came from
    (`issues.py new <issue> --status working --parent <issue>`): written
@@ -830,16 +1006,17 @@ hand does the same.
    none of its subagents is still working, the Agent runs step 1's
    commands again (the commit, the pulls, the push, and the fetch of the
    mocks with `issues.py mocks`: those of the issues, the mocks and the
-   code, and not the update of this skill's checkout, which is done once
-   in a round) and the triage of step 2. If `TODO.md` or an issue of its
-   person's is ready, the round goes on with it, as steps 3 to 7 say, and
-   then looks again. The round ends when a look finds nothing ready. The
-   Agent doesn't wait for its person: it looks once when its work is
-   done, and doesn't poll. A look is also due when the Agent has nothing
-   to do but wait for a subagent: an issue that became ready is taken
-   then, if its work can go on beside the subagent's. The Agent reports
-   once, at the end, on all that the round did, and says in a line what
-   it picked up along the way.
+   code; then the comparison of this skill's two versions, since the pulls
+   may have brought a new one, and not the look for a newer release, which
+   is made once in a round) and the triage of step 2. If `TODO.md` or an
+   issue of its person's is ready, the round goes on with it, as steps 3
+   to 7 say, and then looks again. The round ends when a look finds
+   nothing ready. The Agent doesn't wait for its person: it looks once
+   when its work is done, and doesn't poll. A look is also due when the
+   Agent has nothing to do but wait for a subagent: an issue that became
+   ready is taken then, if its work can go on beside the subagent's. The
+   Agent reports once, at the end, on all that the round did, and says in
+   a line what it picked up along the way.
 
 ## Branches and worktrees
 
@@ -893,11 +1070,12 @@ hand does the same.
 
       sh <checkout>/full-checks.sh <issue>
 
-  (`full-checks.sh` is beside this file) brings it to the issue's branch
-  with `checkout.sh` (git's `read-tree` and an index of its own, rewriting
-  only the files that changed and writing nothing under `.git`), then runs
-  the project's steps, `checks` in the `config.yaml` of the main
-  checkout's issues directory, each with a log in
+  (`full-checks.sh` is beside this file, in the main checkout's copy of
+  this skill, whatever copy the issue's branch has) brings it to the
+  issue's branch with `checkout.sh` (git's `read-tree` and an index of its
+  own, rewriting only the files that changed and writing nothing under
+  `.git`), then runs the project's steps, `checks` in the `config.yaml`
+  of the main checkout's issues directory, each with a log in
   `.worktrees/<issue>-checks.logs/`. It prints a line per step, and its
   exit status is nonzero if any failed.
 - **A branch that needs another issue's unmerged work** is created from
@@ -1004,9 +1182,11 @@ issue by its bare name, in whichever folder of `open/` it is (`TODO` is
 order, and an issue's four header lines, in theirs. The git it runs is the
 issues directory's own (`git -C <issues directory>`), except that `close`
 looks in the project's repository for the remotes that have the issue's
-branch. It never pulls or pushes, except with `assign --sync`, which is
-for a person: an Agent runs a pull or a push as a plain command of its
-own, since a sandbox lets only that through.
+branch, and that `skill take` reads a release of this skill there. It
+never pulls, fetches or pushes, except with `assign --sync` and `skill
+take --fetch`, which are for a person: an Agent runs a pull, a fetch or a
+push as a plain command of its own, since a sandbox lets only that
+through.
 
 Several Agents of one person may work on their issues at once, each on
 the issues it has locked. (Assignment keeps people apart; locks keep one
@@ -1139,8 +1319,10 @@ person's Agents apart, and are local to one machine.)
   `issues.py config checks` prints the steps of the full checks for
   `full-checks.sh`, a line for each: its name, its directory and its
   command, with tabs between. An issues directory with no `config.yaml`,
-  one from before version 3.0.0, stops every command, `migrate` included,
-  and the message says what to do.
+  one from before version 3.0.0, stops every command but `skill`,
+  `migrate` included, and the message says what to do. So does a
+  `config.yaml` that isn't right, such as one with the `skill` settings
+  of before version 4.0.0, for every command that reads the settings.
 - **`issues.py list`** prints one line per file, `TODO.md` and the open
   issues: its name, who it is assigned to, its status, its `... Blocked
   On:` and `Parent:` lines, those that have a value, and its marks:
@@ -1209,6 +1391,39 @@ person's Agents apart, and are local to one machine.)
   a directory that isn't migrated (one with a `.md` file in `open/`
   itself, or the old labels in `TODO.md`), every other command stops and
   says so.
+- **`issues.py skill`** says what the project's copy of this skill is
+  (see "Keeping this skill current"), in a line each: its folder
+  (`copy:`), its `version:`, the `commit:` and the `url:` that it was
+  taken from, as the copy's `SOURCE` has them, the project's
+  `skill.update` (`update:`), and whether the copy was edited here:
+  `edited here: no`, or a line for each file that is `changed`, `missing`
+  or `added` against what `SOURCE` lists. A folder with no copy in it,
+  and one with files and no `SOURCE`, are said so. It is run from the
+  project's root, as `skill take` is, and both need neither an issues
+  directory nor a `config.yaml` that reads: without one, `update:` says
+  that it is not set. The folder is `skill.checkout`, or `--checkout
+  PATH`, or else `skills/darais-issues-workflow-project`.
+- **`issues.py skill take <commit>`** makes the copy, or replaces it,
+  with the project skill of that commit: a release of this skill that
+  the project's repository has already, fetched by a plain command of
+  its own (`git fetch <skill.url> main`, then `skill take FETCH_HEAD`).
+  It writes the copy's `SOURCE`, and prints the two versions, the files
+  `added`, `changed` and `removed`, and what is left to do: the `git add`
+  of the folder, and the commit by its name (`darais-issues-workflow:
+  4.0.0 → 4.1.0`). The new copy is written whole beside the old one, and
+  then takes its place. It commits nothing, and neither fetches nor
+  pushes. It refuses, and then changes nothing: a commit that is no
+  release of this skill (its changelog's first heading isn't its
+  version's, as on the skill's own development branch); an older version
+  than the copy's; a folder with files and no `SOURCE`, which is no copy
+  that it made; and a copy that was edited here, unless with
+  `--discard-edits`, which puts the release in the place of the edits
+  too. The commit that the copy is of already changes nothing, and it
+  says so. The URL that `SOURCE` gets is `--url URL`, else the one that
+  it had, else `skill.url`: so a project that changes its `skill.url`
+  takes its next version with `--url`. **`issues.py skill take --fetch`**
+  fetches by itself, then takes: it is for a person, as `assign --sync`
+  is, and `make skill-update` runs it.
 
 Use `TODO` as the issue to lock `TODO.md`.
 
@@ -1400,4 +1615,5 @@ that would stop the same block next time: an entry in
 `allowWrite`, or a rule in `permissions.allow`, with the exact JSON to add
 and why. Offer a command for the Owner to run
 themselves only for what no setting can cover, such as an interactive
-login.
+login. `README.md`, beside this file, has the settings that the
+workflow's own commands need ("Sandboxes and permissions").
