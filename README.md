@@ -84,8 +84,8 @@ for people setting it up.
    - **`--new --no-remote`** keeps them in `issues/` alone, a repository
      with no remote: nothing is pushed, and the folder is the one copy.
 
-   For a project that should have no trace of the issues, put the lines
-   above in each checkout's `.git/info/exclude`, in place of the
+   For a project that should have no trace of the issues, put those three
+   ignore lines in each checkout's `.git/info/exclude`, in place of the
    `.gitignore`. Then fill in, commit and push (where there is a remote),
    in `issues/`:
    - `PROJECT.md`: the skill's settings for the project, and only those,

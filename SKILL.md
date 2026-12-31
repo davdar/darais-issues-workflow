@@ -363,9 +363,10 @@ doesn't share.
   between two commits, and the abort leaves their text whole, in its
   commit. (One conflict it settles itself: its own assignment that lost
   a race, in "Assignment".)
-- **At the project's root, `issues` names the folder.** The project's
-  own repository gets no local branch `issues`: git couldn't tell the
-  two apart there (`git log issues` is refused). Where the branch must
+- **At the project's root, `issues` names the folder.** The project's own
+  repository gets no local branch `issues` (except in a project with no
+  remote, whose repository is where the branch is kept): git couldn't tell
+  the two apart there (`git log issues` is refused). Where the branch must
   be named at the root, it is named in full: `refs/heads/issues`.
 - **Issues with no remote** (a repository of their own whose folder is
   the one copy) are committed as everywhere, and **wherever this file

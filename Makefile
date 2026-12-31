@@ -27,7 +27,8 @@ issues-log:
 	@$(ISSUES_PY) log --color
 
 # The pull and the push of the issues, for a person: the issues directory is
-# a clone of the branch `issues` (SKILL.md, "Where the issues live"). The pull sets aside what isn't committed and puts it back. The push
+# a clone of the branch `issues` (SKILL.md, "Where the issues live"). The
+# pull sets aside what isn't committed and puts it back. The push
 # first commits everything you changed in the issues directory, whatever each
 # issue's status (all but the file of an issue an agent has locked, which it
 # commits itself), then pushes: so a pause, or a half-written answer, is

@@ -80,6 +80,7 @@ Issues and people:
         <name>`. It neither pulls nor pushes. Refused, changing nothing,
         for TODO, when closed/<issue>.md exists, and outside a git
         repository.
+    commit
         Commit every change in the issues directory, whatever each file's
         status: changed, new and deleted files, as `git status` shows them
         (what .gitignore leaves out, such as TODO.md, ME.md, locks/ and

@@ -67,10 +67,15 @@ stay in one repository on disk, since a merge needs them together.
   development branch's remote ("The branches").
 - **`README.md`,** step 3: the two options.
 
-What a project does: nothing, unless it is of one of the new kinds. Then
-its `PROJECT.md` says so in the skill's words, in "The issues directory"
-and "The development branch", as `PROJECT.template.md` has them, and a
-copy of the `Makefile` that it changed by hand for want of this can be the
+What a project does: set the workflow version in its `PROJECT.md`; and on
+its development branch, so after its person's yes, copy part one of its
+`COLLABORATION.md` again from the template, which gains "Where a project
+differs", and take the `Makefile`'s issue targets again, if it has a copy
+of them. Nothing else, unless it is of one of the new kinds. Then its
+`PROJECT.md` says so in the skill's words, in "The issues directory" and
+"The development branch", as `PROJECT.template.md` has them; part two of
+its guide says so too, in "Setting up here" and "The branches"; and a copy
+of the `Makefile` that it changed by hand for want of this can be the
 skill's again. There is nothing to migrate.
 
 ## 2.9.0 (2026-12-23)
