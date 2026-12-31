@@ -75,14 +75,15 @@ Issues and people:
         `Parent:` when it has a value), move it to closed/<issue>.md,
         with git when it is tracked, and commit just that file, as
         `<issue>: closed`, with whatever was uncommitted in it; then
-        remove its lock and its mocks/<issue>/. It prints what it did,
-        then what is left to do outside the issues directory (the issue's
-        branch, here and on each remote of the project's repository that
-        has it, and its checks checkout), and the open issues whose
-        `Agent Blocked On:` line names it: what still blocks each, or
-        `issues.py unblock <name>`. It neither pulls nor pushes. Refused,
-        changing nothing, for TODO, when closed/<issue>.md exists, and
-        outside a git repository.
+        remove its lock, its mocks/<issue>/ and its refs/mocks/<issue>.
+        It prints what it did, then what is left to do outside the issues
+        directory (the issue's branch, here and on each remote of the
+        project's repository that has it, and its checks checkout), the
+        deletion of its published mocks, to run in the issues directory,
+        and the open issues whose `Agent Blocked On:` line names it: what
+        still blocks each, or `issues.py unblock <name>`. It neither pulls
+        nor pushes. Refused, changing nothing, for TODO, when
+        closed/<issue>.md exists, and outside a git repository.
     commit
         Commit every change in the issues directory, whatever each file's
         status: changed, new and deleted files, as `git status` shows them
@@ -97,6 +98,28 @@ Issues and people:
         With nothing to commit, it says so. It neither pulls nor pushes.
         An agent runs it first in a round, and `make issues-push` runs it
         before the push.
+    mocks [--refs]
+        Bring the folders mocks/<issue>/ and the refs they are published
+        as into step, both ways. refs/mocks/<issue> is what the folder
+        was last published as here, or last updated to, and
+        refs/fetched-mocks/<issue> what the remote had when this was last
+        run, in the issues directory:
+
+            git fetch --prune origin '+refs/mocks/*:refs/fetched-mocks/*'
+
+        An open issue's folder is updated to newer mocks that were
+        fetched, unless it has changes of its own or two checkouts have
+        published: it is then left, and it says what to do. The folder of
+        an issue of mine that has changed is committed, on top of what was
+        published; someone else's never is. A closed issue's folder and
+        refs/mocks/<issue> are removed (the folder is left if it has
+        something never published). It prints a line for each of these,
+        then the commands that are left, to run in the issues directory:
+        the push of my issues' refs, and the deletion of the closed ones'
+        on the remote. It neither fetches nor pushes. With --refs, it does
+        the same and prints only the refs to push, one per line
+        (`make issues-push`). With no `origin`, it says so, and does
+        nothing.
     who
         Print who I am, and the people.
     config [<key>]
@@ -202,6 +225,7 @@ import signal
 import stat
 import subprocess
 import sys
+import tempfile
 
 ISSUES = os.environ.get("ISSUES_DIR", "issues")
 # The status block's lines, in order, in every issue and in TODO.md. `list`
@@ -241,6 +265,10 @@ RULE = "-" * 45
 MARKER = re.compile(r"RESPONSE FROM (\S.*)")
 # What an issue may be named: nothing that is a path, or reads as an option.
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+# What an issue's mocks are published as, before its name: this checkout's own refs (the remote's
+# have the same names), and the remote's as last fetched.
+MOCKS = "refs/mocks/"
+FETCHED_MOCKS = "refs/fetched-mocks/"
 
 # Version 1.x's labels, in LABELS' order, for `migrate`; its files from before
 # 1.4.0 lack the last. And its header lines: what each became (None: dropped).
@@ -863,22 +891,25 @@ def named(who, owner, table):
 
 # ---------------------------------------------------------------- git
 
-def git_in(directory, *args):
-    """Run git in a directory, and return what it did: the caller decides what
-    a failure means."""
+def git_in(directory, *args, index=None):
+    """Run git in a directory, with an index file other than the repository's
+    if one is given, and return what it did: the caller decides what a
+    failure means."""
+    env = dict(os.environ, GIT_INDEX_FILE=index) if index else None
     try:
-        return subprocess.run(["git", "-C", directory, *args], capture_output=True, text=True)
+        return subprocess.run(["git", "-C", directory, *args], capture_output=True, text=True,
+                              env=env)
     except FileNotFoundError:
         return subprocess.CompletedProcess(args, 127, "", "git isn't installed")
 
 
-def git(*args):
+def git(*args, index=None):
     """Run git in the issues directory, as git_in."""
-    return git_in(ISSUES, *args)
+    return git_in(ISSUES, *args, index=index)
 
 
-def git_or_exit(what, *args):
-    result = git(*args)
+def git_or_exit(what, *args, index=None):
+    result = git(*args, index=index)
     if result.returncode != 0:
         sys.exit(f"{what}: `git {' '.join(args)}` failed:\n{result.stderr.strip()}")
     return result
@@ -1368,6 +1399,10 @@ def close(issue):
     if os.path.isdir(in_issues("mocks", issue)):
         shutil.rmtree(in_issues("mocks", issue))
         print(f"{issue}: {in_issues('mocks', issue)} is removed")
+    had_mocks = issue in mock_refs(MOCKS)
+    if had_mocks:
+        git_or_exit(f"{issue}: its mocks' ref is left", "update-ref", "-d", MOCKS + issue)
+        print(f"{issue}: {MOCKS}{issue} is deleted")
     # Outside the issues directory, and so not this script's: hints, each where it exists. The
     # branch's deletion on each remote that has it: often one, and none where the development
     # branch has no remote, since an issue's branch goes where that goes.
@@ -1377,6 +1412,9 @@ def close(issue):
                for remote in remotes_with(f"issue/{issue}")] \
             + [f"rm -rf .worktrees/{issue}-checks{end}" for end in ("", ".index", ".logs")]:
         print(f"    {hint}")
+    # Without the ref as fetched, whether the remote has it isn't known: a push says nothing here.
+    if "origin" in remotes(ISSUES) and (had_mocks or issue in mock_refs(FETCHED_MOCKS)):
+        print_left_in_issues([delete_mocks([issue])])
     blocked = blocked_on(issue)
     if blocked:
         print(f"Blocked on {issue}:")
@@ -1523,6 +1561,191 @@ def commit():
     for path in left_out:
         print(f"{issue_name(path) or path}: locked, not committed")
     print(f"committed: {message}")
+
+
+# ---------------------------------------------------------------- mocks
+
+def mock_refs(prefix):
+    """The refs under MOCKS or FETCHED_MOCKS, as {issue: commit}."""
+    out = git_or_exit("the mocks' refs can't be read", "for-each-ref",
+                      "--format=%(objectname) %(refname)", prefix.rstrip("/")).stdout
+    pairs = [line.split(" ", 1) for line in out.splitlines()]
+    return {ref[len(prefix):]: commit for commit, ref in pairs}
+
+
+def delete_mocks(issues):
+    return "git push origin --delete " + " ".join(MOCKS + issue for issue in issues)
+
+
+def print_left_in_issues(commands):
+    """The commands that need the remote, which are not this script's to run."""
+    print(f"Left to do, in the issues directory ({ISSUES}):")
+    for line in commands:
+        print(f"    {line}")
+
+
+def with_folder(what, folder, index, *args):
+    """Run git with a folder as its work tree and an index file of its own, so that the issues
+    directory's index, files and branch are never touched. The repository is named, not looked
+    for from the folder, which may have a copy of another."""
+    git_dir = git_or_exit(what, "rev-parse", "--absolute-git-dir").stdout.strip()
+    return git_or_exit(what, f"--git-dir={git_dir}", f"--work-tree={os.path.abspath(folder)}",
+                       *args, index=index)
+
+
+def folder_tree(folder):
+    """The tree of a folder's files, all of them (whatever git ignores elsewhere: a mock is
+    often something built), written to the repository's objects. The empty tree when the folder
+    is missing or has no files, and for None."""
+    what = f"{folder} can't be read"
+    with tempfile.TemporaryDirectory() as temporary:
+        index = os.path.join(temporary, "index")
+        if folder and os.path.isdir(folder):
+            with_folder(what, folder, index, "add", "--all", "--force")
+        return git_or_exit(what, "write-tree", index=index).stdout.strip()
+
+
+def write_folder(folder, commit):
+    """Make a folder what a commit has, once nothing in it is to be kept: only the files that
+    differ are written, and those that the commit lacks are removed."""
+    what = f"{folder} is not updated"
+    os.makedirs(folder, exist_ok=True)
+    with tempfile.TemporaryDirectory() as temporary:
+        index = os.path.join(temporary, "index")
+        with_folder(what, folder, index, "add", "--all", "--force")
+        with_folder(what, folder, index, "read-tree", "--reset", "-u", commit)
+        if not with_folder(what, folder, index, "ls-files").stdout:
+            shutil.rmtree(folder)
+
+
+def tree_of(commit):
+    return git_or_exit("the mocks are left as they are", "rev-parse",
+                       commit + "^{tree}").stdout.strip()
+
+
+def short(commit):
+    return git_or_exit("the mocks are left as they are", "rev-parse", "--short",
+                       commit).stdout.strip()
+
+
+def is_ancestor(old, new):
+    return git("merge-base", "--is-ancestor", old, new).returncode == 0
+
+
+def set_mocks(issue, commit, old):
+    """Move refs/mocks/<issue> from `old` (None: there is no such ref), and from nothing else,
+    so that two agents who do this at once can't undo each other's."""
+    git_or_exit(f"{issue}: its mocks' ref is left", "update-ref", MOCKS + issue, commit, old or "")
+
+
+def remove_closed(issue, local, fetched, empty, say):
+    """A closed issue's folder and ref go. What was never published is its person's to remove."""
+    folder = in_issues("mocks", issue)
+    if os.path.isdir(folder):
+        if folder_tree(folder) in [empty] + [tree_of(c) for c in (local, fetched) if c]:
+            shutil.rmtree(folder)
+            say(f"{issue}: closed: {folder} is removed")
+        else:
+            say(f"{issue}: closed, but {folder} has changes that were never published: it is "
+                f"left, to be removed by hand")
+    if local:
+        git_or_exit(f"{issue}: its mocks' ref is left", "update-ref", "-d", MOCKS + issue, local)
+        say(f"{issue}: closed: {MOCKS}{issue} is deleted")
+
+
+def bring_in(issue, tree, local, fetched, empty, is_mine, say):
+    """Update an open issue's folder, whose files are `tree`, to the mocks that were fetched, if
+    they are newer than its own, or say why it is left for a person to settle. False when there
+    is nothing newer, and the folder's own changes are still to be looked at."""
+    if fetched is None or fetched == local or local and is_ancestor(fetched, local):
+        return False
+    folder = in_issues("mocks", issue)
+    if local and not is_ancestor(local, fetched):
+        ref, theirs = MOCKS + issue, FETCHED_MOCKS + issue
+        settle = f"put {folder} right by hand, then `git -C {ISSUES} update-ref {ref} {theirs}`, " \
+                 f"and run this again, which commits it on top of theirs" if is_mine else \
+                 f"to have the published ones, remove {folder}, then `git -C {ISSUES} " \
+                 f"update-ref -d {ref}`, and run this again"
+        say(f"{issue}: two checkouts have published its mocks, {short(local)} here and "
+            f"{short(fetched)} on the remote: nothing is changed. Fetch, and {settle}")
+        return True
+    if tree != empty and not (local and tree == tree_of(local)):
+        say(f"{issue}: {folder} has changes of its own, and newer mocks are published "
+            f"({short(fetched)}): nothing is changed. To get them, remove the folder or move it "
+            f"elsewhere, and run this again")
+        return True
+    write_folder(folder, fetched)
+    set_mocks(issue, fetched, local)
+    say(f"{issue}: updated to {short(fetched)}")
+    return True
+
+
+def commit_folder(issue, tree, parent):
+    """A commit of an issue's folder, on top of the last, so that its push is a fast-forward."""
+    parents = ["-p", parent] if parent else []
+    made = git_or_exit(f"{issue}: its mocks are not committed", "commit-tree", tree, *parents,
+                       "-m", f"{issue}: mocks").stdout.strip()
+    set_mocks(issue, made, parent)
+    return made
+
+
+def mocks(only_refs):
+    """`mocks`. For each issue: a closed one's go; else what was fetched comes in; else what
+    changed in the folder of an issue of mine is committed."""
+    say = (lambda line: None) if only_refs else print
+    names = remotes(ISSUES)
+    if names is None:
+        sys.exit(f"{ISSUES} isn't in a git repository: its mocks can't be published")
+    if "origin" not in names:
+        say(f"{ISSUES} has no `origin`: there is nowhere to publish mocks to")
+        return
+    mine, why = me_or_why(people())
+    if mine is None:
+        say(f"no mocks are committed, nor to be pushed, without knowing whose this checkout "
+            f"is: {why}")
+    folders = os.listdir(in_issues("mocks")) if os.path.isdir(in_issues("mocks")) else []
+    refs, fetched_refs = mock_refs(MOCKS), mock_refs(FETCHED_MOCKS)
+    empty = folder_tree(None)
+    to_push, to_delete = [], []
+    for issue in sorted({*folders, *refs, *fetched_refs} - {"TODO"}):
+        local, fetched = refs.get(issue), fetched_refs.get(issue)
+        closed = os.path.exists(in_issues("closed", issue + ".md"))
+        paths = issue_paths(issue)
+        # What is no issue's isn't this command's.
+        if not closed and not paths:
+            continue
+        if closed + len(paths) > 1:
+            say(f"{issue}: it is in more than one folder: its mocks are left as they are")
+            continue
+        if closed:
+            remove_closed(issue, local, fetched, empty, say)
+            if fetched:
+                to_delete.append(issue)
+            continue
+        is_mine = mine is not None and folder_of(paths[0]) == mine.folder
+        folder = in_issues("mocks", issue)
+        tree = folder_tree(folder)
+        if bring_in(issue, tree, local, fetched, empty, is_mine, say):
+            continue
+        if tree != (tree_of(local) if local else empty):
+            if is_mine:
+                local = commit_folder(issue, tree, local)
+                say(f"{issue}: committed as {short(local)}")
+            else:
+                again = f". To have the published ones again, remove the folder, then `git -C " \
+                        f"{ISSUES} update-ref -d {MOCKS}{issue}`, and run this again"
+                say(f"{issue}: {folder} has local changes that are not published: only its "
+                    f"Owner's side publishes{again if fetched else ''}")
+        if is_mine and local and local != fetched:
+            to_push.append(MOCKS + issue)
+    if only_refs:
+        for ref in to_push:
+            print(ref)
+        return
+    left = ["git push origin " + " ".join(to_push)] if to_push else []
+    left += [delete_mocks(to_delete)] if to_delete else []
+    if left:
+        print_left_in_issues(left)
 
 
 # ---------------------------------------------------------------- list
@@ -2010,6 +2233,8 @@ def command(args):
         return show_status
     if name == "commit" and not rest:
         return commit
+    if name == "mocks" and rest in ([], ["--refs"]):
+        return lambda: mocks(bool(rest))
     if name == "who" and not rest:
         return who
     if name == "config" and len(rest) <= 1:

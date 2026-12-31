@@ -6,7 +6,7 @@ issues.py on it as a command, with --dir, as an agent or a person would.
 
 The tests that need a git repository (`assign` on tracked files, `assign
 --sync` against a bare "remote" with two clones, `migrate` with `git mv`,
-`commit`, `log`, `close`, issues-setup.sh, which makes the issues
+`commit`, `log`, `close`, `mocks`, issues-setup.sh, which makes the issues
 directory's clone, and the Makefile's pull and push of the issues) skip
 themselves where no repository can be made: where `git init` fails in a
 temporary folder, as in a sandbox that may not write a repository's hooks and
@@ -1066,7 +1066,8 @@ class NoConfig(Case):
     COMMANDS = [("take", "a"), ("take", "TODO"), ("open", "a"), ("shut", "a"),
                 ("release", "a", "owner"), ("unblock", "a"), ("drop", "a"), ("status",),
                 ("new", "b"), ("assign", "a", "will"), ("ask", "a", "will", "review"),
-                ("answer", "a"), ("close", "a"), ("commit",), ("who",), ("list",), ("log",),
+                ("answer", "a"), ("close", "a"), ("commit",), ("mocks",), ("who",), ("list",),
+                ("log",),
                 ("config",), ("config", "checks"), ("config", "development.branch"),
                 ("migrate", "--assign", "david")]
 
@@ -3173,6 +3174,355 @@ class SetupCase(unittest.TestCase):
             capture_output=True, text=True, env=self.env)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result
+
+
+@needs_git
+class Mocks(SetupCase):
+    """`mocks`, in the issues directories of two people's checkouts, `a` (David's) and `b`
+    (Will's), each a clone of the branch `issues` of a bare remote; the pushes and the fetches
+    are plain git's, as SKILL.md has them."""
+
+    def setUp(self):
+        super().setUp()
+        self.seed("issues", dict(self.ISSUES, **{"open/will/w.md": issue_text("w",
+                                                                              assigned="Will")}))
+        self.a, self.b = self.person("a", "david"), self.person("b", "will")
+
+    def person(self, name, me):
+        checkout = self.checkout(name)
+        self.setup(checkout)
+        issues = os.path.join(checkout, "issues")
+        self.put(issues, "ME.md", me + "\n")
+        return issues
+
+    def mocks(self, issues, *args):
+        """What `mocks` prints. It never pushes, fetches or commits to the branch, and leaves
+        the index and every file outside mocks/ as they were."""
+        def around():
+            return (self.git(self.remote, "for-each-ref"), self.git(issues, "rev-parse", "HEAD"),
+                    self.git(issues, "status", "--porcelain"),
+                    self.git(issues, "ls-files", "--stage"),
+                    self.git(issues, "for-each-ref", "refs/heads", "refs/remotes",
+                             "refs/fetched-mocks"),
+                    {path: text for path, text in self.files(issues).items()
+                     if not path.startswith("mocks/")})
+        # (issues.py makes TODO.md.)
+        self.issues_py(os.path.dirname(issues), "list")
+        before = around()
+        result = self.issues_py(os.path.dirname(issues), "mocks", *args)
+        self.assertEqual(around(), before)
+        self.assertEqual(result.stderr, "")
+        return result.stdout.splitlines()
+
+    def files(self, directory):
+        found = {}
+        for folder, folders, files in os.walk(directory):
+            if ".git" in folders:
+                folders.remove(".git")
+            for name in files:
+                path = os.path.join(folder, name)
+                with open(path, "rb") as f:
+                    found[os.path.relpath(path, directory)] = f.read()
+        return found
+
+    def fetch(self, issues):
+        self.git(issues, "fetch", "-q", "--prune", "origin",
+                 "+refs/mocks/*:refs/fetched-mocks/*")
+
+    def commit_of(self, repository, issue="y", refs="mocks"):
+        """The commit of a mocks ref; None when there is none."""
+        return self.git(repository, "for-each-ref", "--format=%(objectname)",
+                        f"refs/{refs}/{issue}").strip() or None
+
+    def short(self, repository, commit):
+        return self.git(repository, "rev-parse", "--short", commit).strip()
+
+    def left(self, issues, *commands):
+        return [f"Left to do, in the issues directory ({issues}):",
+                *("    " + command for command in commands)]
+
+    def publish(self, issues, issue="y", files=None):
+        """Put files in an issue's folder, in place of what is there, and publish them, by the
+        command that `mocks` prints."""
+        shutil.rmtree(os.path.join(issues, "mocks", issue), ignore_errors=True)
+        for relative, text in (files or {"page.html": "<p>a page</p>\n"}).items():
+            self.put(issues, f"mocks/{issue}/{relative}", text)
+        push = self.mocks(issues)[-1].strip()
+        self.assertEqual(push, f"git push origin refs/mocks/{issue}")
+        self.git(issues, *shlex.split(push)[1:], "-q")
+        return self.commit_of(issues, issue)
+
+    def close(self, issues, issue="y"):
+        """Close an issue as a pull shows it: its file moved, and nothing done to its mocks."""
+        os.rename(os.path.join(issues, f"open/david/{issue}.md"),
+                  os.path.join(issues, f"closed/{issue}.md"))
+
+    def test_a_folder_is_committed(self):
+        self.put(self.a, "mocks/y/page.html", "<p>a page</p>\n")
+        self.put(self.a, "mocks/y/deeper/still/more.txt", "more\n")
+        # Something staged and something changed, which `mocks` checks are left as they are.
+        self.put(self.a, "open/david/new.md", issue_text("new"))
+        self.git(self.a, "add", "open/david/new.md")
+        self.put(self.a, "config.yaml", CONFIG + "# More.\n")
+        lines = self.mocks(self.a)
+        first = self.commit_of(self.a)
+        self.assertEqual(lines, [f"y: committed as {self.short(self.a, first)}",
+                                 *self.left(self.a, "git push origin refs/mocks/y")])
+        self.assertEqual(self.git(self.a, "ls-tree", "-r", "--name-only", first).splitlines(),
+                         ["deeper/still/more.txt", "page.html"])
+        self.assertEqual(self.git(self.a, "show", first + ":deeper/still/more.txt"), "more\n")
+        self.assertEqual(self.git(self.a, "log", "--format=%s", first), "y: mocks\n")
+        # No change: no commit, and the push is still to do.
+        self.assertEqual(self.mocks(self.a), self.left(self.a, "git push origin refs/mocks/y"))
+        self.assertEqual(self.commit_of(self.a), first)
+        # A change: a commit on top.
+        self.put(self.a, "mocks/y/page.html", "<p>another</p>\n")
+        self.mocks(self.a)
+        second = self.commit_of(self.a)
+        self.assertEqual(self.git(self.a, "rev-parse", second + "^").strip(), first)
+        # The folder gone: the empty tree, once.
+        shutil.rmtree(os.path.join(self.a, "mocks/y"))
+        self.mocks(self.a)
+        third = self.commit_of(self.a)
+        self.assertEqual(self.git(self.a, "rev-parse", third + "^").strip(), second)
+        self.assertEqual(self.git(self.a, "ls-tree", third), "")
+        self.mocks(self.a)
+        self.assertEqual(self.commit_of(self.a), third)
+
+    def test_a_file_that_git_ignores_elsewhere_is_published(self):
+        self.put(self.root, "ignored", "*.pdf\n")
+        self.git(self.a, "config", "core.excludesFile", os.path.join(self.root, "ignored"))
+        self.publish(self.a, files={"paper.pdf": "a paper\n", "built/x.o": "x\n",
+                                    ".gitignore": "built/\n"})
+        self.fetch(self.b)
+        self.mocks(self.b)
+        self.assertEqual(self.files(os.path.join(self.b, "mocks/y")),
+                         self.files(os.path.join(self.a, "mocks/y")))
+        self.assertEqual(len(self.files(os.path.join(self.b, "mocks/y"))), 3)
+
+    def test_the_refs_to_push_alone(self):
+        self.assertEqual(self.mocks(self.a, "--refs"), [])
+        self.put(self.a, "open/david/also.md", issue_text("also"))
+        self.put(self.a, "mocks/also/a.txt", "a\n")
+        self.put(self.a, "mocks/y/y.txt", "y\n")
+        self.put(self.a, "mocks/w/w.txt", "not mine\n")
+        self.assertEqual(self.mocks(self.a, "--refs"), ["refs/mocks/also", "refs/mocks/y"])
+        # They were committed; and one command pushes both.
+        push = "git push origin refs/mocks/also refs/mocks/y"
+        self.assertEqual(self.mocks(self.a)[-1], "    " + push)
+        self.git(self.a, *shlex.split(push)[1:], "-q")
+        self.fetch(self.a)
+        self.assertEqual(self.mocks(self.a, "--refs"), [])
+
+    def test_there_and_updated(self):
+        files = {"page.html": "<p>a page</p>\n", "deeper/more.txt": "more\n", "gone/x": "x\n"}
+        first = self.publish(self.a, files=files)
+        # An ordinary fetch, and a new clone, don't have it.
+        self.git(self.b, "fetch", "-q")
+        self.assertIsNone(self.commit_of(self.b, refs="fetched-mocks"))
+        self.assertEqual(self.mocks(self.b), [])
+        self.fetch(self.b)
+        self.assertEqual(self.mocks(self.b), [f"y: updated to {self.short(self.b, first)}"])
+        self.assertEqual(self.files(os.path.join(self.b, "mocks/y")),
+                         {path: text.encode() for path, text in files.items()})
+        self.assertEqual(self.commit_of(self.b), first)
+        self.assertEqual(self.mocks(self.b), [])
+        # Changed, removed, added; and a file where there was a folder.
+        files = {"page.html": "<p>another</p>\n", "new/n.txt": "new\n", "deeper": "a file\n"}
+        second = self.publish(self.a, files=files)
+        self.fetch(self.b)
+        self.assertEqual(self.mocks(self.b), [f"y: updated to {self.short(self.b, second)}"])
+        self.assertEqual(self.files(os.path.join(self.b, "mocks/y")),
+                         {path: text.encode() for path, text in files.items()})
+        self.assertFalse(os.path.exists(os.path.join(self.b, "mocks/y/gone")))
+        # At the side that published, there is nothing left once it has fetched.
+        self.fetch(self.a)
+        self.assertEqual(self.mocks(self.a), [])
+        # A folder that was removed here is written again by the next ones, and nothing is left
+        # of one whose files are all gone.
+        shutil.rmtree(os.path.join(self.b, "mocks/y"))
+        self.publish(self.a, files={"page.html": "<p>a third</p>\n"})
+        self.fetch(self.b)
+        self.mocks(self.b)
+        self.assertEqual(self.files(os.path.join(self.b, "mocks/y")),
+                         {"page.html": b"<p>a third</p>\n"})
+        shutil.rmtree(os.path.join(self.a, "mocks/y"))
+        self.git(self.a, *shlex.split(self.mocks(self.a)[-1])[1:], "-q")
+        self.fetch(self.b)
+        self.mocks(self.b)
+        self.assertFalse(os.path.exists(os.path.join(self.b, "mocks/y")))
+
+    def test_someone_elses_change_is_neither_committed_nor_written_over(self):
+        first = self.publish(self.a)
+        self.fetch(self.b)
+        self.mocks(self.b)
+        self.put(self.b, "mocks/y/page.html", "<p>Will's</p>\n")
+        folder = os.path.join(self.b, "mocks/y")
+        line, = self.mocks(self.b)
+        self.assertTrue(line.startswith(f"y: {folder} has local changes that are not published: "
+                                        f"only its Owner's side publishes. "), line)
+        self.assertEqual(self.commit_of(self.b), first)
+        self.assertEqual(self.files(folder), {"page.html": b"<p>Will's</p>\n"})
+        # As it says to, to have the published ones again.
+        shutil.rmtree(folder)
+        command = re.search("`git -C (.*?)`", line).group(1)
+        self.git(*shlex.split(command))
+        self.assertEqual(self.mocks(self.b), [f"y: updated to {self.short(self.b, first)}"])
+        # With newer ones published, they wait too.
+        self.put(self.b, "mocks/y/page.html", "<p>Will's</p>\n")
+        second = self.publish(self.a, files={"page.html": "<p>newer</p>\n"})
+        self.fetch(self.b)
+        self.assertEqual(self.mocks(self.b), [
+            f"y: {folder} has changes of its own, and newer mocks are published "
+            f"({self.short(self.b, second)}): nothing is changed. To get them, remove the folder "
+            f"or move it elsewhere, and run this again"])
+        self.assertEqual(self.commit_of(self.b), first)
+        self.assertEqual(self.files(folder), {"page.html": b"<p>Will's</p>\n"})
+        os.rename(folder, os.path.join(self.root, "elsewhere"))
+        self.assertEqual(self.mocks(self.b), [f"y: updated to {self.short(self.b, second)}"])
+        self.assertEqual(self.files(folder), {"page.html": b"<p>newer</p>\n"})
+
+    def test_my_own_change_with_newer_ones_published_waits(self):
+        # David's other checkout has published since.
+        self.publish(self.a)
+        other = self.person("c", "david")
+        self.fetch(other)
+        self.mocks(other)
+        second = self.publish(other, files={"page.html": "<p>newer</p>\n"})
+        self.put(self.a, "mocks/y/page.html", "<p>mine</p>\n")
+        first = self.commit_of(self.a)
+        self.fetch(self.a)
+        line, = self.mocks(self.a)
+        self.assertIn("has changes of its own, and newer mocks are published", line)
+        self.assertEqual(self.mocks(self.a, "--refs"), [])
+        self.assertEqual(self.commit_of(self.a), first)
+        self.assertNotEqual(first, second)
+
+    def test_two_checkouts_that_both_published(self):
+        self.publish(self.a)
+        other = self.person("c", "david")
+        self.put(other, "mocks/y/page.html", "<p>the other's</p>\n")
+        self.mocks(other)
+        ours, theirs = self.commit_of(other), self.commit_of(self.a)
+        self.fetch(other)
+        folder = os.path.join(other, "mocks/y")
+        line, = self.mocks(other)
+        self.assertTrue(line.startswith(
+            f"y: two checkouts have published its mocks, {self.short(other, ours)} here and "
+            f"{self.short(other, theirs)} on the remote: nothing is changed. "), line)
+        self.assertEqual(self.mocks(other, "--refs"), [])
+        self.assertEqual(self.commit_of(other), ours)
+        self.assertEqual(self.files(folder), {"page.html": b"<p>the other's</p>\n"})
+        # As it says: the folder goes on top of what the remote has, with nothing forced.
+        self.git(*shlex.split(re.search("`git -C (.*?)`", line).group(1)))
+        self.assertEqual(self.mocks(other)[-1].strip(), "git push origin refs/mocks/y")
+        self.git(other, "push", "-q", "origin", "refs/mocks/y")
+        self.assertEqual(self.git(other, "rev-parse", "refs/mocks/y^").strip(), theirs)
+        self.fetch(self.a)
+        self.mocks(self.a)
+        self.assertEqual(self.files(os.path.join(self.a, "mocks/y")),
+                         {"page.html": b"<p>the other's</p>\n"})
+
+    def test_only_an_issue_of_mine_is_committed(self):
+        self.put(self.a, "mocks/w/w.txt", "Will's\n")
+        self.put(self.a, "mocks/x/x.txt", "nobody's\n")
+        self.assertEqual(self.mocks(self.a), [
+            f"{issue}: {self.a}/mocks/{issue} has local changes that are not published: only its "
+            f"Owner's side publishes" for issue in ("w", "x")])
+        self.assertEqual(self.git(self.a, "for-each-ref", "refs/mocks"), "")
+
+    def test_a_closed_issue(self):
+        self.publish(self.a)
+        self.fetch(self.b)
+        self.mocks(self.b)
+        self.close(self.b)
+        folder = os.path.join(self.b, "mocks/y")
+        deletion = self.left(self.b, "git push origin --delete refs/mocks/y")
+        self.assertEqual(self.mocks(self.b), [f"y: closed: {folder} is removed",
+                                              "y: closed: refs/mocks/y is deleted", *deletion])
+        self.assertFalse(os.path.exists(folder))
+        self.assertIsNone(self.commit_of(self.b))
+        # For as long as the remote has it, as last fetched.
+        self.assertEqual(self.mocks(self.b), deletion)
+        self.assertEqual(self.mocks(self.b, "--refs"), [])
+        self.git(self.b, *shlex.split(deletion[1])[1:], "-q")
+        self.assertIsNone(self.commit_of(self.remote))
+        self.fetch(self.b)
+        self.assertEqual(self.mocks(self.b), [])
+
+    def test_a_closed_issues_unpublished_files_are_left(self):
+        self.publish(self.a)
+        self.put(self.a, "mocks/y/more.txt", "never published\n")
+        # An issue that is closed already, with a folder and no refs.
+        self.put(self.a, "mocks/z/z.txt", "never published\n")
+        self.close(self.a)
+        lines = self.mocks(self.a)
+        for issue in ("y", "z"):
+            self.assertIn(f"{issue}: closed, but {self.a}/mocks/{issue} has changes that were "
+                          f"never published: it is left, to be removed by hand", lines)
+        self.assertEqual(sorted(self.files(os.path.join(self.a, "mocks"))),
+                         ["y/more.txt", "y/page.html", "z/z.txt"])
+        self.assertIsNone(self.commit_of(self.a))
+
+    def test_close(self):
+        self.publish(self.a)
+        project = os.path.dirname(self.a)
+        lines = self.issues_py(project, "close", "y").stdout.splitlines()
+        self.assertIn("y: refs/mocks/y is deleted", lines)
+        self.assertEqual(lines[-2:], self.left(self.a, "git push origin --delete refs/mocks/y"))
+        self.assertIsNone(self.commit_of(self.a))
+        # The fetched ref alone is enough; and with neither, nothing is said.
+        self.put(self.b, "open/will/v.md", issue_text("v", assigned="Will"))
+        self.fetch(self.b)
+        project = os.path.dirname(self.b)
+        self.assertNotIn("refs/mocks", self.issues_py(project, "close", "v").stdout)
+        lines = self.issues_py(project, "close", "y").stdout.splitlines()
+        self.assertNotIn("y: refs/mocks/y is deleted", lines)
+        self.assertEqual(lines[-2:], self.left(self.b, "git push origin --delete refs/mocks/y"))
+
+    def test_with_no_origin(self):
+        self.put(self.a, "mocks/y/page.html", "<p>a page</p>\n")
+        self.git(self.a, "remote", "remove", "origin")
+        self.assertEqual(self.mocks(self.a),
+                         [f"{self.a} has no `origin`: there is nowhere to publish mocks to"])
+        self.assertEqual(self.mocks(self.a, "--refs"), [])
+        self.assertIsNone(self.commit_of(self.a))
+
+    def test_without_me(self):
+        first = self.publish(self.a)
+        self.fetch(self.b)
+        os.remove(os.path.join(self.b, "ME.md"))
+        self.put(self.b, "mocks/w/w.txt", "w\n")
+        lines = self.mocks(self.b)
+        self.assertIn("without knowing whose this checkout is", lines[0])
+        self.assertIn("ME.md is missing", lines[0])
+        self.assertEqual(lines[1:], [
+            f"w: {self.b}/mocks/w has local changes that are not published: only its Owner's "
+            f"side publishes", f"y: updated to {self.short(self.b, first)}"])
+        self.assertIsNone(self.commit_of(self.b, "w"))
+
+    def test_what_is_no_issue_is_left_alone(self):
+        self.put(self.a, "mocks/TODO/t.txt", "t\n")
+        self.put(self.a, "mocks/notes/n.txt", "n\n")
+        self.put(self.a, "mocks/file.txt", "f\n")
+        self.git(self.a, "push", "-q", "origin", "HEAD:refs/mocks/unknown")
+        self.fetch(self.a)
+        self.assertEqual(self.mocks(self.a), [])
+        self.assertEqual(sorted(self.files(os.path.join(self.a, "mocks"))),
+                         ["TODO/t.txt", "file.txt", "notes/n.txt"])
+        self.assertIsNone(self.commit_of(self.a, "unknown"))
+
+    def test_an_issue_in_two_places_is_left_alone(self):
+        self.publish(self.a)
+        self.put(self.a, "closed/y.md", "# y: closed too\n")
+        self.assertEqual(self.mocks(self.a),
+                         ["y: it is in more than one folder: its mocks are left as they are"])
+        self.assertTrue(os.path.exists(os.path.join(self.a, "mocks/y/page.html")))
+
+    def test_usage(self):
+        result = subprocess.run([sys.executable, SCRIPT, "--dir", self.a, "mocks", "y"],
+                                capture_output=True, text=True, env=self.env)
+        self.assertNotEqual(result.returncode, 0)
 
 
 @needs_git
