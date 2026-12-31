@@ -5,7 +5,7 @@ Each version, newest first: what changed in `SKILL.md` and `issues.py`
 what to do differently after updating, and how to migrate its issues
 directory when it must.
 
-## Unreleased
+## 2.10.0 (2026-12-30)
 
 The issues may be in a repository of their own, with a remote or with
 none, and the development branch may have a remote other than `origin`, or
@@ -66,6 +66,12 @@ stay in one repository on disk, since a merge needs them together.
   asks for the issues' repository ("Setting up here") and for the
   development branch's remote ("The branches").
 - **`README.md`,** step 3: the two options.
+- **The skill's own repository** tracks its work with the skill, on two
+  branches: `dev`, which its issues merge into, and `main`, which every
+  project pulls, and which now moves only at a release. `README.md`,
+  "Updating", says how an improvement is published. `CLAUDE.md` and
+  `COLLABORATION.md` there are that repository's own, and nothing that
+  a project reads.
 
 What a project does: set the workflow version in its `PROJECT.md`; and on
 its development branch, so after its person's yes, copy part one of its
