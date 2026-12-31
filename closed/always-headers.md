@@ -1,10 +1,3 @@
-[ ] Ready for Owner
-[x] Ready for Agent
-[ ] Agent Working
-[ ] Owner Blocked
-[ ] Agent Blocked
-[ ] Paused
-
 Assigned: David
 
 # always-headers: an issue's header lines are always there, with or without a value
@@ -255,3 +248,22 @@ RESPONSE FROM DAVID
 Merge, and then release to `main`, and then close.
 
 ---------------------------------------------
+
+## Claude, 2026-12-30 23:18: merged, released as 2.12.0, and closed
+
+- **Merged into `dev`:** `dev` moved to `81fde77` by a fast-forward, and was pushed. That is
+  the commit the full checks ran on (`PASS tests`, `Ran 226 tests`, `OK (skipped=1)`):
+  `dev` hadn't moved since, so nothing was merged into the branch first.
+- **Released as 2.12.0,** as `CLAUDE.md`, "Releases", says: a minor version, since the
+  workflow changes and nothing is to migrate. The release commit, on `dev`, is `1a31b35`
+  ("2.12.0: an issue's four header lines, always there"): the changelog's "Unreleased" is
+  "2.12.0 (2026-12-30)", and the version is set in `SKILL.md` and `PROJECT.template.md`.
+  Part one of `COLLABORATION.template.md` didn't change, so its first line keeps 2.10.0.
+  The tests pass at that commit (`Ran 226 tests`, `OK (skipped=1)`, the skipped one the old
+  pty test). `main` moved to `1a31b35` by a fast-forward, on `origin` and here.
+- **When this project's issues get their lines:** the skill in `~/.claude/skills/` is pulled
+  by the hook when a session starts. From then on, each open issue here gets the four lines
+  the next time a command writes it. This one is closed by the skill as it is in that
+  folder now, so it closes as issues did before.
+- **Closed,** as asked: the branch `issue/always-headers` is deleted here and on `origin`,
+  with its checks checkout and its copies in `mocks/`.
