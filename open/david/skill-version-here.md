@@ -1,5 +1,5 @@
-[ ] Ready for Owner
-[x] Ready for Agent
+[x] Ready for Owner
+[ ] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -136,5 +136,181 @@ Let's make that change first.
 
 Then, after that is done, yes, let's manually roll forward to the latest version
 here.
+
+---------------------------------------------
+
+## Claude, 2026-12-31 10:28: the skill updated at every round: what I found, and what is being built
+
+### The clone can be pulled from here now
+
+With `~/.claude/skills/darais-issues-workflow` among the session's working directories
+(your new line in `permissions.additionalDirectories`), a `cd` there carries over to the
+next command, and a plain `git` command there reaches the remote. I tried it with a fetch,
+which moves nothing that is checked out:
+
+    cd /Users/daviddarais/.claude/skills/darais-issues-workflow
+    git fetch origin
+        f5f4c4c..1a31b35  main  -> origin/main
+
+So `git pull --ff-only` there will work too. I did not run it: the clone is still at
+`f5f4c4c` (2.9.0), and stays there until this change is done, as you said. (The fetch also
+gave the clone remote-tracking refs for `dev`, `issues` and the two issue branches that
+are pushed. They take a little space, and change nothing.)
+
+### What is being built, on `issue/skill-version-here`
+
+"Auto-updated on every round" as: **the Agent pulls the skill's checkout in step 1 of
+every round**, with the commands that `SKILL.md` already has for "a clone updated by the
+Agent" (`cd <checkout>`, `git pull --ff-only`, `cd` back; for a submodule, `git submodule
+update --remote`). It is a change of `SKILL.md` and the documents around it, and of no
+script.
+
+- **"Keeping this skill current"** says "at the start of every round" where it says "once
+  per session, in its first round".
+- **A session that has the old text.** The skill's text is loaded once in a session. So
+  when a round's pull brings a newer version than the one the session loaded, the Agent
+  reads `SKILL.md` again, from the file, before anything else in the round, and then
+  compares with the project's version, as now.
+- **Where the pull can't be run** (the checkout is no working directory of the session,
+  so the `cd` doesn't carry): the Agent says so, with the setting that allows it (yours,
+  above), and goes on with the checkout as it is.
+- **The `SessionStart` hook stays** as it is, and is no longer what a round relies on. It
+  still updates the checkout for a session that runs no round, prints the two versions at
+  the start, and tells a fresh checkout that it has no clone of the issues.
+- **`README.md`, "Updating"**, the templates and the changelog follow.
+
+**Three things I settled, to overrule if wrong:**
+
+1. **The Agent pulls, and no hook does it.** The other way would be a hook on every
+   prompt (`UserPromptSubmit`) that runs `update.sh`: it needs nothing of the Agent, and
+   costs a pull on every message of every session in every project, or a guess from the
+   prompt's words at whether it starts a round. Your new setting is what the Agent's pull
+   needs, so I took that as the way you meant.
+2. **The hook stays** (above). Removing it would be the other choice.
+3. **It is built on `dev`, not on top of `config-yaml`,** so that it can be released by
+   itself, as 2.13.0, with nothing to migrate, and this project rolled forward to it
+   without waiting for 3.0.0. `config-yaml`'s branch then takes `dev` in before it merges
+   (it changes the same section of `SKILL.md`; a subagent merges it).
+
+**The order after that,** as you wrote: this is merged and released when you say so; then
+the clone is pulled (by the round itself, the first use of the new rule) and this project
+is rolled forward to that version, with the change to `COLLABORATION.md` shown to you
+first.
+
+`optional-updates` (a setting that turns the updating off) builds on this, and still waits
+for `config-yaml`, which has the file that the setting would be in.
+
+A subagent is writing it now. The hand-off follows.
+
+## Claude, 2026-12-31 11:03: written, on `issue/skill-version-here`; a merge request
+
+The rule is written as the section above says, and the branch has taken in `dev` at 3.1.0
+(both releases of today landed while it was being written, so its passages were redone
+against their text). The branch is pushed, and nothing is merged.
+
+### What the branch changes
+
+Prose only, and one comment of a script:
+
+- **`SKILL.md`, "Keeping this skill current":** the Agent updates the skill's checkout at
+  the start of every round. For a clone, three commands, each a call of its own:
+
+      cd <checkout>
+      pwd
+      git pull --ff-only
+
+  and it pulls only if `pwd` prints the checkout's path. (Where the `cd` didn't carry
+  over, the shell is still in the project, whose own branch a pull would move.) For a
+  submodule, `git submodule update --remote`, as before, at every round.
+- **Where the pull can't be run, or fails,** the Agent goes on with the checkout as it
+  is, and says so in its report, once in a session, with the setting that would allow it.
+- **A session may have the skill's old text:** after the update the Agent reads the
+  version at the top of `SKILL.md` in the checkout, and if it is newer than the text it
+  last read in the session, reads the whole file again before anything else. Once for
+  each new version, not once a round.
+- **The `SessionStart` hook stays,** as an addition that a round doesn't rely on.
+- **"A round":** step 1 opens with the update; step 8, the second look, doesn't repeat it.
+- **`skill.updated-by`** keeps its key and its two values, with what they now mean, in
+  `config.template.yaml` and in "The project's settings": the Agent updates in either
+  case; `hook`: a hook pulls too, at a session's start; `agent`: nothing else does.
+- **`README.md`,** "Updating" and "Sandboxes and permissions": the same, with the setting
+  that the Agent's pull needs (the checkout in `permissions.additionalDirectories`).
+- **`update.sh`:** its header comment only.
+- **`CHANGELOG.md`:** `## Unreleased`, above 3.1.0. "What a project does": set
+  `workflow-version`; nothing to migrate; each person makes the clone a working directory
+  of their sessions.
+
+The commits (`git log --oneline --first-parent dev..issue/skill-version-here`):
+
+    303ce53 Merge dev (3.1.0) into issue/skill-version-here
+    61b2369 Keeping this skill current: `pwd` before the pull, and one read a version
+    0b217cb update.sh: its comment no longer says the Agent has nothing to run
+    b332f5d README.md and the changelog: the skill is updated every round
+    dc47646 The Agent updates the skill's checkout at the start of every round
+
+The files (`git diff --stat dev...issue/skill-version-here`):
+
+    CHANGELOG.md         | 102 +++++++++++++++++++++++++++++++++++++
+    README.md            |  81 ++++++++++++++++++++----------
+    SKILL.md             | 139 ++++++++++++++++++++++++++++++++++-----------------
+    config.template.yaml |   5 +-
+    update.sh            |   3 +-
+    5 files changed, 253 insertions(+), 77 deletions(-)
+
+### The full checks
+
+`full-checks.sh skill-version-here`, on `303ce53`: **PASS tests** (291, `OK (skipped=1)`),
+PASS model (nothing to check on this branch). `dev` is contained in the branch, so this is
+the commit that `dev` would become. No test is about this change: it is a rule for an
+Agent, and its only trial is what I did by hand (the `cd` that carries over, and a `git
+fetch` in the clone). A real `git pull` there has not been run.
+
+### To look at it
+
+In `issues/mocks/skill-version-here/`, all from `303ce53`:
+
+- `SKILL.md`: the branch's. "Keeping this skill current" is the section rewritten.
+- `CHANGELOG.md`: the branch's, with `## Unreleased`.
+- `README.md`, `config.template.yaml`: the branch's.
+- `branch.diff`: `git diff dev...issue/skill-version-here`.
+
+### Small things that I left, for you to say
+
+1. **Step 1 says "before the project's settings are read",** while the update goes by
+   `skill.kind`, which is in `config.yaml`. In practice a session's first round reads that
+   one setting first. The old text had the same looseness.
+2. **A blocked pull is tried again at every round** and reported once in a session. Right
+   for "offline"; for "the checkout is no working directory" it costs two calls a round.
+3. **A checkout that follows a branch where the text changes with no new version** (a
+   submodule on `dev`) isn't read again. A checkout on `main` moves only by releases.
+4. **Two sentences outside the branch become false,** both "at its next session", and
+   both yours to allow. I'd change them when this project applies the release:
+   - `CLAUDE.md`, "Releases", step 6: "This project applies the release like any other,
+     at its next session." → "at its next round."
+   - `COLLABORATION.md`, part two: "what is pushed to it reaches them all at their next
+     session." → "at their next round."
+
+### After the merge
+
+By your order here: this is merged and released (3.2.0, a minor version, unless you name
+another); then the clone is pulled, and this project is rolled forward from 2.9.0 to that
+version. That roll forward is the migration of 3.0.0, a major version, so by `SKILL.md` I
+show it to you first, in this session's reply, and do nothing else in that round. It is:
+`issues/config.yaml` written from `issues/PROJECT.md`, `PROJECT.md` and `checks.sh`
+removed (the two check steps move into the file), `.DS_Store` in `issues/.gitignore`,
+part one of `COLLABORATION.md` copied again on `dev`, the `Makefile`'s issue targets if
+this project has a copy, and the two sentences above.
+
+## Merge request
+
+`issue/skill-version-here` at `303ce53`, into `dev`. To read it: the copies in
+`issues/mocks/skill-version-here/`, then `git diff dev...issue/skill-version-here` (or
+`branch.diff`).
+
+Answer "merge" to merge it into `dev`; "merge and release" to also cut 3.2.0; or say what
+should change first.
+
+---------------------------------------------
+RESPONSE FROM DAVID
 
 ---------------------------------------------
