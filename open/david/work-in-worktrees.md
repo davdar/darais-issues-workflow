@@ -1,5 +1,5 @@
-[x] Ready for Owner
-[ ] Ready for Agent
+[ ] Ready for Owner
+[x] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -185,5 +185,13 @@ do want to see (b) work, add the entry above and I'll run the rest of the trial.
 
 ---------------------------------------------
 RESPONSE FROM DAVID
+
+Let's do trial 2. I added this:
+
+    {
+      "sandbox": {
+        "excludedCommands": ["git -C .worktrees/*"]
+      }
+    }
 
 ---------------------------------------------

@@ -1,5 +1,5 @@
-[x] Ready for Owner
-[ ] Ready for Agent
+[ ] Ready for Owner
+[x] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -289,5 +289,53 @@ now, and whether its release (a major version) waits until the model has used it
 
 ---------------------------------------------
 RESPONSE FROM DAVID
+
+> ### Question
+> 
+> 1. **The PDFs: (a), through Graphviz, or (b), through Mermaid's converter, which you would
+>    install?** I recommend (a) to start with.
+
+Yes, (a) to start sounds good.
+
+> ### Your question: could an Agent pipe the printed commands to be executed?
+> 
+> A person can: `... | sh` in their terminal runs them all. An Agent in your sandbox can't,
+> for the commands that matter most. The sandbox lets a pull or a push reach the remote only
+> when it is the whole command: `git push origin dev`, alone. Piped into `sh`, the same line
+> runs inside the sandbox, where there is no SSH, and fails. So an Agent reads the printed
+> commands and runs each as a command of its own, which is what I do today with the commands
+> that `SKILL.md` lists; it is easy, and each one shows in the session. What follows for the
+> script, in `protocol-cli`:
+> 
+> - **One command per line, each complete,** so that a person can pipe the lot and an Agent
+>   can run them one by one.
+> - **Only what the sandbox can't run is printed.** The local steps (a commit of the
+>   issues, a lock, a status) the script does itself, as `issues.py` does today.
+> - **The script is asked again after the commands ran,** and says what comes next from the
+>   state it finds, since it can't see whether a printed command was run.
+
+Ok, I want a flag for the script that is `--dry-run` that makes all of the
+commands printed, so a human can audit them all before running them if they
+want, or an agent can run them line-by-line.
+
+I'm worried about the "only what the sandbox can't run is printed" because this
+is overly specific to my personal sandbox setup. What could we do that is a bit
+more flexible to other human collaborators, who may have stronger or weaker
+sandbox rules? Should we just have a "everything prints" mode and an "everything
+runs" mode, and then leave it to each individual user of the skill to navigate
+how to handle sandbox rules?
+
+> ### One thing that doesn't fit: the order, and `config-yaml`
+> 
+> You agreed here to the order `protocol-model`, then `config-yaml`, then `protocol-cli`. In
+> `config-yaml` itself you had answered "Go ahead with next steps", which I took as a
+> go-ahead to build, and it is built: its merge request is being prepared. The order's
+> reason was that the file's keys are the model's parameters. The question of what to do
+> about that is in `config-yaml`'s merge request, where you act on it: whether it is merged
+> now, and whether its release (a major version) waits until the model has used its keys.
+
+This is fine. Go ahead and keep working on this issue. Without worrying too much
+about sequencing with other issues. (Although do keep those new features in
+flight in mind...)
 
 ---------------------------------------------
