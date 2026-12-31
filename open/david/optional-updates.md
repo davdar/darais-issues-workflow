@@ -1,5 +1,5 @@
-[ ] Ready for Owner
-[x] Ready for Agent
+[x] Ready for Owner
+[ ] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -61,3 +61,74 @@ They need no answer now, and a response block would say otherwise, so there is n
    session's start.
 4. **The default,** for a project whose `config.yaml` doesn't say: on, as today, I'd
    expect.
+
+## Claude, 2026-12-31 10:43: unblocked; a proposal, and five questions
+
+`config-yaml` is closed (3.0.0), so this can start. Two things changed since the section
+above, and the proposal takes them in:
+
+- **`config.yaml` has a key near this already,** `skill.updated-by: hook | agent`: what
+  keeps the checkout current.
+- **The updating itself is being changed,** in `skill-version-here`, by your answer there:
+  the Agent pulls the checkout at the start of every round, and the `SessionStart` hook
+  becomes an addition to that. That is written, on its branch, and not merged.
+
+### The proposal
+
+**One setting says whether the skill is updated by itself:**
+
+    skill:
+      update: every-round      # or: on-request
+
+- **`every-round`:** as `skill-version-here` has it. The Agent pulls at the start of every
+  round.
+- **`on-request`:** nothing pulls in this project's sessions: not the Agent, and not the
+  hook. The skill is updated when its person asks for it ("update the skill"), with the
+  same commands.
+
+Either way, after a round's first step the Agent still compares the skill's version with
+the project's `workflow-version`, and applies a newer one as now, with its person's yes
+where `SKILL.md` asks for it.
+
+**`skill.updated-by` goes.** Under the new rule its two values no longer say anything
+about the project: the Agent updates in both, and whether a hook is set up is each
+person's own setting, which `config.yaml` isn't for.
+
+**No project has to change its file:** `update` may be left out, and means `every-round`;
+`updated-by` is still accepted where a file has it, and ignored. So this is a minor
+version, with nothing to migrate.
+
+**The hook goes by the project it starts in.** `update.sh` pulls only where the current
+directory is a project whose setting is `every-round`. Today it pulls first and looks
+after, so it pulls in every session on the machine, in projects that don't use the skill
+too. It would still print its line with the two versions, pull or no pull.
+
+It would be built on top of `skill-version-here`'s branch (the same section of
+`SKILL.md`), and merged after it.
+
+### Questions
+
+1. **A clone that several projects share has one state.** With `on-request` in project A
+   and `every-round` in project B, B's next round pulls the clone that A runs too. So the
+   setting can mean "this project's sessions don't pull", and can't mean "the skill this
+   project runs stays where it is", unless the project has a checkout of its own
+   (`skill.checkout` naming a clone of its own, or a submodule). I recommend the first
+   meaning, said plainly in `SKILL.md`, with the second way named for whoever needs a pin.
+   Is that the "optional" you want?
+2. **`on-request` turns off the pull only?** A newer version that got there another way (a
+   shared clone, your own pull) is still noticed and applied as now. I recommend yes: a
+   project that is behind the skill that runs it should be told.
+3. **With `on-request`, nothing looks for new versions.** Telling you that one exists
+   would need a fetch at every round or session, which is the network call that the
+   setting turns off. I recommend none: you ask when you want one.
+4. **The key:** `skill.update: every-round | on-request`, optional, with `updated-by`
+   dropped but still accepted, as above? The alternative is to keep `updated-by` and give
+   it a third value (`person`), which adds no key and keeps two values that mean nothing
+   any more.
+5. **The hook stops pulling outside projects that use the skill,** and in `on-request`
+   projects, as above?
+
+---------------------------------------------
+RESPONSE FROM DAVID
+
+---------------------------------------------
