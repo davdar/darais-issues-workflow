@@ -1,5 +1,5 @@
-[ ] Ready for Owner
-[x] Ready for Agent
+[x] Ready for Owner
+[ ] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -355,5 +355,189 @@ Yes, go ahead.
 > do with that folder in auto mode.
 
 Sounds good.
+
+---------------------------------------------
+
+## Claude, 2026-12-31 12:28: the design, with your answers in it; one trial; seven questions
+
+Your answers, as I've taken them: the copy is the **only** kind; a **plain copy**; in
+`submodules/darais-issues-workflow`, with `.claude/skills/darais-issues-workflow` a link
+to it; updating is a **setting with four values**; and `skill-version-here` is merged
+(done: it is 3.2.0, released and closed). Nothing here is built.
+
+### Your question: yes, a small skill of its own for starting a project
+
+**Yes: `darais-issues-workflow-init`, and I'd make it as small as it can be.** You have
+the reason right: a personal skill wins over a project's of the same name, so nobody
+keeps `darais-issues-workflow` in their own configuration, and then nothing there knows
+how to start. What I'd build:
+
+- **One file, `SKILL.md`, of some twenty lines,** in this repository under `init/`, named
+  `darais-issues-workflow-init`. Its other name keeps it from shadowing anything.
+- **It knows one thing: how to fetch the skill and hand over.** It has the repository's
+  URL, and says: get the latest release, run *its* `project-setup.sh`, then read the
+  copy's `SKILL.md` and go on from there. All that can change (what a new project gets,
+  what is asked of the person) is in the release that it fetches, so the init skill
+  itself almost never needs a new version, and an old one still starts a project right.
+- **Installing it is one command,** which downloads that one file to
+  `~/.claude/skills/darais-issues-workflow-init/` (and Codex's place, for whoever uses
+  that). No clone to keep.
+- **Someone who joins a project that has the workflow needs nothing of their own:** the
+  clone of the project has the copy and the link, and they run
+  `sh submodules/darais-issues-workflow/issues-setup.sh` as they run its like today.
+
+The other way is no skill at all, and one line in `README.md` that a person pastes into a
+terminal. You start projects by asking Claude ("set up the skill in this folder"), and
+that sentence only works if something global answers to it, so I recommend the skill.
+
+### What I found about the link
+
+From Claude Code's and Codex's documentation (looked up; quoted where it is their words):
+
+- **A linked skill folder works in Claude Code:** "a `<skill-name>` entry in the
+  enterprise, personal, or project location can be a symlink to a directory elsewhere on
+  disk. Claude Code reads `SKILL.md` from the target".
+- **A write to the copy's real path is not a write to `.claude/`:** the edit tools judge
+  a write by where the path resolves, and `submodules/...` resolves outside `.claude/`.
+  So your place does what you want it for: an Agent can manage the copy's contents. What
+  the documentation doesn't say is whether the *sandbox* sees it the same way, and
+  whether a change at the link's target is picked up within a session. Both are in the
+  trial below.
+- **Making the link itself is a write in `.claude/skills/`,** which an Agent in your
+  sandbox can't do. It is made once, by `project-setup.sh`, which a person runs (as
+  `issues-setup.sh` is today), and git carries it to everyone after that.
+- **Codex reads other folders:** "Codex scans `.agents/skills` in every directory from
+  your current working directory up to the repository root", and "follows the symlink
+  target". It doesn't mention `.claude/skills`, and Claude Code doesn't mention
+  `.agents/skills`. So a project that both are used in needs two links to the one copy.
+
+### The design
+
+**The layout,** on the development branch:
+
+    project/
+      submodules/darais-issues-workflow/    the copy: plain files, no .git
+        SKILL.md  CHANGELOG.md  README.md  issues.py  full-checks.sh  ...
+        SOURCE                              the release it is a copy of
+      .claude/skills/darais-issues-workflow -> ../../submodules/darais-issues-workflow
+      .agents/skills/darais-issues-workflow -> ../../submodules/darais-issues-workflow
+      issues/                               as today
+
+- **The copy is what a project runs and reads,** by a list that the skill's repository
+  keeps (a file `COPY`): not its tests, nor its own `CLAUDE.md` and `COLLABORATION.md`,
+  nor its own copy of itself. An update goes by the *new* release's list, so a release
+  can add a file without the old script knowing of it.
+- **`SOURCE` records where the copy is from:** the URL, the commit and the version. With
+  it, "is there a newer release?" is one `git ls-remote`, and "was the copy edited here?"
+  is a comparison of git's own hashes, with nothing downloaded.
+
+**The settings,** in `config.yaml`:
+
+    skill:
+      checkout: submodules/darais-issues-workflow
+      url: git@github.com:davdar/darais-issues-workflow.git
+      update: every-round-auto     # every-round-confirm | on-request | manual
+
+`kind` and `updated-by` go. The four values, as I read you:
+
+- **`every-round-auto`:** at the start of every round, the Agent looks for a newer
+  release. If there is one, it takes it, applies it, and says what changed in its report.
+- **`every-round-confirm`:** the same look. If there is one, the Agent summarizes what it
+  changes, from the changelog, and asks; it takes it on a yes, and the round goes on with
+  the project as it is until then.
+- **`on-request`:** nothing looks. When its person says "update the skill", the Agent
+  does what `every-round-auto` does.
+- **`manual`:** the Agent never changes the copy. A person does, with the same commands
+  or `make skill-update`, and the Agent then applies the new version to the project.
+
+**An update, as commands.** Each is plain, so an Agent in a sandbox runs them one by one,
+and a person runs them all with `make skill-update`:
+
+    git ls-remote <url> refs/heads/main      is there a newer release?
+    git fetch <url> main                     into the project's own repository
+    python3 <copy>/issues.py skill take FETCH_HEAD
+    git add submodules/darais-issues-workflow
+    git commit -m "darais-issues-workflow: 4.0.0 → 4.1.0"
+    git push <remote> <development branch>
+
+- **`issues.py skill`** (new) prints the copy's version, its source and the project's
+  `update`. **`issues.py skill take <commit>`** replaces the copy's files with that
+  commit's, and writes `SOURCE`. It refuses a copy that was edited here (it lists the
+  files), a commit that is no release of the skill, and an older release than the copy's.
+  It changes files in the copy's folder and nothing else: the commit and the push are
+  the Agent's, as with every change outside the issues directory.
+- **Then the version is applied as today:** the changelog's steps, part one of
+  `COLLABORATION.md`, `workflow-version`. One commit on the development branch has the
+  copy and those changes together.
+- **Two Agents that update at once** make the same change. The second one's push is
+  refused; it takes its own commit back, pulls, and finds the project up to date.
+- **"Keeping this skill current" becomes short:** the look, by the setting; the commands
+  above; and the rule for a session that has the skill's old text, which stays.
+
+**What goes away:** the personal clone, the `SessionStart` hook and `update.sh`, the
+path in each person's settings, `skill.kind` and `skill.updated-by`, and 3.2.0's `cd`,
+`pwd` and `git pull` in a clone.
+
+**This project takes a copy like any other.** `submodules/darais-issues-workflow/` on
+`dev` is the released skill that tracks the work, and the root is the skill being worked
+on. That is today's "two copies" with the release clone moved into the repository, and
+the link makes a session here load the released text.
+
+**It is 4.0.0, a major version:** every project takes a copy. A project's migration is
+one command that a person runs (`project-setup.sh`: the copy and the links), the three
+settings, and one commit on its development branch. While a person still has projects of
+both kinds, their personal clone stays, at 4.0.0, and its text says to go by a project's
+own copy where there is one. When their last project has moved, they remove the clone
+and the hook, and install the init skill.
+
+### One trial, which needs one command from you
+
+The documentation leaves three things open, and one session shows all three. In this
+project's root, in your terminal:
+
+    mkdir -p .claude/skills submodules
+    ln -s ../../submodules/trial-skill .claude/skills/trial-skill
+
+(I can't make that link: `.claude/skills` is write-protected for me.) Then I put a
+throwaway skill at `submodules/trial-skill/SKILL.md` and see: that this session lists
+it, through the link; that the sandbox lets me write and change it by its real path;
+and that a change to it is picked up without a restart. I remove the folder after, and
+tell you the one `rm` for the link. Nothing of it is committed.
+
+### Questions
+
+1. **The init skill, as above** (one file, in this repository under `init/`, installed
+   by one command)? I recommend yes.
+2. **`submodules/` as the folder's name?** It is your choice and I'll build it so. I ask
+   once because the folder is no git submodule, and a reader who knows git will look for
+   `.gitmodules` and `git submodule update`. `vendor/` is the usual name for a copy kept
+   in a repository. Keep `submodules/`?
+3. **`on-request` and `manual`: have I read the difference right?** `on-request`: the
+   Agent updates when asked. `manual`: the Agent never touches the copy, and a person
+   runs the update. If you meant something else by one of them, say what.
+4. **In `every-round-auto`, does a major version still wait for a yes?** You wrote that
+   `confirm` differs from `auto` "just" in asking. A major version migrates the issues
+   directory, once for everyone, and today it is always shown first, with the others'
+   changes pushed before it. I recommend that it still asks, in every mode, and that
+   `auto` covers minor versions and patches.
+5. **The links: `.claude/skills/` and `.agents/skills/` both, in every project?** I
+   recommend both, made by `project-setup.sh`: a link costs nothing, and a collaborator
+   on Codex then needs nothing set up. The other way is a setting that lists them.
+6. **The `SessionStart` hook goes, with nothing in its place?** What it did besides
+   pulling (print the two versions; say that a checkout has no clone of the issues) an
+   Agent finds at the start of a round. I recommend yes.
+7. **`every-round-auto` and your global `CLAUDE.md`.** Its "Issues" section lets an Agent
+   push a new version's changes to the development branch "only once I have said yes to
+   those changes, shown in the session's reply". In a project set to `auto`, the setting
+   is that yes. When this is built I'd propose a changed sentence for that file. Is that
+   what you intend, or do your own projects stay on `every-round-confirm`?
+
+**Next:** the trial, when the link is there; then, with your answers, the branch
+(`issue/optional-updates`), built in this order: `issues.py skill` and `take` with their
+tests, `project-setup.sh`, the init skill, then `SKILL.md`, `README.md` and the
+changelog's migration.
+
+---------------------------------------------
+RESPONSE FROM DAVID
 
 ---------------------------------------------
