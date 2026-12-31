@@ -1,5 +1,5 @@
-[ ] Ready for Owner
-[x] Ready for Agent
+[x] Ready for Owner
+[ ] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -319,5 +319,76 @@ mid-session? Restart the session? Or does Claude Code and Codex (which a
 collaborator may be using) have a way to re-load a skill without restarting the
 session? Also, as we are discussing in `optional-updates`, I may change things
 so that the skill lives inside the project repo. Does that change any of this?
+
+---------------------------------------------
+
+## Claude, 2026-12-31 11:30: a new version mid-session; nothing is merged yet
+
+You didn't write "merge", so the branch is as it was (`303ce53`, pushed, checks passed).
+Your two questions first.
+
+### Updating to the new skill mid-session
+
+**No restart is needed: the Agent reads the file.** That is the rule on the branch ("A
+session may have this skill's old text"): after the update, the Agent reads the version at
+the top of `SKILL.md` in the checkout, with its ordinary file tool, and when it isn't the
+version of the text it has, it reads the whole file before anything else in the round.
+The round then goes by the file. I chose that over a restart or a reload because it
+depends on nothing of the program that runs the Agent, so it is the same in Claude Code,
+in Codex, and in whatever a collaborator uses next.
+
+What the two programs do by themselves, from their documentation (I looked both up; I have
+tried neither's reload):
+
+- **Claude Code:** it "watches skill directories for file changes", and an edit to a
+  skill's `SKILL.md` in `~/.claude/skills/` or a project's `.claude/skills/` takes effect
+  "within the current session" with no restart. `/reload-skills` rescans by hand.
+- **Codex:** its documentation says that it "detects skill changes automatically", and
+  that if an update doesn't appear, you restart it. I found no reload command.
+
+**Neither is what I'd rely on,** for one reason that both share: a reload changes what
+the *next* invocation of the skill loads, and not the text that is already in the
+conversation. In this session I invoked the skill again twice, and both times got back
+"the text loaded earlier in this conversation", marked so. (The clone's file hadn't
+changed then, so that says nothing of a changed file; it does show that an invocation can
+return what the session already has.) A session that read the old text an hour ago still
+has it, with the new one beside it at best. So the rule says which one counts: the file.
+
+**A restart is the clean way, and the right one after a big change.** After a major
+version (a migration, as 3.0.0 was), I'd finish the round that applies it and start a new
+session: the old text is long, it stays in the conversation, and a session with two
+versions of the rules in view can follow the wrong one. For a minor version or a patch,
+reading the file again is enough. The branch doesn't say this; I'd add it as one sentence
+to that paragraph, if you agree.
+
+### Does the skill living inside the project change any of this?
+
+**It removes most of the branch's new text, and keeps this part.** With a copy in the
+project (`optional-updates`):
+
+- **What goes away:** the pull itself. A round already pulls `dev`, and that pull brings
+  the copy. So the three commands in the clone (`cd`, `pwd`, `git pull`), the setting they
+  need, and "where the pull can't be run" serve only projects that keep a clone.
+- **What stays, unchanged:** a session that began before someone rolled the project
+  forward has the old text, the round's pull of `dev` brings the new copy, and the same
+  rule applies: compare the version at the top of the copy's `SKILL.md` with the text the
+  session has, and read the file when they differ. It happens far less often, since a
+  copy moves only when someone rolls it forward.
+- **One thing gets better:** for a copy in `.claude/skills/`, Claude Code's own watching
+  applies too, so its next invocation of the skill loads the new text.
+
+So if you take the copy for your projects, this branch's rules are for this project (which
+keeps its clone, being the skill's own repository) and for anyone who keeps a clone; and
+its old-text rule is for everyone. I asked in `optional-updates` (question 5) whether to
+merge it as it is or cut it down to that one rule. Either answer can be given here.
+
+### The merge request stands
+
+`issue/skill-version-here` at `303ce53`, into `dev`; the copies are in
+`issues/mocks/skill-version-here/`. Answer "merge", or "merge and release" (3.2.0), with
+or without the sentence about a restart after a major version; or say what should change.
+
+---------------------------------------------
+RESPONSE FROM DAVID
 
 ---------------------------------------------
