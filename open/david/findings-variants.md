@@ -1,11 +1,12 @@
 [ ] Ready for Owner
-[x] Ready for Agent
+[ ] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
-[ ] Agent Blocked
+[x] Agent Blocked
 [ ] Paused
 
 Assigned: David
+Agent Blocked On: protocol-model
 Parent: workflow-protocol
 
 # findings-variants: three findings about the workflow's variants
@@ -75,3 +76,19 @@ RESPONSE FROM DAVID
 No project uses that setting, so let's rip it out.
 
 ---------------------------------------------
+
+## Claude, 2026-12-31 15:53: decided; `worktrees` goes with 4.0.0; it waits for a merge
+
+Your answer, as I've taken it: no project uses `worktrees: per-issue`, so the setting is
+removed. Every project then works as `temporary` says today, and "Branches and
+worktrees" loses its last paragraph.
+
+**Where it is removed:** on the branch of `optional-updates`, not here. Removing a key
+from `config.yaml` asks every project to delete a line, and that branch has 4.0.0's
+other changes to the settings and the migration that says what a project does. I add it
+there when that issue next comes back to me, and finding 19 is struck there too. This
+issue keeps findings 10 and 17, which are a minor version by themselves.
+
+So nothing here is left to decide. The work starts when `protocol-model` is merged (its
+merge request is with you): the branch is made from `dev` then, as the plan above says.
+Until then this is "Agent Blocked" on it.

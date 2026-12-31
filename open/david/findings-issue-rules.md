@@ -1,11 +1,12 @@
 [ ] Ready for Owner
-[x] Ready for Agent
+[ ] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
-[ ] Agent Blocked
+[x] Agent Blocked
 [ ] Paused
 
 Assigned: David
+Agent Blocked On: protocol-model
 Parent: workflow-protocol
 
 # findings-issue-rules: who may do what to an issue, by five findings
@@ -100,3 +101,18 @@ Yes, agreed... we don't ever re-open issues, and instead always create new ones
 that reference closed ones if needed.
 
 ---------------------------------------------
+
+## Claude, 2026-12-31 15:53: both decided; it waits for `protocol-model`'s merge
+
+Your two answers, as I've taken them:
+
+- **`issues.py release <issue> working` is removed.** `release` takes `owner`, `agent`
+  or `blocked`; `new --status working` stays.
+- **A closed issue is never reopened.** Further work is a new issue whose `Parent:`
+  names the closed one. `SKILL.md` says so in "Closing an issue", and `issues.py log`
+  keeps its line for a file that someone moved back by hand.
+
+So nothing here is left to decide. The work starts when `protocol-model` is merged
+(its merge request is with you): the branch is made from `dev` then, as the plan above
+says, since each change strikes its finding from the model. Until then this is "Agent
+Blocked" on it.
