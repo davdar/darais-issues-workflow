@@ -1,5 +1,5 @@
-[ ] Ready for Owner
-[x] Ready for Agent
+[x] Ready for Owner
+[ ] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -612,5 +612,241 @@ are suggesting might be the case.
 > changelog's migration.
 
 Yes, go ahead with next steps.
+
+---------------------------------------------
+
+## Claude, 2026-12-31 14:57: the trial; your layout, and what follows from it
+
+Your answers, as I've taken them: the copy is in `skills/`; the repository's root becomes
+the skill that starts a project, still named `darais-issues-workflow`, and everything the
+skill is now moves to a subdirectory, the skill `darais-issues-workflow-project`; `auto`
+asks for a major version all the same; both links; the hook goes. The branch is built on
+that (the next section says what is built).
+
+### The trial: one answer, one that waits for `/reload-skills`, one new question
+
+Your link is `.claude/skills/trial-skill -> ../../skills/trial-skill`. I put a skill at
+`skills/trial-skill/SKILL.md`.
+
+- **Writing the copy by its real path works.** The edit tool wrote the file with no
+  prompt, in auto mode, and a sandboxed command wrote a file beside it. So an Agent can
+  manage a copy in `skills/`, which is what the folder is for.
+- **This session doesn't list the skill.** Asked for `trial-skill` twice, a minute apart,
+  it answered "Unknown skill". `.claude/skills/` didn't exist when the session started,
+  and the documentation promises only that a change *under* a skills folder that it
+  watches is picked up; for a new skill that doesn't appear it says "run
+  `/reload-skills`". So I can't say yet whether a change to a copy is picked up without
+  a restart.
+- **That costs the design nothing.** The skill already says that a session may have its
+  old text and that the file is what counts. The same rule covers the session that sets
+  a project up: it reads the copy's `SKILL.md` as a file.
+- **Your layout adds one thing to try.** A personal clone of the repository has the
+  project skill inside it: `~/.claude/skills/darais-issues-workflow/`, with
+  `darais-issues-workflow-project/SKILL.md` in it. If Claude Code takes that nested file
+  for a personal skill, it wins over every project's copy ("personal over project"), and
+  every project runs the clone's version again. The documentation doesn't say whether a
+  skill file inside another skill's folder is found. So the trial folder has one now:
+  `skills/trial-skill/nested-trial/SKILL.md`.
+
+**What I need from you: type `/reload-skills` in this session** (or start a new one)
+before the next round. Then I see whether `trial-skill` and `nested-trial` are listed,
+and whether a change to one is picked up. The trial folder and your link stay until
+then. They are untracked, and nothing of them is committed.
+
+### What follows from your layout (built so: say where you'd have it otherwise)
+
+    darais-issues-workflow/                  the skill's repository
+      SKILL.md                               the skill that starts a project
+      project-setup.sh                       puts the copy and the links in a project
+      README.md  CLAUDE.md  COLLABORATION.md  test_issues.py  update.sh
+      darais-issues-workflow-project/        the project skill: what a project copies
+        SKILL.md  CHANGELOG.md  issues.py  issues-setup.sh  full-checks.sh  ...
+
+    a project/
+      skills/darais-issues-workflow-project/           the copy, with SOURCE in it
+      .claude/skills/darais-issues-workflow-project    a link to the copy
+      .agents/skills/darais-issues-workflow-project    a link to the copy
+      issues/                                          as today
+
+- **The copy's folder has the skill's name:** `skills/darais-issues-workflow-project`,
+  not `skills/darais-issues-workflow` as your first paragraph has it. A skill's folder
+  and its name agree, and the link in `.claude/skills/` can't be named
+  `darais-issues-workflow`: the personal skill of that name would win over it.
+- **What a project copies is the subdirectory, whole.** So the `COPY` list of my last
+  section isn't needed. The tests and this repository's own files stay at the root.
+- **A person installs by cloning the repository** to
+  `~/.claude/skills/darais-issues-workflow`, as today: its root is the starting skill.
+  So your clone stays where it is, and becomes the starting skill when it is next
+  pulled.
+- **A project of before 4.0.0 is moved by that same skill.** A session there still loads
+  `darais-issues-workflow` from your clone, which is the starting skill by then. It sees
+  an `issues/` with no copy beside it, and walks you through the migration. So "make
+  progress on issues" keeps working in each of your projects, and each one moves at its
+  next round, with one command for you to run.
+- **The first copy and every later one are made the same way,** by `issues.py skill
+  take`, from the release branch of the skill's repository. The clone only starts it.
+- **`update.sh` stays for now, as a stub.** Your `SessionStart` hook names it, and a hook
+  whose script is gone fails at every start of a session. The stub still pulls the
+  clone, and prints one line that says to remove the hook. A later version removes it.
+- **The starting skill has no version of its own.** It knows how to fetch the project
+  skill and hand over; the version is the project skill's.
+
+### `every-round-auto` and your global `CLAUDE.md`: the sentence I meant
+
+You answered that the text I cited is about individual issues. I cited it badly. It is
+the last item of the "Issues" list there, and it is about the skill's version:
+
+> - **A new version of the skill:** committing what it changes on the development
+>   branch (the collaboration guide's part one, the `Makefile`'s issue targets) and
+>   pushing that, only once I have said yes to those changes, shown in the session's
+>   reply.
+
+I agree with what you wrote, and build it so: `auto` is about taking a new version of
+the skill, and nothing else. A merge, a release and everything an issue asks for wait
+for you as before. But taking a version is a commit on the development branch (the copy,
+and what the version changes beside it) and a push, and that sentence makes it wait for
+your yes in every project of yours, whatever the project's setting. So in your projects
+`auto` behaves as `confirm` until the sentence changes. If you want `auto` to work for
+you, this is the text I'd propose:
+
+> - **A new version of the skill:** committing the project's copy of it, and what it
+>   changes on the development branch (the collaboration guide's part one, the
+>   `Makefile`'s issue targets), and pushing that: without asking where the project's
+>   `skill.update` is `every-round-auto` and the version isn't a major one; otherwise
+>   only once I have said yes to those changes, shown in the session's reply.
+
+The same section still names `issues/PROJECT.md`, which is `issues/config.yaml` since
+3.0.0. I'd fix both together, when you say.
+
+## Claude, 2026-12-31 15:47: what is built; what was tried; six questions
+
+The whole of it is built on the branch `issue/optional-updates`, which is pushed (18
+commits, the last `76a8abc`). **The full checks,** on `76a8abc`: PASS tests (333, `OK
+(skipped=1)`, the skip being the terminal test that a sandbox can't run), PASS model
+(nothing to check on this branch). This is no merge request yet: the trial is open, and
+the questions below come first.
+
+### What is built
+
+- **The move.** Everything a project needs is in `darais-issues-workflow-project/`:
+  `SKILL.md`, `CHANGELOG.md`, `issues.py`, `issues-setup.sh`, `full-checks.sh`,
+  `checkout.sh`, `watch.sh`, `Makefile`, the two templates, and a `README.md` of its own.
+  The tests stay at the root, with this repository's own files.
+- **The settings:** `skill.checkout`, `skill.url` and `skill.update`, with your four
+  values. `skill.kind` and `skill.updated-by` are refused, as any unknown key is.
+- **`issues.py skill`** prints the copy's folder, version, commit and URL, the project's
+  `skill.update`, and whether the copy was edited here (which files, and how).
+- **`issues.py skill take <commit>`** puts a release in the copy's place and writes
+  `SOURCE` (the URL, the commit, the version, and each file's SHA-256). It refuses a
+  commit that is no release, an older version, a copy that was edited here, and a folder
+  that it didn't make. It commits nothing, and neither fetches nor pushes. `skill take
+  --fetch` fetches too, and is for a person: `make skill-update` runs it.
+- **`project-setup.sh`,** at the root, which a person runs in a project: it fetches the
+  latest release, takes the first copy, and makes the two links.
+- **`update.sh`** is the stub: it pulls the clone, and prints one line that says to
+  remove the hook.
+- **The starting skill's `SKILL.md`,** at the root: which of three cases a project is
+  (it has a copy; it has the workflow of before 4.0.0; it is new), the twelve steps that
+  start a new project, each with who does it, and the handing over to the copy.
+- **The project skill's `SKILL.md`:** "Keeping this skill current" is written anew, and
+  every other place that named the clone, the hook or a path under `~/.claude/skills/`
+  is made true.
+- **The documents for people:** the root `README.md` (the two skills, installing,
+  starting a project), the project skill's `README.md` (watching, working with others,
+  updating, sandboxes and permissions, trust), part one of the guide's template (a
+  person who joins installs nothing), and the changelog's entry with the migration.
+- **This repository's own `COLLABORATION.md` and `CLAUDE.md`.** `CLAUDE.md` needs your
+  word for each change, so its whole diff is in the mocks (`CLAUDE.diff`, 64 lines).
+  Beyond the paths, it changes two things: the first paragraph's `issues/PROJECT.md`
+  becomes `issues/config.yaml` (stale since 3.0.0), and "every project that uses the
+  skill pulls it" becomes "takes its new versions from it".
+
+### How your four settings came out
+
+Where your answers left a detail open, this is what the text says. Say where you'd have
+it otherwise.
+
+- **A new version is one commit on `dev`,** with the copy and what the version changes
+  beside it, named `darais-issues-workflow: 4.0.0 → 4.1.0`. It is pushed before the
+  issues' `workflow-version`, so that whoever sees the new version can get the copy.
+- **`every-round-confirm` has no "no".** The offer is repeated in a line of each round's
+  report until you say yes. Someone who wants no more offers changes the setting.
+- **A yes is for the release that was shown:** the take names that commit by its hash.
+  A release that came after it is found at the next look.
+- **"Update the skill"** is honoured under every setting but `manual`. Under `manual`
+  the Agent answers with `make skill-update`, and never changes the copy.
+- **A copy that someone took and didn't apply** (yours, under `manual`) is applied
+  without asking only under `every-round-auto`; under the other three the Agent shows
+  what the version asks of the project, and applies it on a yes.
+- **The URL** that a take uses is `--url`, else the settings' `skill.url`, else the one
+  that the copy was taken from.
+- **Nobody edits the copy in a project.** An Agent that finds it edited tells its
+  person, and takes nothing.
+- **The setting approves the skill's version and nothing else,** in those words: no
+  merge, no release, nothing that an issue asks for.
+
+### What was tried, and what wasn't
+
+- **Tried:** the tests (42 of the 333 are new). And once, by hand, the whole path in a
+  scratch project, with a local repository standing in for the skill's `main`:
+  `project-setup.sh`, `issues.py skill`, `issues-setup.sh --new` (which filled in
+  `skill.url`), `make skill-update` (up to date; then an edited copy refused), and
+  `update.sh`'s line. That run was before the URL's order was changed; the tests cover
+  the order.
+- **Not tried:** a URL over SSH or https; a new project started by the starting skill's
+  twelve steps, end to end; a real project of 3.x moved to a copy; anything in Codex;
+  and what the trial is still waiting for (a linked skill listed by a session, and a
+  skill file inside another skill's folder).
+
+### To look at it
+
+In `issues/mocks/optional-updates/`, all from `76a8abc`:
+
+- `SKILL.md`: the starting skill, the root's. 240 lines; the one to read first.
+- `darais-issues-workflow-project/SKILL.md`: the project skill. "Keeping this skill
+  current" (line 224) is the section that is new.
+- `darais-issues-workflow-project/CHANGELOG.md`: its first entry, `## Unreleased`, has
+  the migration of a project.
+- `README.md` and `darais-issues-workflow-project/README.md`: the two, for people.
+- `darais-issues-workflow-project/config.template.yaml` and
+  `darais-issues-workflow-project/COLLABORATION.template.md`.
+- `project-setup.sh` and `update.sh`, the root's two scripts.
+- `CLAUDE.md` and `CLAUDE.diff`, and `COLLABORATION.md`: this repository's own.
+- `branch.diff`: `git diff -M dev...issue/optional-updates`.
+
+### Questions
+
+1. **The trial: `/reload-skills`,** as above. If `nested-trial` turns out to be listed,
+   a personal clone would shadow every project's copy, and I'd come back with a way
+   round it (the clone holding the starting skill alone, most likely) before a merge.
+2. **Your other projects, on the day your clone gets 4.0.0.** The clone's root has no
+   `issues.py` and no `watch.sh` any more, so in each project of 3.x, `make status`,
+   `make watch` and the guide's commands fail with "No such file" until that project is
+   moved (a round moves it, with one command for you). I recommend two small stubs at
+   the root for one version, `issues.py` and `watch.sh`: in a project that has a copy
+   they run the copy's, and in one that hasn't they print one line that says the project
+   is to be moved, and how. Or do you prefer to move your projects in one sitting and
+   have no stubs?
+3. **`skill.checkout`: drop the key?** It is a setting, but `project-setup.sh` and the
+   two links fix the folder, so a project that wrote another path there would have a
+   setting that half the scripts ignore. I recommend dropping it: the copy is at
+   `skills/darais-issues-workflow-project` in every project, as an issue's mocks are at
+   `refs/mocks/<issue>` in every project.
+4. **A project with `issues.ignored-by: exclude`,** which is to have no trace of the
+   issues in its repository: a committed copy and two committed links are a trace. I
+   recommend that such a project excludes the copy and the links too: each checkout has
+   its own copy, taken by the same commands, and a new version is no commit and no push.
+   Do you have such a project, and is that what you'd want for it?
+5. **The sentence of your global `CLAUDE.md`,** in my section above: change it as
+   proposed there, so that `every-round-auto` works in your projects? Or leave it, and
+   your projects ask as `every-round-confirm` does?
+6. **`protocol-model` asks for its merge this round.** Whichever of the two merges
+   second takes the other in. If it is this one, its branch gets `PROTOCOL.md` and the
+   model, and I bring them to this design there (the round's first step, the three
+   settings, the copy against the skill's repository) before I ask for the merge. Is
+   that order right for you: `protocol-model` first, then this?
+
+---------------------------------------------
+RESPONSE FROM DAVID
 
 ---------------------------------------------
