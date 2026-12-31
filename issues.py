@@ -1159,14 +1159,14 @@ def commit():
 # ---------------------------------------------------------------- list
 
 # `list --color`: each status in bold, in a dark color of the 8 standard ANSI ones (or, for
-# "Paused", in white, which terminals show as light gray).
+# "Paused", in bright black, which is a gray in light and dark themes alike).
 COLORS = {
     "Ready for Owner": "32",    # green
     "Ready for Agent": "35",    # magenta: purple
     "Agent Working": "33",      # yellow, which terminals show dark: orange or brown
     "Owner Blocked": "31",      # red
     "Agent Blocked": "31",
-    "Paused": "37",             # white: light gray
+    "Paused": "90",             # bright black: gray
 }
 
 # A truncated line's last column, in "Paused"'s gray with --color.

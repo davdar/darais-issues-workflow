@@ -1054,7 +1054,7 @@ class List(Case):
 
     def test_each_status_has_its_color(self):
         colors = {"Ready for Owner": "32", "Ready for Agent": "35", "Agent Working": "33",
-                  "Owner Blocked": "31", "Agent Blocked": "31", "Paused": "37"}
+                  "Owner Blocked": "31", "Agent Blocked": "31", "Paused": "90"}
         for number, status in enumerate(LABELS):
             self.issue(f"i{number}", status=status)
         colored = self.ok("list", "--color").stdout
@@ -1075,9 +1075,9 @@ class List(Case):
         # With color: the same text, the ellipsis gray, and no escape code cut.
         colored = self.ok("list", "--color", columns=30).stdout.split("\n")
         self.assertEqual([re.sub(r"\033\[[0-9;]*m", "", line) for line in colored], cut)
-        self.assertIn("review  Will   \033[1;31mOwner Blocked \033[0m\033[1;37m…\033[0m", colored)
+        self.assertIn("review  Will   \033[1;31mOwner Blocked \033[0m\033[1;90m…\033[0m", colored)
         narrow = self.ok("list", "--color", columns=20).stdout.split("\n")
-        self.assertIn("alpha   David  \033[1;35mRead\033[0m\033[1;37m…\033[0m", narrow)
+        self.assertIn("alpha   David  \033[1;35mRead\033[0m\033[1;90m…\033[0m", narrow)
 
 
 # A 1.6.0 directory: the old labels, `Priority:` lines, flat open/.
@@ -2056,7 +2056,7 @@ class Log(GitCase):
         self.assertEqual(len(line), 36)
         self.assertTrue(line.endswith("  opened  a  tttt…"), line)
         (line,) = issues.log_lines(issues.history(), True, 36)
-        self.assertTrue(line.endswith("tttt\033[1;37m…\033[0m"), line)
+        self.assertTrue(line.endswith("tttt\033[1;90m…\033[0m"), line)
 
     def test_no_history(self):
         issues = os.path.join(self.root, "issues")
