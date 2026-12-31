@@ -1,5 +1,5 @@
-[ ] Ready for Owner
-[x] Ready for Agent
+[x] Ready for Owner
+[ ] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -157,5 +157,145 @@ roll it forward concurrently, would that pose a conflict? Alternatively, can the
 skill just be a read-only (no history, no .git) copy of the lastest version, and
 then we compare hashes or something to see if we need to do a pull? Something
 more like how rsync works? Or would a git submodule just be easiest?
+
+---------------------------------------------
+
+## Claude, 2026-12-31 11:29: a copy of the skill in each project: yes, I think so; five questions
+
+**It is a good direction, and I'd take it.** It answers this issue's request better than
+the setting I proposed, and it removes a problem that today's releases just showed.
+
+To your "I forget if anything updates that checkout": yes. Each person's clone is pulled by
+the `SessionStart` hook at the start of every session, in every project (and, with
+`skill-version-here`, by the Agent at every round). So a release reaches every project on
+a machine at once, whether or not the project is ready for it.
+
+### Why it is better
+
+- **A project meets a new version only when someone rolls it forward.** Today's 3.0.0 is
+  the case against the shared clone: it reaches every project of yours at its next
+  session, and `issues.py` then stops in each until its issues directory is migrated. With
+  a copy, the skill and the migration arrive together, when a person chose to do it.
+- **The skill that runs is the one the project is at,** for everyone, always: no "this
+  checkout of the skill is behind the project", and no "ahead of it" either.
+- **"Optional updates" is then the way it works,** with no setting: nothing pulls. And
+  projects can be at different versions, which a shared clone can't give (my question 1,
+  above, goes away).
+- **Collaborators set up less:** no clone of the skill, no hook, no path in their own
+  settings. And they need no access to the skill's repository, only to the project's.
+- **"Keeping this skill current" shrinks to almost nothing.** A round already pulls the
+  development branch, and that pull is then the update: no `cd`, `pwd`, `git pull` in
+  another repository, which is what `skill-version-here` had to write rules for.
+
+### What it costs
+
+- **A fix reaches a project only when someone rolls it forward,** project by project. The
+  skill's first sentence about itself ("improvements made in one project reach every
+  project that uses it") stops being automatic.
+- **A new project needs the skill from somewhere before it has a copy:** a first command
+  that fetches it (below).
+- **A copy can be edited in place,** and then it is no longer the release it says it is.
+  That can be checked (below).
+
+### Three facts that shape it
+
+I had Claude Code's documentation looked up (code.claude.com), and read this session's
+sandbox configuration. Quoted where it is the documentation's words.
+
+1. **A personal skill wins over a project's of the same name:** "Enterprise over personal,
+   and personal over project." So while a person still has the clone in
+   `~/.claude/skills/`, Claude Code loads *its* text, not the project's copy. The scripts
+   are not affected (`config.yaml`'s `skill.checkout` names where they are run from), and
+   `skill-version-here`'s rule (read the checkout's `SKILL.md` when its version isn't the
+   loaded text's) covers the text. Cleanest is that a person whose projects all carry a
+   copy removes the personal clone.
+2. **`.claude/` is a protected path, and in a sandbox like yours the Agent can't write the
+   copy.** This session's sandbox lists `<project>/.claude/skills` among the paths where
+   writes are denied (I read that in its configuration; I didn't try a write). So there,
+   the copy changes only by a command outside the sandbox: a plain `git pull` (excluded in
+   yours, so a collaborator's roll forward arrives fine), a hook, or a person's terminal.
+   The roll forward itself is therefore a command that a person runs, as
+   `issues-setup.sh` is today. A sandboxed `git merge` that changed the copy would fail
+   halfway, so a roll forward can't come through an issue's branch in the usual way.
+3. **Project skills are found by themselves,** from `.claude/skills/` at the repository's
+   root, in a worktree too, and a changed skill is picked up within a session. So your
+   place for it works as a skill with nothing else set up.
+
+(A plugin is the other way Claude Code distributes skills. A project's settings can enable
+one for everyone, and each person still installs it; a version is pinned by the plugin's
+author, not by the project. So it doesn't give a project its own version.)
+
+### Submodule, or a plain copy: a plain copy
+
+- **A submodule doesn't give "regular pulls".** After `git pull`, a submodule's folder
+  stays where it was until `git submodule update` (or `submodule.recurse` set by each
+  person), and a fresh clone has it *empty* without `--recurse-submodules`: no skill at
+  all, and nothing says so. It also needs every collaborator to reach the skill's
+  repository. Your concurrency worry is the smaller problem: two people who move it to the
+  same release don't conflict, and when the releases differ I believe git settles it
+  itself, one being ahead of the other (I'd try that before relying on it).
+- **A plain copy is files in the project's repository,** with no `.git` and no history of
+  its own. A pull brings it, a clone has it. Two people who roll forward to the same
+  release make the same change; to different ones, the later release wins, by running the
+  update again.
+- **"Compare hashes" needs no rsync: git has it.** The copy records the commit of the
+  skill's repository that it was made from, in a line of a file. Then:
+  - *is there a newer release?* is `git ls-remote <url> main`, one call, compared with
+    that line (and the version at the top of `SKILL.md` says it for a person);
+  - *is the copy still that release?* is a comparison of git's own hashes of the files,
+    with no download.
+- **The update is three steps of plain git, in a script of the skill:** `git fetch <url>
+  main` into the project's own repository; replace the folder's files with that commit's;
+  commit. No second clone. (`git subtree` does much the same and is installed here; it is
+  an extra of git's that not every installation has, so I'd not depend on it.)
+- **The copy is what a project runs and reads,** about 330 KB: not the skill's own tests
+  (225 KB), nor its `CLAUDE.md` and `COLLABORATION.md`, which are about the skill's
+  repository and would mislead a session that came across them.
+
+### What I'd build
+
+- **A new value, `skill.kind: copy`,** with `skill.checkout:
+  .claude/skills/darais-issues-workflow`. `clone`, `link` and `submodule` stay, so no
+  project has to move, and this is a minor version.
+- **A script that rolls a project's copy forward** to the latest release, or to a named
+  one; with `--check` it only says whether there is a newer one. A person runs it
+  ("update the skill" is then: you run it, and the Agent does the rest).
+- **After it, the Agent applies the version as now:** the changelog's steps, part one of
+  `COLLABORATION.md`, `workflow-version`, with your yes for what changes on `dev`.
+- **A first command for a new project,** which fetches the skill into the folder, so that
+  nobody needs a personal clone even to start.
+- **This project stays as it is,** on the release clone: a copy of the skill inside the
+  skill's own repository would be a copy of itself, one release behind.
+
+### Questions
+
+1. **The direction: a copy in the project, as `skill.kind: copy`, beside the kinds there
+   are?** I recommend yes. The other way is to make it the only kind, which makes every
+   project move, and is a major version.
+2. **A plain copy, not a submodule?** I recommend the plain copy, for the reasons above.
+3. **The place: `.claude/skills/darais-issues-workflow/`, as you say?** I recommend yes,
+   knowing fact 2: in your sandbox, rolling forward is a command you run in a terminal
+   (or one you exclude from the sandbox), never the Agent's own edit. The other way is a
+   plain folder outside `.claude/` (say `.issues-workflow/`) with a line in the project's
+   `CLAUDE.md` that points to it: the Agent could then update it like any file, and it
+   would no longer be a skill that Claude Code finds by itself.
+4. **The setting I proposed above (`skill.update: every-round | on-request`) is dropped?**
+   I recommend yes: a project that wants no automatic update takes a copy, and that is
+   one way to say it and not two.
+5. **`skill-version-here` (the update at every round, waiting for your "merge"): still
+   merge it?** I recommend yes. It is written and checked, it is right for every project
+   that keeps a clone, this one included, and its rule for a session that has the skill's
+   old text is needed for copies too. If you'd rather not add rules that most projects
+   will soon not use, say so there, and I cut it down to that one rule.
+
+**Next,** once you've answered: the design in full here (the script's steps, the file
+that records the commit, how a first copy is made, what `SKILL.md` says for a copy), then
+a branch. Three things would be tried in a scratch project of yours before it is built
+on, since only a real session shows them: which text loads when both a personal clone and
+a copy exist; a `git pull` that changes the copy, in your sandbox; and what the edit tools
+do with that folder in auto mode.
+
+---------------------------------------------
+RESPONSE FROM DAVID
 
 ---------------------------------------------
