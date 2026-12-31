@@ -1,5 +1,5 @@
-[ ] Ready for Owner
-[x] Ready for Agent
+[x] Ready for Owner
+[ ] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -193,5 +193,47 @@ Let's do trial 2. I added this:
         "excludedCommands": ["git -C .worktrees/*"]
       }
     }
+
+---------------------------------------------
+
+## Claude, 2026-12-31 10:57: trial 2 not tested yet: the settings file doesn't parse
+
+I tried, and the first command failed exactly as before:
+
+    git -C .worktrees/wt-experiment add update.sh
+        fatal: Unable to create '.../.git/worktrees/wt-experiment/index.lock':
+        Operation not permitted
+
+That says nothing about trial 2, though. `.claude/settings.local.json` isn't valid JSON as
+it stands, so Claude Code loads none of it (the path of trial 1 is gone again from the
+sandbox's list, which fits). It reads:
+
+    {
+      "sandbox": {
+        "filesystem": {
+          "allowWrite": ["~/p/darais-issues-workflow/.git/worktrees"],
+        "excludedCommands": ["git -C .worktrees/*"]
+      }
+    }
+
+The `filesystem` block is never closed, so `excludedCommands` sits inside it and the file
+ends one brace short (Python's reader: "Expecting ',' delimiter: line 8"). I can't write
+that file, and it is yours. Since trial 1's path changed nothing, the whole file can be:
+
+    {
+      "sandbox": {
+        "excludedCommands": ["git -C .worktrees/*"]
+      }
+    }
+
+I removed the throwaway worktree again (no branch, nothing committed).
+
+With the file put right, tick "Ready for Agent" and I run the trial: the same commands,
+then a subagent working there, and the tests there. If the first command still fails
+then, I'd guess that a project's `excludedCommands` don't add to the global ones, and
+would ask you to try the entry in the global list.
+
+---------------------------------------------
+RESPONSE FROM DAVID
 
 ---------------------------------------------
