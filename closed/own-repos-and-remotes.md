@@ -1,10 +1,3 @@
-[ ] Ready for Owner
-[x] Ready for Agent
-[ ] Agent Working
-[ ] Owner Blocked
-[ ] Agent Blocked
-[ ] Paused
-
 Assigned: David
 
 # The issues in a repository of their own; the development branch with its own remote, or none
@@ -299,3 +292,31 @@ RESPONSE FROM DAVID
 Merge this, then upstream it to the release branch, and then close this issue.
 
 ---------------------------------------------
+
+## Claude, 2026-12-30 17:52: merged, released as 2.10.0, and closed
+
+- **Merged into `dev`:** `dev` moved to `e5bb15a` by a fast-forward, the commit that the full
+  checks had run on, and was pushed.
+- **Released as 2.10.0,** as `CLAUDE.md`, "Releases", says. The number is a minor one: the
+  workflow changes, and nothing is to migrate. The release commit, on `dev`, is `a4ba215`
+  ("2.10.0: issues in a repository of their own, and the code on any remote or none"): the
+  changelog's "Unreleased" is "2.10.0 (2026-12-30)", and the version is set in `SKILL.md`,
+  in `PROJECT.template.md` and, since its part one changed, in the first line of
+  `COLLABORATION.template.md`. The tests pass at that commit (`Ran 210 tests`, `OK
+  (skipped=1)`, the skipped one the old pty test). `main` moved to `a4ba215` by a
+  fast-forward, on `origin` and here.
+- **What else the release has:** all that `dev` had and `main` lacked, which is also the
+  commit that set this repository up to track its own work (`8d7ca6e`: `CLAUDE.md`,
+  `COLLABORATION.md`, and `README.md`'s paragraph on how an improvement is published). I
+  added a line on that to the changelog's entry. `watch-section-headers` isn't in it: it
+  isn't merged.
+- **What follows from the release,** and isn't this issue's:
+  - Each project applies 2.10.0 at its next session: its workflow version, and, with its
+    person's yes, part one of its `COLLABORATION.md` and its copy of the `Makefile`'s
+    targets. This project too, at its next session.
+  - The PETs project's issue `workflow-own-repos` can now be finished there: its
+    `PROJECT.md` in the skill's words, the skill's `Makefile` again, and its guide's part
+    one replaced.
+  - `config-yaml` was blocked on this issue alone, and is unblocked.
+- **Closed,** as asked: the branch `issue/own-repos-and-remotes` is deleted here and on
+  `origin`, with its checks checkout and its copies in `mocks/`.
