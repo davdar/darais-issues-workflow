@@ -1,6 +1,6 @@
 ---
 name:
-  darais-issues-workflow
+  darais-issues-workflow-project
 description:
   Work through a project's tasks asynchronously through issue files in the
   repository, between Owners (the people issues are assigned to, who direct

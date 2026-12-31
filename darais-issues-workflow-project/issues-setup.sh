@@ -2,10 +2,11 @@
 # Makes a checkout's issues directory: a clone of the branch `issues`, the
 # project's or that of a repository of its own, in the folder issues/ of the
 # project's checkout, which the development branch ignores ("Where the issues
-# live" in SKILL.md). Run by a person, once per checkout, from anywhere in it,
-# on the development branch, in their own terminal:
+# live" in SKILL.md). Run by a person, once per checkout, from its root (or
+# from anywhere in it, by the script's path from there), on the development
+# branch, in their own terminal:
 #
-#   sh ~/.claude/skills/darais-issues-workflow/issues-setup.sh \
+#   sh skills/darais-issues-workflow-project/issues-setup.sh \
 #       [--new] [--from <url> | --no-remote]
 #
 # An agent in a sandbox can't run it: a sandbox may not create a repository,

@@ -25,13 +25,16 @@ import sys
 import tempfile
 import unittest
 
-SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "issues.py")
-SETUP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "issues-setup.sh")
-TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.template.yaml")
-FULL_CHECKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "full-checks.sh")
-UPDATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "update.sh")
-WATCH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "watch.sh")
-MAKEFILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Makefile")
+ROOT = os.path.dirname(os.path.abspath(__file__))
+# The project skill: what each project has a copy of.
+PROJECT = os.path.join(ROOT, "darais-issues-workflow-project")
+SCRIPT = os.path.join(PROJECT, "issues.py")
+SETUP = os.path.join(PROJECT, "issues-setup.sh")
+TEMPLATE = os.path.join(PROJECT, "config.template.yaml")
+FULL_CHECKS = os.path.join(PROJECT, "full-checks.sh")
+UPDATE = os.path.join(ROOT, "update.sh")
+WATCH = os.path.join(PROJECT, "watch.sh")
+MAKEFILE = os.path.join(PROJECT, "Makefile")
 SH = shutil.which("sh") or "/bin/sh"
 
 LABELS = ["Ready for Owner", "Ready for Agent", "Agent Working", "Owner Blocked",
@@ -4289,7 +4292,7 @@ class MakeIssues(unittest.TestCase):
 @unittest.skipUnless(shutil.which("make"), "no make")
 class MakePullAndPush(SetupCase):
     """The Makefile's pull and push of the issues, run in checkouts of a
-    project, with this folder as the skill's."""
+    project, with the project skill's folder as the skill's."""
 
     def make(self, checkout, target, fails=False):
         result = subprocess.run(["make", "-f", MAKEFILE, target,

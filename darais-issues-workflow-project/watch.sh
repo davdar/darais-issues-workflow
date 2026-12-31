@@ -5,7 +5,7 @@
 # Ctrl-C. `make watch` runs it (README.md, "Watching the issues"); so can a
 # person, from the project's root:
 #
-#     sh ~/.claude/skills/darais-issues-workflow/watch.sh [--dir DIR]
+#     sh skills/darais-issues-workflow-project/watch.sh [--dir DIR]
 #
 # The issues directory is found as issues.py finds it: --dir DIR, else the
 # environment variable ISSUES_DIR, else `issues` in the working directory. The
