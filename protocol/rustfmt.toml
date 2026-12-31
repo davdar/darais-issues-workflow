@@ -1,0 +1,4 @@
+# How `cargo fmt` lays the model out: lines of up to 100 columns, and whatever
+# fits on one line stays on one, so that a guard reads as one line.
+max_width = 100
+use_small_heuristics = "Max"

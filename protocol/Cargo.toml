@@ -1,0 +1,10 @@
+# The Darais Issues Workflow's protocol, as a model: state machines for a
+# person to read (PROTOCOL.md, beside this folder, is the same in prose,
+# with diagrams). It is checked with `cargo check`, and never run: it has no
+# `main`, no tests and no dependencies.
+[package]
+name = "protocol"
+edition = "2021"
+publish = false
+
+[dependencies]
