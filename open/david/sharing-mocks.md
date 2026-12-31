@@ -1,5 +1,5 @@
-[ ] Ready for Owner
-[x] Ready for Agent
+[x] Ready for Owner
+[ ] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -403,5 +403,169 @@ eventually.
 >    few. Is the rest of the plan right?
 
 I want everyone to pull all mocks on every pull.
+
+---------------------------------------------
+
+## Claude, 2026-12-31 10:11: your answers; what is being built
+
+**Question 1, a worktree to work and read in,** is its own issue now,
+`work-in-worktrees`, which has the two settings to try and what I would test with each.
+It is apart because it changes how branches are worked on, not how mocks are shared, and
+this issue doesn't wait for it.
+
+**What is being built here,** from your answers (the copies stay in `mocks/`; everyone
+gets all mocks at every pull; one ref an issue; published at every hand-off), on a branch
+`issue/sharing-mocks`:
+
+- **Two refs an issue, in the issues' repository:** `refs/mocks/<issue>`, this checkout's
+  record of the folder as last published or last updated; and `refs/fetched-mocks/<issue>`,
+  what the remote has, as last fetched. A publication is a commit whose tree is the folder,
+  on top of the last, so that every push is a fast-forward.
+- **Everyone fetches all of them at every pull:** after the pull of the issues, in the
+  issues directory, one plain command,
+
+      git fetch --prune origin '+refs/mocks/*:refs/fetched-mocks/*'
+
+  `--prune` drops the fetched ref of an issue whose mocks were deleted on the remote. The
+  fetched refs are in a namespace of their own, so that no pruning of branches touches
+  them.
+- **One command, `issues.py mocks`,** brings the folders and the refs into step, both
+  ways, and touches no remote:
+  - *incoming:* a folder with no change of its own becomes what was fetched, when that is
+    newer. A folder with changes of its own is left, with a line that says newer mocks are
+    published. If two checkouts published apart, nothing is changed, and it says so.
+  - *outgoing:* for an open issue of this checkout's person, a folder that differs from
+    what was last published is committed to the issue's ref. Another person's issue is
+    never committed: only its Owner's side publishes.
+  - *a closed issue:* its folder and its ref go.
+  - then it prints the plain commands that are left: the push of the refs that are ahead,
+    and the deletion on the remote of a closed issue's.
+- **`issues.py close`** deletes the issue's ref, and prints the deletion on the remote.
+- **`make issues-pull` and `make issues-push`** do the same for a person.
+- **`SKILL.md`:** a round's first step and its second look gain the fetch and `issues.py
+  mocks`; a hand-off gains `issues.py mocks` and the push of the issue's ref; "Copies for
+  review" no longer says that the copies are each checkout's own.
+- **Issues with no remote** have nowhere to publish to: the command says so.
+
+**Two things I settled that you didn't answer, to overrule if wrong:**
+
+- **Only the Owner's side publishes an issue's mocks.** A file that another person drops
+  in your issue's folder stays on their machine. This follows "who writes in an issue".
+- **A folder with changes of its own is never overwritten** by what was fetched. The cost
+  is a line to read, and a folder to move away by hand, when both sides changed.
+
+**The branch is stacked on `issue/config-yaml`,** since both change the same files
+(`issues.py`, `SKILL.md`, the tests' fixtures). It merges after `config-yaml` has merged.
+
+A subagent is building it now. The hand-off follows, with the checks and the copies.
+
+## Claude, 2026-12-31 10:27: built, on `issue/sharing-mocks`; one question
+
+Built as the section above says. The branch is pushed, the full checks pass, and nothing
+is merged: it is stacked on `issue/config-yaml`, and can merge only after that has.
+
+### What the branch changes
+
+On top of `issue/config-yaml` (`git log --oneline issue/config-yaml..issue/sharing-mocks`):
+
+    6db2023 `close`: a clearer comment on the deletion of the mocks
+    0a66a04 The changelog: mocks are shared
+    25629a7 SKILL.md, the README and the guide's template: mocks are shared
+    9d71311 The Makefile's pull and push of the issues take the mocks along
+    68d4ae5 `issues.py mocks`: an issue's mocks as a ref of their own
+
+The files (`git diff --stat issue/config-yaml...issue/sharing-mocks`):
+
+    CHANGELOG.md              |  62 ++++++++
+    COLLABORATION.template.md |  14 +-
+    Makefile                  |  14 +-
+    README.md                 |  19 ++-
+    SKILL.md                  | 215 +++++++++++++++++--------
+    issues.py                 | 257 ++++++++++++++++++++++++++++--
+    test_issues.py            | 393 +++++++++++++++++++++++++++++++++++++++++++++-
+    7 files changed, 876 insertions(+), 98 deletions(-)
+
+**The full checks:** `full-checks.sh sharing-mocks`, on `6db2023`: PASS tests (286 tests,
+`OK (skipped=1)`, the one that needs a terminal).
+
+### A run of it, by me
+
+Beyond the tests, I ran the branch's script on two sample checkouts (David's and Will's)
+with a local repository as their remote: `issues/mocks/sharing-mocks/sample-run.txt` has
+every command and what it printed. In short:
+
+    david$ issues.py mocks
+        cards: committed as b0e6856
+        Left to do, in the issues directory (issues):
+            git push origin refs/mocks/cards
+
+    will/issues$ git fetch --prune origin '+refs/mocks/*:refs/fetched-mocks/*'
+         * [new ref]         refs/mocks/cards -> refs/fetched-mocks/cards
+    will$ issues.py mocks
+        cards: updated to b0e6856
+
+A file changed, one removed and one added by David arrive at Will's so. A folder that
+Will changed is neither published nor overwritten. After `close`, and the deletion that it
+prints, Will's next pull removes his copy, and the remote has no ref left. The issues
+branch's own index and files were untouched throughout.
+
+### To look at it
+
+In `issues/mocks/sharing-mocks/`, all from `6db2023`:
+
+- `sample-run.txt`: the run above, whole. Not on the branch.
+- `SKILL.md`: the branch's. "Copies for review" is the section rewritten; "A round", steps
+  1, 6 and 8, and "The script, and locks" have the new commands.
+- `CHANGELOG.md`: the branch's, with "### Mocks are shared" under `## Unreleased`.
+- `Makefile`, `README.md`, `COLLABORATION.template.md`: the branch's.
+- `branch.diff`: `git diff issue/config-yaml...issue/sharing-mocks`, this issue's changes
+  alone.
+
+The branch is `issue/sharing-mocks`, on `origin`.
+
+### What was settled while building, for you to overrule
+
+1. **Every file in the folder is published, one that git ignores elsewhere included.**
+   A mock is often something built, which a global ignore file would silently leave out.
+   This is what makes the question below.
+2. **A step 1 of a round publishes too,** not only a hand-off: `issues.py mocks` commits
+   every changed folder of its person's issues whenever it runs. So mocks that exist today
+   are published by the first round after the release.
+3. **After two checkouts published apart, one command settles it:** the line that says so
+   gives a `git update-ref`, to run once the folder is right, and the next publication
+   goes on top of the other's. Nothing is forced.
+4. **A folder of someone else's issue that you changed or removed doesn't come back by
+   itself** while nothing newer is published: the line gives the command that brings the
+   published files back.
+5. **The push is named again until the next fetch:** the script sees the remote only as
+   last fetched, so after `git push origin refs/mocks/<issue>` a second `issues.py mocks`
+   still lists that push. Running it twice does no harm, and the next round's fetch ends
+   it. (The run above shows it.)
+6. **`make issues-push` stops before pushing** when `issues.py mocks --refs` fails, as
+   with a `config.yaml` that is wrong.
+
+### Not tested
+
+- **GitHub, through the script.** The refs themselves were tested there yesterday, by
+  hand. The script was run against local repositories only: this project's issues
+  directory has no `config.yaml` yet, so the branch's script can't run in it.
+- **Big folders.** Nothing was measured. Every run hashes every mocks folder.
+
+### Question
+
+1. **`.DS_Store`: left out by name?** Finder writes one in a folder that it shows. As
+   built, it is a file like any other: in your issue's folder it is published, and in
+   someone else's it is "a change of its own", which keeps that folder from being updated
+   until the file is removed (the run above shows that line). I recommend leaving out
+   `.DS_Store`, and nothing else, by name: it is never a mock, and you look at these
+   folders in Finder. The alternative is a list of names in `config.yaml`, which is more
+   than this needs.
+
+"Merge" is yours to say whenever you like, and takes effect once `config-yaml` is merged:
+`dev` is then merged into this branch, the checks run again, and it goes in. I'd put both
+in one release.
+
+---------------------------------------------
+RESPONSE FROM DAVID
 
 ---------------------------------------------
