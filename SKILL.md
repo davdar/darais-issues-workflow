@@ -174,12 +174,18 @@ says. A session can last for days and many rounds, and a new version
 reaches it at its next round, not only when a new session starts.
 
 - **A clone** (outside the project, or in a folder git ignores), whether
-  or not a hook pulls it too: `cd <checkout>` as a command of its own,
-  then, as another,
+  or not a hook pulls it too: three commands, each a call of its own,
 
+      cd <checkout>
+      pwd
       git pull --ff-only
 
-  then `cd` back to the project. (Not `git -C <checkout> pull`, nor
+  then `cd` back to the project. **The Agent pulls only if `pwd` prints
+  the checkout's path:** where the `cd` didn't carry over, the shell is
+  still in the project, whose own branch the pull would move. `pwd` is a
+  call of its own, made after the `cd` has returned: in one call with the
+  `cd` it says nothing of the next call, and sent together with the `cd`
+  it can print the old directory. (Not `git -C <checkout> pull`, nor
   `cd <checkout> && git pull`: a sandbox's exclusion matches only a plain
   command that is the whole call, so either form stays sandboxed and can't
   reach the remote.) That the clone is up to date already is the usual
@@ -193,13 +199,12 @@ reaches it at its next round, not only when a new session starts.
     `permissions.additionalDirectories`, and `git pull *` in
     `sandbox.excludedCommands`. `README.md` has both ("Sandboxes and
     permissions").
-  - **Where the pull can't be run** (the `cd` doesn't carry over, or the
-    command is blocked) **or fails** (offline, say), the Agent goes on
-    with the checkout as it is, and says so in its report, once in a
-    session, with the setting that would allow it, as "Blocked commands"
-    says for any blocked command. It doesn't try another form. The pull
-    is run only in the checkout: where the `cd` didn't carry over, the
-    shell is still in the project, whose own branch the pull would move.
+  - **Where the pull can't be run** (`pwd` shows that the `cd` didn't
+    carry over, or the command is blocked) **or fails** (offline, say),
+    the Agent goes on with the checkout as it is, and says so in its
+    report, once in a session, with the setting that would allow it, as
+    "Blocked commands" says for any blocked command. It doesn't try
+    another form.
 - **A submodule of the project:** from the project's root,
 
       git submodule update --remote <checkout>
@@ -228,12 +233,15 @@ the start of a round whether or not the hook's line is in context.
 **A session may have this skill's old text.** A session loads the text of
 this file once, and the update may have brought a newer one. So after the
 update the Agent reads the version at the top of `SKILL.md` in the
-checkout: the file, not the text that the session loaded. **If the file's
-version is newer than that of the text the session loaded,** the Agent
-reads the whole of `SKILL.md` again, from the file, before it does
-anything else in the round: the session's text is the old version's, and
-invoking the skill again may give the same old text back. The round then
-goes by the file.
+checkout: the file, not the text that the session loaded. It compares
+that with the version of the text that it last read in the session: the
+text that the session loaded, or the file, as it read it again in an
+earlier round. **If the file's version is the newer,** the Agent reads
+the whole of `SKILL.md` again, from the file, before it does anything
+else in the round: the session's text is an older version's, and invoking
+the skill again may give the same old text back. The round then goes by
+the file. So the file is read again once for each new version, and not
+once a round.
 
 Then the Agent compares the version at the top of this file, as it is in
 the checkout, with the project's *workflow version*. (The hook's line has
@@ -243,8 +251,9 @@ counts.) It doesn't compare with what the checkout was before the update:
 a shared clone may have been updated in another project's round, whose
 changes this project hasn't applied yet.
 
-- **This file's version is newer:** the Agent re-reads this file, reads
-  `CHANGELOG.md` from the project's version to this one, applies what it
+- **This file's version is newer:** the Agent re-reads this
+  file (unless it has just read it, above), reads `CHANGELOG.md`
+  from the project's version to this one, applies what it
   says to the project (a new status, a renamed file, a migration of the
   issues directory), brings part one of the project's `COLLABORATION.md`
   up to date (see "The collaboration guide"), sets the project's workflow

@@ -217,20 +217,21 @@ Agent, at every round, and by a hook as well, at a session's start, where
 you set one up:
 
 - **By the Agent, at the start of every round** ("make progress on
-  issues"): `git pull --ff-only` inside the checkout for a clone, `git
-  submodule update --remote <checkout>` for a submodule. This is what
-  brings a release to a project: a session can last for days and many
-  rounds, and each of them starts from the current skill. Claude Code
-  loads a skill's text once in a session, so when the pull brings a newer
-  `SKILL.md` than the one the session loaded, the Agent reads the file
-  again and goes by it. The pull of a clone needs two settings of yours,
-  both in "Sandboxes and permissions": the clone as a working directory
-  of the session (`permissions.additionalDirectories`), so that the
-  Agent's `cd` into it carries over to its next command, and, in a
-  sandbox, `git pull *` excluded from it (`sandbox.excludedCommands`) and
-  allowed. Where the pull can't be run, or fails, the Agent goes on with
-  the checkout as it is, and tells you so, with the setting that would
-  allow it.
+  issues"): for a clone, `cd <checkout>`, `pwd` and `git pull --ff-only`,
+  each a command of its own, and the pull only if `pwd` prints the
+  clone's path; for a submodule, `git submodule update --remote
+  <checkout>`. This is what brings a release to a project: a session can
+  last for days and many rounds, and each of them starts from the current
+  skill. Claude Code loads a skill's text once in a session, so when the
+  pull brings a newer `SKILL.md` than the Agent has read in the session,
+  it reads the file again and goes by it. The pull of a clone needs two
+  settings of yours, both in "Sandboxes and permissions": the clone as a
+  working directory of the session (`permissions.additionalDirectories`),
+  so that the Agent's `cd` into it carries over to its next command, and,
+  in a sandbox, `git pull *` excluded from it
+  (`sandbox.excludedCommands`) and allowed. Where the pull can't be run,
+  or fails, the Agent goes on with the checkout as it is, and tells you
+  so, with the setting that would allow it.
 - **By a hook, at the start of a session** (an addition to the Agent's
   pull, recommended for a clone that every project shares): `update.sh`
   pulls the clone and prints one line, with the skill's version and the
@@ -344,15 +345,16 @@ under `.claude/skills/` (protected by default).
       }
 
   The Agent pulls the clone at the start of every round ("Updating"),
-  with `cd <clone>` as one command and `git pull --ff-only` as the next,
-  and a `cd` carries over from one command to the next only into a
+  with `cd <clone>`, `pwd` and `git pull --ff-only`, each a command of
+  its own, and a `cd` carries over to the next command only into a
   working directory: anywhere else, the next command runs in the project
-  again. A clone in a folder of your own is, besides, outside what Claude
-  Code lets a session reach. As a working directory it is readable and
-  writable by Claude's file tools and by sandboxed commands, so the Agent
-  can read the skill, run its `issues.py` with `python3`, and improve the
-  skill and commit there, with no `sandbox.filesystem` entries. (A
-  submodule is inside the project, and needs none of this.)
+  again, `pwd` shows it, and the Agent doesn't pull. A clone in a folder
+  of your own is, besides, outside what Claude Code lets a session reach.
+  As a working directory it is readable and writable by Claude's file
+  tools and by sandboxed commands, so the Agent can read the skill, run
+  its `issues.py` with `python3`, and improve the skill and commit there,
+  with no `sandbox.filesystem` entries. (A submodule is inside the
+  project, and needs none of this.)
 
 **Trust:** an Agent follows what this repository says, in every project
 that uses it, so only people you trust should be able to push to it. The

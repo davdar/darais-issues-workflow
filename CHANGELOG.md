@@ -18,11 +18,18 @@ command), not every "session"."
 
 - **The update, every round** (`SKILL.md`, "Keeping this skill
   current"): in step 1 of every round the Agent pulls a clone, with the
-  three plain commands there were (`cd <checkout>`, `git pull --ff-only`,
-  and `cd` back to the project), or runs `git submodule update --remote
+  three plain commands there were and a `pwd` among them (`cd
+  <checkout>`, `pwd`, `git pull --ff-only`, and `cd` back to the project,
+  each a call of its own), or runs `git submodule update --remote
   <checkout>` for a submodule, whose move is committed on the development
   branch as before. A clone that is up to date already is the usual
   result, and costs a second.
+- **The Agent pulls only if `pwd` prints the checkout's path.** After a
+  `cd` that didn't carry over, the shell is still in the project, whose
+  own branch the pull would move. `pwd` is a call of its own, made after
+  the `cd` has returned: in one call with the `cd` it says nothing of the
+  next call, and sent together with the `cd` it can print the old
+  directory.
 - **What the pull of a clone needs:** the checkout as a working directory
   of the session, so that the `cd` carries over to the next command, and,
   in a sandbox, a plain `git pull` let through to the remote. For Claude
@@ -32,8 +39,7 @@ command), not every "session"."
   doesn't carry over, or the command is blocked) or fails (offline, say),
   the Agent goes on with the checkout as it is, says so in its report,
   once in a session, with the setting that would allow it, and tries no
-  other form. It runs the pull only in the checkout: after a `cd` that
-  didn't carry over, the pull would move the project's own branch.
+  other form.
 - **The `SessionStart` hook stays, as an addition to the Agent's pull.**
   It was one of two ways to keep a clone current, and the Agent ran
   nothing when the hook's line was in context. Now a round doesn't rely
@@ -46,14 +52,18 @@ command), not every "session"."
 - **A session that has the old text:** a session loads the skill's text
   once, and a pull in a later round may bring a newer one. So after the
   update the Agent reads the version at the top of `SKILL.md` in the
-  checkout: the file, not the text that the session loaded. If the file's
-  version is the newer, it reads the whole of `SKILL.md` again, from the
-  file, before anything else in the round, and the round goes by the
-  file.
+  checkout: the file, not the text that the session loaded. If it is
+  newer than the version of the text that the Agent last read in the
+  session (the text that the session loaded, or the file, as it read it
+  again in an earlier round), it reads the whole of `SKILL.md` again,
+  from the file, before anything else in the round, and the round goes by
+  the file. So the file is read again once for each new version, and not
+  once a round.
 - **The comparison with the project's workflow version** is as it was,
-  with all that follows from it. The version compared is the file's; the
-  hook's line may serve in a session's first round, when it is in
-  context.
+  with all that follows from it, but for one clause: where this file's
+  version is the newer, the Agent re-reads the file "unless it has just
+  read it, above". The version compared is the file's; the hook's line
+  may serve in a session's first round, when it is in context.
 - **"A round"** (`SKILL.md`): step 1 starts with the update of the
   skill's checkout, in every round. Step 8, the second look before a
   report, repeats the commit, the pulls and the push of the issues and
