@@ -1,5 +1,5 @@
-[ ] Ready for Owner
-[x] Ready for Agent
+[x] Ready for Owner
+[ ] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -171,3 +171,129 @@ next release, or a word from David.
 Its issue `workflow-own-repos` stays open until the release that has this: then its
 `PROJECT.md` says "a repository of its own, with no remote" and "no remote" in the skill's
 words, its local `Makefile` is the skill's copy again, and its guide's part one is replaced.
+
+## Claude, 2026-12-30 17:13: built as designed; what differs from the design, and the limits
+
+The design above is built, on `issue/own-repos-and-remotes`, by two subagents (the build,
+then five corrections that I asked for after reading the whole diff). Nothing of the design
+was left out.
+
+### What was built, by the design's headings
+
+- **The issues' repository:** `issues-setup.sh` has `--from <url>` and `--new --no-remote`
+  (and refuses `--no-remote` without `--new`, or with `--from`). `make issues-pull` and `make
+  issues-push` say "issues has no `origin`: nothing to pull" (or "push") where the folder's
+  repository has no `origin`; the push still commits. `issues.py assign --sync` says the
+  same there, and assigns. `update.sh` is unchanged.
+- **The code's remote:** `SKILL.md` defines `<remote>` once, in "The development branch and
+  the release branch", with 2.9.0's "A project with no remote" folded into it, and uses it in
+  every command of the code. `issues.py close` prints the deletion for each remote that has
+  the issue's branch (`remotes_with`, which replaces `project_has_origin`).
+- **The documents:** `SKILL.md`, "Where the issues live", has the three kinds, and a bullet
+  "Issues with no remote"; `PROJECT.template.md` has both settings' three alternatives;
+  `COLLABORATION.template.md` has "Where a project differs" at the end of "Where things
+  are", and part two asks for both; `README.md`, step 3, has the two options.
+- **Tests:** 14 more (196 on `dev`, 210 here), and all of them ran in the sandbox: a test
+  that needs a repository makes it in a temporary folder, which the sandbox allows. Not
+  tested: a real remote over the network. The tests use local repositories.
+
+### Where it differs from the design: four things, each small
+
+1. **"What a project does"** in the changelog doesn't say "nothing". The design had
+   "nothing, unless it is of one of the new kinds", but this change touches part one of the
+   guide's template and the `Makefile`'s targets, and `SKILL.md` has every project copy
+   those again when a version changes them. The paragraph now says so:
+
+   > What a project does: set the workflow version in its `PROJECT.md`; and on
+   > its development branch, so after its person's yes, copy part one of its
+   > `COLLABORATION.md` again from the template, which gains "Where a project
+   > differs", and take the `Makefile`'s issue targets again, if it has a copy
+   > of them. Nothing else, unless it is of one of the new kinds. Then its
+   > `PROJECT.md` says so in the skill's words, [...]
+
+2. **A sentence of `SKILL.md` that was already untrue,** in the section this issue rewrites:
+   "The project's own repository gets no local branch `issues`". It now adds "(except in a
+   project with no remote, whose repository is where the branch is kept)".
+3. **A line of `issues.py`'s usage text that isn't this issue's:** the heading `commit` was
+   missing there (on `dev` too), so that command's description ran on from `close`'s. This
+   branch rewraps the paragraph just above it, so a separate branch for the one line would
+   have conflicted with this one. It is added here. Say if you'd rather have it apart.
+4. **Three additions to `issues-setup.sh` that the design doesn't name:** a `--from` that
+   names a local folder is read from where you run the script; the "no branch `issues`"
+   error mentions `--from`; and the note "this branch doesn't ignore the folder" mentions
+   `.git/info/exclude`.
+
+### The limits, as designed
+
+- **`issues.py close` knows a remote has the branch by the remote-tracking ref**
+  (`refs/remotes/<remote>/issue/<issue>`), as the design says. So a branch that someone else
+  deleted on the remote still gets its hint until a `git fetch --prune`, and a checkout
+  cloned with `--single-branch`, which keeps no such refs, gets no hint.
+- **A project that wants no trace of the issues** still has the `--from` URL in part two of
+  its `COLLABORATION.md`, which is in its repository. The design leaves out where a project
+  keeps its guide, so this is as it was left.
+
+### One blemish in the history
+
+The first commit (`d1325e6`) has no blank line after its title, so git shows its title and
+first paragraph as one long subject. Its content is right. A pushed commit isn't amended, so
+it stays.
+
+## Merge request
+
+### What the branch changes
+
+Issues in a repository of their own (with a remote or with none), and a development branch
+whose remote is `origin`, another, or none: the scripts, the documents, the templates and
+the tests, with the entry under `## Unreleased` in `CHANGELOG.md`. No version number is set.
+
+Its commits (`git log --oneline dev..issue/own-repos-and-remotes`):
+
+    e5bb15a Five corrections to the documents, the Makefile and the usage text
+    39a4805 CHANGELOG.md, Unreleased: issues in a repository of their own, and the code's remote
+    6bda774 The documents: where the issues' repository is, and the code's remote
+    d1325e6 The scripts: issues in a repository of their own, or with no remote, [...]
+
+Its files (`git diff --stat dev...issue/own-repos-and-remotes`):
+
+    CHANGELOG.md              |  73 ++++++++++++
+    COLLABORATION.template.md |  23 +++-
+    Makefile                  |  16 ++-
+    PROJECT.template.md       |  25 +++--
+    README.md                 |  42 ++++---
+    SKILL.md                  | 221 +++++++++++++++++++++++--------------
+    issues-setup.sh           |  85 ++++++++++----
+    issues.py                 |  68 ++++++++----
+    test_issues.py            | 276 ++++++++++++++++++++++++++++++++++++++++------
+    9 files changed, 636 insertions(+), 193 deletions(-)
+
+### The full checks
+
+`full-checks.sh own-repos-and-remotes`, on `e5bb15a`: `PASS tests` (`Ran 210 tests in
+41.927s`, `OK (skipped=1)`). The one skipped is an old test that needs a pty, which the
+sandbox doesn't give; it is skipped on `dev` too. `dev` hasn't moved since the branch was
+made, so `e5bb15a` is the commit that `dev` would become.
+
+### To look at it
+
+In `issues/mocks/own-repos-and-remotes/`, all from the commit `e5bb15a`:
+
+| Copy                        | What it is                                             |
+|-----------------------------|--------------------------------------------------------|
+| `branch.diff`               | the whole change: `git diff dev...e5bb15a`             |
+| `SKILL.md`                  | the branch's `SKILL.md`                                |
+| `CHANGELOG.md`              | the branch's `CHANGELOG.md`: the entry is at the top   |
+| `PROJECT.template.md`       | the branch's `PROJECT.template.md`                     |
+| `COLLABORATION.template.md` | the branch's `COLLABORATION.template.md`               |
+| `README.md`                 | the branch's `README.md`                               |
+
+The branch is `issue/own-repos-and-remotes`, pushed, and `git diff
+dev...issue/own-repos-and-remotes` shows the same as `branch.diff`.
+
+Answer "merge" to merge it into `dev`, or say what should change first. A merge reaches
+`dev` only: your projects get it with the next release, which you ask for by itself.
+
+---------------------------------------------
+RESPONSE FROM DAVID
+
+---------------------------------------------
