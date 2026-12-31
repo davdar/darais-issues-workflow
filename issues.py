@@ -99,6 +99,14 @@ Issues and people:
         before the push.
     who
         Print who I am, and the people.
+    config [<key>]
+        Read and check the project's settings, config.yaml, and print
+        them, one per line, by their dotted keys, in the file's order:
+        `development.branch: dev`, `people.1.name: David`. With a key,
+        print that one value alone (`config development.branch` prints
+        `dev`). `config checks` prints the steps of the full checks, for
+        a shell to read: a line per step, its name, its directory and its
+        command, with a tab between them; nothing when there are none.
     list [--color] [--mine] [--reverse]
         One line per file (TODO.md and the open issues): its name, who it
         is assigned to, its status, its Blocked On and Parent lines that
@@ -329,6 +337,333 @@ def refuse_locked(issue, command):
         with open(lock_file(issue)) as f:
             sys.exit(f"{issue} is locked ({f.read().strip()}): `{command}` waits until it "
                      f"is released")
+
+
+# ---------------------------------------------------------------- the settings
+
+# What config.yaml has at a key, and the number of the line it is on: a string; a mapping, {key:
+# Entry}; or a list of records, [Entry, ...], each of them such a mapping.
+Entry = collections.namedtuple("Entry", "value line")
+
+# `key: value`, or `key:` alone. A key is lower-case words with dashes.
+PAIR = re.compile(r"([a-z]+(?:-[a-z]+)*):(?: (.*))?")
+
+# Characters that end a line for some YAML readers, or that none of them takes.
+CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+
+# What a plain value can't start with, since YAML reads something else there.
+INDICATORS = {
+    "[": "flow syntax ([...])",
+    "{": "flow syntax ({...})",
+    "|": "a block scalar (|)",
+    ">": "a block scalar (>)",
+    "&": "an anchor (&)",
+    "*": "an alias (*)",
+}
+RESERVED = re.compile(r"[\]},!%@`]|[-?:](?= |$)")
+
+# What the reader accepts, said with whatever it refuses.
+ACCEPTED = """\
+What is allowed is a small part of YAML: blank lines; comments (`# ...`); `key: value`, on one
+line; and `key:` with, under it, either `key: value` lines indented by two spaces, or a list of
+records, each started by `  - key: value` and continued by `key: value` lines indented by four.
+A key is lower-case words with dashes. A value with ` #` or `: ` in it goes in "..." or '...'."""
+
+
+def refuse_line(path, number, line, why):
+    sys.exit(f"{path}, line {number}: {why}:\n    {line}\n{ACCEPTED}")
+
+
+def scalar(text, refuse):
+    """A value, from the text after its `key: `: without the comment after it, and without its
+    quotes, if it is in quotes. Empty when there is none. What a real YAML reader would take
+    for something else than this one does is refused: an escape, a `: `, a character with a
+    meaning of its own at the start."""
+    text = text.strip(" ")
+    quote = text[:1]
+    if quote in ("'", '"'):
+        end = text.find(quote, 1)
+        if end < 0:
+            refuse(f"a value that starts with {quote} and doesn't end with it")
+        value, rest = text[1:end], text[end + 1:]
+        if quote == '"' and "\\" in value:
+            refuse("a backslash in \"...\", where YAML has escapes and this has none (use '...')")
+        if rest.strip(" ") and not re.match(" +#", rest):
+            refuse(f"more text after the {quote} that ends the value")
+        if not value:
+            refuse("an empty value")
+        return value
+    value = re.split(r"(?:^| )#", text, maxsplit=1)[0].strip(" ")
+    if value[:1] in INDICATORS:
+        refuse(INDICATORS[value[:1]])
+    if RESERVED.match(value):
+        refuse(f"a value that starts with {value[0]}, which YAML reserves (put it in quotes)")
+    if re.search(r":(?: |$)", value):
+        refuse("a value with a `:` before a space or at its end (put it in quotes)")
+    return value
+
+
+def read_config(path):
+    """The settings file, as {key: Entry}: a subset of YAML, read here so that the skill needs
+    nothing but Python. Whatever this accepts means the same to a real YAML reader (whose
+    numbers and booleans are strings here); anything else stops the script, with the line."""
+    try:
+        with open(path, encoding="utf-8", newline="") as f:
+            lines = f.read().split("\n")
+    except UnicodeDecodeError:
+        sys.exit(f"{path}: it isn't text in UTF-8")
+    empty = "a key with no value, and nothing under it"
+    found = {}
+    opened = None  # A top-level `key:` with nothing under it yet: (key, line's number, line).
+    under = None   # What the last `key:` has under it so far: a mapping, or a list of records.
+    for number, line in enumerate(lines, 1):
+        line = line[:-1] if line.endswith("\r") else line
+
+        def refuse(why):
+            refuse_line(path, number, line, why)
+
+        if CONTROL.search(line):
+            refuse("a tab" if "\t" in line else "a control character")
+        text = line.lstrip(" ")
+        if not text or text.startswith("#"):
+            continue
+        if re.match(r"(?:---|\.\.\.)(?: |$)", line):
+            refuse("a document marker")
+        indent = len(line) - len(text)
+        is_item = text == "-" or text.startswith("- ")
+        if indent not in (0, 2, 4) or is_item and indent != 2:
+            refuse(f"an indentation of {indent} space{'' if indent == 1 else 's'}"
+                   + (" before a `-`" if is_item else ""))
+        pair = PAIR.fullmatch(text[2:] if is_item else text)
+        if pair is None:
+            refuse("a list item that isn't `- key: value`" if is_item else
+                   "a line that isn't `key: value`")
+        # The mapping that the line is a part of.
+        if indent == 0:
+            if opened:
+                refuse_line(path, *opened[1:], empty)
+            under, mapping = None, found
+        else:
+            if opened and indent == 2:
+                under = [] if is_item else {}
+                found[opened[0]] = Entry(under, opened[1])
+                opened = None
+            if under is None:
+                refuse("an indentation of 4 spaces, with no `  - key: value` above it" if opened
+                       else "an indented line that is under no `key:`")
+            if isinstance(under, dict) and indent == 4:
+                refuse("deeper nesting")
+            if isinstance(under, list) != (is_item or indent == 4):
+                refuse("a list and a mapping under one key")
+            if is_item:
+                under.append(Entry({}, number))
+            mapping = under[-1].value if isinstance(under, list) else under
+        key, value = pair.group(1), scalar(pair.group(2) or "", refuse)
+        if key in mapping:
+            refuse(f"the key `{key}` a second time")
+        if value:
+            mapping[key] = Entry(value, number)
+        elif indent == 0:
+            opened = (key, number, line)
+        else:
+            refuse("a key with no value (and nothing nests under it)")
+    if opened:
+        refuse_line(path, *opened[1:], empty)
+    return found
+
+
+# What a value may be: in words, and as a function that is true of one that is right.
+Kind = collections.namedtuple("Kind", "words accepts")
+
+
+def one_of(*values):
+    names = [f"`{value}`" for value in values]
+    return Kind(f"{', '.join(names[:-1])} or {names[-1]}", lambda value: value in values)
+
+
+def matching(pattern, words):
+    return Kind(words, re.compile(pattern).fullmatch)
+
+
+def is_relative(path):
+    return not path.startswith("/") and ".." not in path.split("/")
+
+
+TEXT = Kind("some text", str.strip)
+BRANCH = matching("[^ ]+", "a branch's name, with no spaces")
+REMOTE = matching("[^ ]+", "a remote's name, such as `origin`, or `none`")
+FOLDER = Kind("a relative path, with no `..` in it", is_relative)
+
+# Every setting there is, in the shape and the order that the file has them: a Kind for a value,
+# a mapping, or a list with what each of its records has. SKILL.md, "The project's settings",
+# says what each one means.
+SETTINGS = {
+    "workflow-version": matching(r"[0-9]+\.[0-9]+\.[0-9]+", "a version, `X.Y.Z`"),
+    "people": [{
+        "name": TEXT,
+        "folder": Kind("a folder's name, in lower case with no spaces",
+                       lambda value: value == value.lower() and " " not in value),
+        "agent": TEXT,
+    }],
+    "issues": {
+        "directory": FOLDER,
+        "repository": one_of("project", "own"),
+        "remote": REMOTE,
+        "url": TEXT,
+        "ignored-by": one_of("gitignore", "exclude"),
+    },
+    "development": {"branch": BRANCH, "remote": REMOTE},
+    "release": {"branch": BRANCH, "remote": REMOTE},
+    "skill": {
+        "checkout": Kind("a path", str.strip),
+        "kind": one_of("clone", "link", "submodule"),
+        "updated-by": one_of("hook", "agent"),
+    },
+    "worktrees": one_of("temporary", "per-issue"),
+    "checks": [{
+        "name": matching("[A-Za-z0-9._-]+", "a name of letters, digits, `.`, `_` and `-`"),
+        "directory": FOLDER,
+        "run": Kind("a command line", str.strip),
+    }],
+}
+# The settings that a file may lack. (Which files have `issues.url` is for check_rules.)
+OPTIONAL = {"issues.url", "checks"}
+
+
+def words(shape):
+    """What a setting takes, for a message."""
+    if isinstance(shape, Kind):
+        return shape.words
+    if isinstance(shape, dict):
+        return f"these keys, under it: {', '.join(shape)}"
+    return f"a list of records, under it, each with these keys: {', '.join(shape[0])}"
+
+
+def refuse_setting(path, line, name, why):
+    sys.exit(f"{path}{f', line {line}' if line else ''}: {name}: {why}")
+
+
+def check_mapping(path, prefix, line, mapping, known):
+    """That a mapping (the whole file, a setting, or a record of a list), on that line, has the
+    keys it should have, and no other, each with what it takes. `prefix` is what its keys have
+    before them in their dotted form (`people.1.`)."""
+    for key, entry in mapping.items():
+        name = prefix + key
+        if key not in known:
+            refuse_setting(path, entry.line, name, f"there is no such setting. The keys allowed "
+                           f"here: {', '.join(known)}")
+        shape = known[key]
+        if not isinstance(entry.value, str if isinstance(shape, Kind) else type(shape)):
+            refuse_setting(path, entry.line, name, f"it takes {words(shape)}")
+        if isinstance(shape, dict):
+            check_mapping(path, name + ".", entry.line, entry.value, shape)
+        elif isinstance(shape, list):
+            for i, record in enumerate(entry.value, 1):
+                check_mapping(path, f"{name}.{i}.", record.line, record.value, shape[0])
+        elif "<" in entry.value and ">" in entry.value:
+            refuse_setting(path, entry.line, name, f"not filled in: `{entry.value}`. It takes "
+                           f"{words(shape)} (and no value has both a `<` and a `>`, as the "
+                           f"template's placeholders do)")
+        elif not shape.accepts(entry.value):
+            refuse_setting(path, entry.line, name, f"`{entry.value}` isn't allowed. It takes "
+                           f"{words(shape)}")
+    for key, shape in known.items():
+        if key not in mapping and prefix + key not in OPTIONAL:
+            refuse_setting(path, line, prefix + key, f"missing. It takes {words(shape)}")
+
+
+def check_unique(path, records, name, key, value):
+    """That no two records of a list have the same `key`, going by what `value` makes of it."""
+    seen = {}
+    for i, record in enumerate(records, 1):
+        entry = record.value[key]
+        if value(entry.value) in seen:
+            refuse_setting(path, entry.line, f"{name}.{i}.{key}", f"`{entry.value}` is there "
+                           f"twice: line {seen[value(entry.value)]} has it too")
+        seen[value(entry.value)] = entry.line
+
+
+def check_rules(path, found):
+    """What the settings must be together, once each is right by itself."""
+    # So that a folder or a name on the command line can mean only one person, and none has the
+    # reserved folder.
+    people = found["people"].value
+    for i, person in enumerate(people, 1):
+        if person.value["folder"].value == UNASSIGNED:
+            refuse_setting(path, person.value["folder"].line, f"people.{i}.folder",
+                           f"the folder `{UNASSIGNED}` is for the issues that are no one's: "
+                           f"{person.value['name'].value} needs another")
+    check_unique(path, people, "people", "folder", str.lower)
+    check_unique(path, people, "people", "name", str.lower)
+    # Only issues in a repository of their own, with a remote, are somewhere that nothing else
+    # says.
+    issues = found["issues"].value
+    has_url = issues["repository"].value == "own" and issues["remote"].value != "none"
+    if has_url and "url" not in issues:
+        refuse_setting(path, found["issues"].line, "issues.url", "missing. It takes the URL of "
+                       "the issues' own repository, which `repository: own` with a remote has")
+    if not has_url and "url" in issues:
+        refuse_setting(path, issues["url"].line, "issues.url", "not allowed here: it is only "
+                       "for `repository: own` with a `remote` that isn't `none`")
+    # Each names a log file.
+    if "checks" in found:
+        check_unique(path, found["checks"].value, "checks", "name", str)
+
+
+def need_config():
+    """Stop in an issues directory with no config.yaml: one from before version 3.0.0, or a
+    checkout that hasn't pulled its project's migration."""
+    if not os.path.exists(in_issues("config.yaml")):
+        sys.exit(f"{in_issues('config.yaml')} is missing: the project's settings moved from "
+                 f"PROJECT.md to config.yaml in version 3.0.0 of the workflow. If someone has "
+                 f"migrated the project already, pull the issues; else CHANGELOG.md, 3.0.0, says "
+                 f"how to migrate it")
+
+
+def settings():
+    """The project's settings, from config.yaml in the issues directory, read and checked, in
+    read_config's form."""
+    need_config()
+    path = in_issues("config.yaml")
+    found = read_config(path)
+    check_mapping(path, "", None, found, SETTINGS)
+    check_rules(path, found)
+    return found
+
+
+def dotted(prefix, value):
+    """The settings as {dotted key: value}, in the file's order: `development.branch`, and a
+    list's records by their number, from 1: `people.1.name`."""
+    if isinstance(value, str):
+        return {prefix: value}
+    inner = value.items() if isinstance(value, dict) else enumerate(value, 1)
+    flat = {}
+    for key, entry in inner:
+        flat.update(dotted(f"{prefix}.{key}" if prefix else key, entry.value))
+    return flat
+
+
+def show_config(key):
+    """`config`: every setting; or with `checks` the steps of the full checks, for
+    full-checks.sh (tabs can part them, since the reader takes no tab); or one setting."""
+    found = settings()
+    flat = dotted("", found)
+    if key is None:
+        for name, value in flat.items():
+            print(f"{name}: {value}")
+        for old in ("PROJECT.md", "checks.sh"):
+            if os.path.exists(in_issues(old)):
+                print(f"{in_issues(old)} is no longer read: remove it, once what it says is in "
+                      f"config.yaml, or in README.md beside it", file=sys.stderr)
+    elif key == "checks":
+        for step in found["checks"].value if "checks" in found else []:
+            print("\t".join(step.value[part].value for part in ("name", "directory", "run")))
+    elif key in flat:
+        print(flat[key])
+    else:
+        under = [name for name in flat if name.startswith(key + ".")]
+        sys.exit(f"{key} isn't one setting: it has {', '.join(under)}" if under else
+                 f"{key} isn't set in {in_issues('config.yaml')}")
 
 
 # ---------------------------------------------------------------- the status block and header
@@ -1702,6 +2037,8 @@ def command(args):
         return commit
     if name == "who" and not rest:
         return who
+    if name == "config" and len(rest) <= 1:
+        return lambda: show_config(rest[0] if rest else None)
     if name == "ask" and len(rest) >= 3:
         return lambda: ask(rest[0], rest[1], " ".join(rest[2:]))
     if name == "list":

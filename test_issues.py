@@ -58,6 +58,48 @@ PROJECT = """# This project's settings
 - **Workflow version:** `2.0.0`
 """
 
+# A config.yaml that has every setting but `issues.url`.
+CONFIG = """# This project's settings.
+workflow-version: 2.12.0
+
+people:
+  - name: David
+    folder: david
+    agent: Claude
+  - name: Will
+    folder: will
+    agent: Claude
+  - name: Ann
+    folder: ann
+    agent: Claude
+
+issues:
+  directory: issues
+  repository: project      # project | own
+  remote: origin
+  ignored-by: gitignore
+
+development:
+  branch: dev
+  remote: origin
+
+release:
+  branch: main
+  remote: origin
+
+skill:
+  checkout: ~/.claude/skills/darais-issues-workflow
+  kind: clone
+  updated-by: hook
+
+worktrees: temporary
+
+checks:
+  - name: tests
+    directory: .
+    run: python3 test_issues.py
+"""
+
 
 def block(status, labels=LABELS):
     return "".join(f"[{'x' if label == status else ' '}] {label}\n" for label in labels)
@@ -1020,6 +1062,385 @@ class Who(Case):
         self.fails("who", saying="is for the issues that are no one's")
         self.write("PROJECT.md", "| Name | Folder |\n|--|--|\n| Ada | a |\n| Bo | A |\n")
         self.fails("who", saying="has a twice")
+
+
+class Config(Case):
+    """The settings: config.yaml's reader, the checks of what it has, and `config`."""
+
+    # What `config` prints of CONFIG.
+    PRINTED = """\
+workflow-version: 2.12.0
+people.1.name: David
+people.1.folder: david
+people.1.agent: Claude
+people.2.name: Will
+people.2.folder: will
+people.2.agent: Claude
+people.3.name: Ann
+people.3.folder: ann
+people.3.agent: Claude
+issues.directory: issues
+issues.repository: project
+issues.remote: origin
+issues.ignored-by: gitignore
+development.branch: dev
+development.remote: origin
+release.branch: main
+release.remote: origin
+skill.checkout: ~/.claude/skills/darais-issues-workflow
+skill.kind: clone
+skill.updated-by: hook
+worktrees: temporary
+checks.1.name: tests
+checks.1.directory: .
+checks.1.run: python3 test_issues.py
+"""
+
+    def setUp(self):
+        super().setUp()
+        os.remove(self.path("PROJECT.md"))
+        self.write("config.yaml", CONFIG)
+
+    def config(self, *changes):
+        """Write CONFIG with these changes, each an (old, new) of a text that it has once."""
+        text = CONFIG
+        for old, new in changes:
+            self.assertEqual(text.count(old), 1, old)
+            text = text.replace(old, new)
+        self.write("config.yaml", text)
+
+    def refused(self, line, saying):
+        """`config` refuses the file, naming it and this line (None: no line), and says why."""
+        where = self.path("config.yaml") + (f", line {line}: " if line else ": ")
+        result = self.fails("config", saying=saying)
+        self.assertEqual(result.stderr[:len(where)], where, result.stderr)
+        self.assertEqual(result.stdout, "")
+        return result.stderr
+
+    # The command.
+
+    def test_every_setting(self):
+        result = self.ok("config")
+        self.assertEqual(result.stdout, self.PRINTED)
+        self.assertEqual(result.stderr, "")
+
+    def test_in_the_order_of_the_file(self):
+        self.config(("worktrees: temporary\n", ""),
+                    ("workflow-version", "worktrees: temporary\nworkflow-version"))
+        self.assertEqual(self.ok("config").stdout, "worktrees: temporary\n"
+                         + self.PRINTED.replace("worktrees: temporary\n", ""))
+
+    def test_one_setting(self):
+        for line in self.PRINTED.splitlines():
+            key, _, value = line.partition(": ")
+            self.assertEqual(self.ok("config", key).stdout, value + "\n")
+
+    def test_a_setting_that_is_not_set(self):
+        for key in ("issues.url", "nonsense", "people.4.name", "people.0.name", "development.",
+                    "checks.2.run", ""):
+            self.assertEqual(self.fails("config", key, saying="isn't set in").stdout, "")
+        self.fails("config", "development",
+                   saying="it has development.branch, development.remote")
+
+    def test_the_steps_of_the_checks(self):
+        self.write("config.yaml", CONFIG + "  - name: lint\n    directory: sub/folder\n"
+                   "    run: \"echo '#1' # printed\" # a comment\n")
+        self.assertEqual(self.ok("config", "checks").stdout,
+                         "tests\t.\tpython3 test_issues.py\n"
+                         "lint\tsub/folder\techo '#1' # printed\n")
+
+    def test_no_steps(self):
+        self.write("config.yaml", CONFIG[:CONFIG.index("checks:")])
+        self.assertEqual(self.ok("config", "checks").stdout, "")
+        self.assertEqual(self.ok("config").stdout,
+                         self.PRINTED[:self.PRINTED.index("checks.1")])
+
+    def test_an_invalid_file_stops_every_form(self):
+        self.config(("kind: clone", "kind: copy"))
+        for args in ((), ("checks",), ("development.branch",)):
+            self.assertEqual(self.fails("config", *args, saying="skill.kind").stdout, "")
+
+    def test_a_file_that_is_no_longer_read_is_named(self):
+        self.write("PROJECT.md", "Prose.\n")
+        result = self.ok("config")
+        self.assertEqual(result.stdout, self.PRINTED)
+        self.assertIn("PROJECT.md is no longer read", result.stderr)
+        self.assertNotIn("checks.sh", result.stderr)
+        self.write("checks.sh", "step tests . true\n")
+        self.assertIn("checks.sh is no longer read", self.ok("config").stderr)
+        # Not in the other forms, nor beside a file that isn't right.
+        self.assertEqual(self.ok("config", "checks").stderr, "")
+        self.assertEqual(self.ok("config", "worktrees").stderr, "")
+        self.config(("worktrees: temporary", "worktrees: many"))
+        self.assertNotIn("no longer read", self.fails("config").stderr)
+
+    def test_usage(self):
+        self.fails("config", "worktrees", "more", saying="issues.py [--dir DIR] <command>")
+
+    # The reader.
+
+    def test_the_values_it_accepts(self):
+        for written, value in [
+                ("Will", "Will"),
+                ("  Will  ", "Will"),
+                ("Will # a comment", "Will"),
+                ("Will   #a comment", "Will"),
+                ("Will#1", "Will#1"),
+                ("Will's # a comment", "Will's"),
+                ('Will "the" Second', 'Will "the" Second'),
+                ("-x --y", "-x --y"),
+                ("a:b", "a:b"),
+                ("~/x", "~/x"),
+                ("true", "true"),
+                ("10", "10"),
+                ("Zoë", "Zoë"),
+                ("'Will'", "Will"),
+                ('"Will"', "Will"),
+                ('"Will" # a comment', "Will"),
+                ('"a # b: c"', "a # b: c"),
+                ("'a \\ # \"b\"'  # a comment", 'a \\ # "b"'),
+                ('"[it\'s]"', "[it's]")]:
+            self.config(("name: Will", "name: " + written))
+            self.assertEqual(self.ok("config", "people.2.name").stdout, value + "\n", written)
+
+    def test_the_values_it_refuses(self):
+        # In line 8 of CONFIG.
+        for written, saying in [
+                ("", "a key with no value"),
+                ("# nobody", "a key with no value"),
+                ('""', "an empty value"),
+                ("''", "an empty value"),
+                ('"Will', "doesn't end with it"),
+                ("'Will\"", "doesn't end with it"),
+                ("'Will' the Second", "more text after"),
+                ("'Will's'", "more text after"),
+                ("'Will'#x", "more text after"),
+                ('"the \\"Second\\""', "a backslash"),
+                ("[a, b]", "flow syntax"),
+                ("{a: b}", "flow syntax"),
+                ("|", "a block scalar"),
+                (">-", "a block scalar"),
+                ("&x Will", "an anchor"),
+                ("*x", "an alias"),
+                ("!!str Will", "starts with !"),
+                ("@will", "starts with @"),
+                ("- Will", "starts with -"),
+                ("Will: the Second", "a `:` before a space or at its end"),
+                ("Will:", "a `:` before a space or at its end"),
+                ("a\tb", "a tab"),
+                ("a\x07b", "a control character")]:
+            self.config(("name: Will", "name: " + written))
+            message = self.refused(8, saying)
+            # The line itself, and what is allowed.
+            self.assertIn(f"\n      - name: {written}\n", message)
+            self.assertIn("What is allowed is a small part of YAML", message)
+
+    def test_comments_blank_lines_and_line_ends(self):
+        self.write("config.yaml", "\n  \n" + CONFIG.replace("\n", "\n   # a: [comment\n#\n\n")
+                   + "# the last line has no end")
+        self.assertEqual(self.ok("config").stdout, self.PRINTED)
+        self.write("config.yaml", CONFIG.replace("\n", "\r\n"))
+        self.assertEqual(self.ok("config").stdout, self.PRINTED)
+        self.config(("people:\n", "people:  # everyone\n"))
+        self.assertEqual(self.ok("config").stdout, self.PRINTED)
+
+    def test_the_lines_it_refuses(self):
+        worktrees = "worktrees: temporary"
+        not_a_pair = "a line that isn't `key: value`"
+        for old, new, line, saying in [
+                (worktrees, "\t" + worktrees, 34, "a tab"),
+                (worktrees, "# a\tcomment", 34, "a tab"),
+                (worktrees, "---", 34, "a document marker"),
+                (worktrees, "...", 34, "a document marker"),
+                (worktrees, "worktrees", 34, not_a_pair),
+                (worktrees, "worktrees:temporary", 34, not_a_pair),
+                (worktrees, "worktrees : temporary", 34, not_a_pair),
+                (worktrees, "Worktrees: temporary", 34, not_a_pair),
+                (worktrees, "work_trees: temporary", 34, not_a_pair),
+                (worktrees, '"worktrees": temporary', 34, not_a_pair),
+                (worktrees, "? worktrees", 34, not_a_pair),
+                # A key that occurs twice: at the top, in a mapping, in a record.
+                (worktrees, "worktrees: temporary\nworktrees: temporary", 35,
+                 "the key `worktrees` a second time"),
+                (worktrees, "issues:\n  directory: issues", 34, "the key `issues` a second time"),
+                ("  kind: clone", "  kind: clone\n  kind: clone", 32,
+                 "the key `kind` a second time"),
+                ("    folder: will", "    folder: will\n    folder: will", 10,
+                 "the key `folder` a second time"),
+                # A key with nothing: before another key, at the end, in a mapping.
+                (worktrees, "worktrees:", 34, "a key with no value, and nothing under it"),
+                ("  - name: tests\n    directory: .\n    run: python3 test_issues.py\n",
+                 "# none\n", 36, "a key with no value, and nothing under it"),
+                ("  kind: clone", "  kind:", 31, "a key with no value"),
+                # Indentation and nesting.
+                (worktrees, " worktrees: temporary", 34, "an indentation of 1 space:"),
+                ("  kind: clone", "   kind: clone", 31, "an indentation of 3 spaces"),
+                ("    folder: will", "      folder: will", 9, "an indentation of 6 spaces"),
+                ("  - name: Will", "- name: Will", 8, "an indentation of 0 spaces before a `-`"),
+                ("  - name: Will", "    - name: Will", 8,
+                 "an indentation of 4 spaces before a `-`"),
+                ("  kind: clone", "  kind: clone\n    more: x", 32, "deeper nesting"),
+                ("  kind: clone", "  kind:\n    more: x", 31, "a key with no value"),
+                (worktrees, "worktrees: temporary\n  more: x", 35, "under no `key:`"),
+                (worktrees, "worktrees: temporary\n  - more: x", 35, "under no `key:`"),
+                ("# This project's settings.", "  more: x", 1, "under no `key:`"),
+                ("skill:\n", "skill:\n    kind: clone\n", 30, "with no `  - key: value` above"),
+                ("  kind: clone", "  - kind: clone", 31, "a list and a mapping under one key"),
+                ("    folder: will", "  folder: will", 9, "a list and a mapping under one key"),
+                # Lists of anything but records.
+                ("  kind: clone", "  - clone", 31, "a list item that isn't `- key: value`"),
+                ("  - name: Will", "  - Will", 8, "a list item that isn't `- key: value`"),
+                ("  - name: Will", "  -", 8, "a list item that isn't `- key: value`"),
+                ("  - name: Will", "  -   name: Will", 8,
+                 "a list item that isn't `- key: value`"),
+                # What YAML takes for more of a value, on the lines after it.
+                ("  kind: clone", "  kind: clone\n  or a link", 32, not_a_pair)]:
+            self.config((old, new))
+            self.refused(line, saying)
+
+    def test_a_file_that_is_not_utf_8(self):
+        with open(self.path("config.yaml"), "wb") as f:
+            f.write(CONFIG.encode().replace(b"Will", b"W\xff"))
+        self.refused(None, "it isn't text in UTF-8")
+
+    # What the settings may be.
+
+    def test_unknown_settings(self):
+        for old, new, line, saying in [
+                ("worktrees: temporary", "worktree: temporary", 34, "worktree: there is no such "
+                 "setting. The keys allowed here: workflow-version, people, issues, "),
+                ("  kind: clone", "  sort: clone", 31, "skill.sort: there is no such setting. "
+                 "The keys allowed here: checkout, kind, updated-by\n"),
+                ("    folder: will", "    folder: will\n    email: w", 10, "people.2.email: "),
+                ("    directory: .", "    in: .", 38, "checks.1.in: ")]:
+            self.config((old, new))
+            self.refused(line, saying)
+
+    def test_missing_settings(self):
+        lines = CONFIG.split("\n")
+        # Each line of a section in turn: the section's first line is named.
+        for number, line, key in [
+                (8, 8, "people.2.name"), (9, 8, "people.2.folder"), (10, 8, "people.2.agent"),
+                (16, 15, "issues.directory"), (17, 15, "issues.repository"),
+                (18, 15, "issues.remote"), (19, 15, "issues.ignored-by"),
+                (22, 21, "development.branch"), (23, 21, "development.remote"),
+                (26, 25, "release.branch"), (27, 25, "release.remote"),
+                (30, 29, "skill.checkout"), (31, 29, "skill.kind"), (32, 29, "skill.updated-by"),
+                (37, 37, "checks.1.name"), (38, 37, "checks.1.directory"),
+                (39, 37, "checks.1.run")]:
+            without = list(lines)
+            without[number - 1] = "#"
+            if lines[number - 1].startswith("  - "):
+                # A record's first line goes, and its second one starts it.
+                without[number - 1:number + 1] = ["  - " + lines[number].strip()]
+            self.write("config.yaml", "\n".join(without))
+            self.refused(line, f"{key}: missing. It takes ")
+        # A whole section: there is no line to name.
+        for key in ("workflow-version", "people", "issues", "development", "release", "skill",
+                    "worktrees"):
+            self.write("config.yaml", re.sub(rf"(?m)^{key}:.*\n(  .*\n)*", "", CONFIG))
+            self.refused(None, f"{key}: missing. It takes ")
+        self.write("config.yaml", "")
+        self.refused(None, "workflow-version: missing")
+
+    def test_a_setting_of_another_shape(self):
+        for old, new, line, saying in [
+                ("worktrees: temporary", "worktrees:\n  kind: temporary", 34,
+                 "worktrees: it takes `temporary` or `per-issue`"),
+                ("development:\n  branch: dev\n  remote: origin", "development: dev", 21,
+                 "development: it takes these keys, under it: branch, remote"),
+                ("checks:\n  - name: tests\n    directory: .\n    run: python3 test_issues.py",
+                 "checks: checks.sh", 36, "checks: it takes a list of records, under it, each "
+                 "with these keys: name, directory, run"),
+                ("skill:\n  checkout: ~/.claude/skills/darais-issues-workflow\n  kind: clone\n"
+                 "  updated-by: hook", "skill:\n  - kind: clone", 29, "skill: it takes these")]:
+            self.config((old, new))
+            self.refused(line, saying)
+
+    def test_values_that_are_not_allowed(self):
+        for old, new, line, saying in [
+                ("workflow-version: 2.12.0", "workflow-version: 2.12", 2, "a version, `X.Y.Z`"),
+                ("workflow-version: 2.12.0", "workflow-version: v2.12.0", 2, "a version"),
+                ("folder: will", "folder: Will", 9, "in lower case"),
+                ("folder: will", "folder: will w", 9, "with no spaces"),
+                ("directory: issues", "directory: /issues", 16, "a relative path"),
+                ("directory: issues", "directory: ../issues", 16, "a relative path"),
+                ("repository: project", "repository: other", 17, "issues.repository: `other` "
+                 "isn't allowed. It takes `project` or `own`"),
+                ("ignored-by: gitignore", "ignored-by: .gitignore", 19,
+                 "`gitignore` or `exclude`"),
+                ("branch: dev", "branch: the dev", 22, "a branch's name"),
+                ("branch: main", "branch: the main", 26, "a branch's name"),
+                ("branch: dev\n  remote: origin", "branch: dev\n  remote: not origin", 23,
+                 "a remote's name, such as `origin`, or `none`"),
+                ("kind: clone", "kind: copy", 31, "skill.kind: `copy` isn't allowed. It takes "
+                 "`clone`, `link` or `submodule`"),
+                ("updated-by: hook", "updated-by: hand", 32, "`hook` or `agent`"),
+                ("worktrees: temporary", "worktrees: per issue", 34,
+                 "`temporary` or `per-issue`"),
+                ("name: tests", "name: the tests", 37, "a name of letters, digits"),
+                ("name: tests", "name: a/b", 37, "a name of letters, digits"),
+                ("directory: .", "directory: /tmp", 38, "a relative path"),
+                ("directory: .", "directory: a/../b", 38, "a relative path"),
+                ("run: python3 test_issues.py", 'run: " "', 39, "a command line")]:
+            self.config((old, new))
+            self.refused(line, saying)
+
+    def test_every_alternative(self):
+        for old, new in [
+                ("ignored-by: gitignore", "ignored-by: exclude"),
+                ("branch: dev\n  remote: origin", "branch: dev\n  remote: none"),
+                ("branch: main\n  remote: origin", "branch: dev\n  remote: upstream"),
+                ("kind: clone", "kind: link"), ("kind: clone", "kind: submodule"),
+                ("updated-by: hook", "updated-by: agent"),
+                ("worktrees: temporary", "worktrees: per-issue"),
+                ("name: tests", "name: the-tests_1.2"), ("directory: .", "directory: a..b/c")]:
+            self.config((old, new))
+            self.ok("config")
+
+    def test_the_url_of_the_issues(self):
+        project = "  repository: project      # project | own\n  remote: origin\n"
+        url = "  url: git@example.com:x/y.git\n"
+        self.config((project, "  repository: own\n  remote: origin\n" + url))
+        self.assertEqual(self.ok("config", "issues.url").stdout, "git@example.com:x/y.git\n")
+        self.config((project, "  repository: own\n  remote: none\n"))
+        self.ok("config")
+        self.config((project, "  repository: own\n  remote: origin\n"))
+        self.refused(15, "issues.url: missing")
+        for others in ("  repository: own\n  remote: none\n",
+                       "  repository: project\n  remote: origin\n"):
+            self.config((project, others + url))
+            self.refused(19, "issues.url: not allowed here")
+
+    def test_placeholders(self):
+        for old, new, line, key in [
+                ("branch: dev", "branch: <main | dev>", 22, "development.branch"),
+                ("kind: clone", "kind: <clone | link | submodule>", 31, "skill.kind"),
+                ("folder: will", 'folder: "<folder>"', 9, "people.2.folder"),
+                ("name: tests", "name: a-<name>", 37, "checks.1.name")]:
+            self.config((old, new))
+            self.refused(line, f"{key}: not filled in: ")
+        # One of the two characters is a command's.
+        self.config(("run: python3 test_issues.py", "run: make > /dev/null"))
+        self.ok("config")
+
+    def test_the_people(self):
+        for old, new, line, saying in [
+                ("folder: will", "folder: unassigned", 9, "is for the issues that are no one's"),
+                ("folder: ann", "folder: david", 12, "people.3.folder: `david` is there twice"),
+                ("name: Ann", "name: DAVID", 11, "people.3.name: `DAVID` is there twice")]:
+            self.config((old, new))
+            self.refused(line, saying)
+
+    def test_two_steps_of_one_name(self):
+        self.write("config.yaml", CONFIG + CONFIG[CONFIG.index("  - name: tests"):])
+        self.refused(40, "checks.2.name: `tests` is there twice: line 37 has it too")
+
+    def test_no_file(self):
+        os.remove(self.path("config.yaml"))
+        for args in ((), ("checks",), ("worktrees",)):
+            message = self.fails("config", *args, saying="config.yaml is missing").stderr
+            self.assertIn("CHANGELOG.md, 3.0.0", message)
 
 
 def cells(line):
