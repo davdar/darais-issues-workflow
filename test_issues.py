@@ -70,8 +70,31 @@ def response(name="DAVID", text=""):
     return f"\n{RULE}\n{marker}\n{text}\n{RULE}\n"
 
 
+def header_text(assigned="", parent="", owner="", agent=""):
+    """An open issue's four header lines, in the order issues.py writes them,
+    given what the owner and the agent are blocked on; the values not given
+    are empty."""
+    return "".join(f"{key}: {value}".rstrip() + "\n" for key, value in [
+        ("Assigned", assigned), ("Parent", parent), ("Owner Blocked On", owner),
+        ("Agent Blocked On", agent)])
+
+
 def issue_text(name, status="Ready for Agent", assigned="David", header=(), body=""):
-    lines = ([] if assigned is None else [f"Assigned: {assigned}".rstrip()]) + list(header)
+    """An issue as issues.py writes it. `header` has the lines that have a
+    value, besides `Assigned:`, in any order. With `assigned` None, the
+    `Assigned:` line is missing."""
+    values = dict(line.split(": ", 1) for line in header)
+    lines = header_text(assigned or "", values.pop("Parent", ""),
+                        values.pop("Owner Blocked On", ""), values.pop("Agent Blocked On", ""))
+    assert not values, values
+    if assigned is None:
+        lines = lines.split("\n", 1)[1]
+    return block(status) + "\n" + lines + f"\n# {name}: a title\n\nSome text.\n" + body
+
+
+def old_text(name, lines, status="Ready for Agent", body=""):
+    """An issue with just these header lines, in this order, as one from
+    before every issue had all four."""
     return (block(status) + "\n" + "".join(line + "\n" for line in lines)
             + f"\n# {name}: a title\n\nSome text.\n" + body)
 
@@ -264,6 +287,13 @@ class Locks(Case):
         self.ok("release", "TODO", "owner")
         self.assertEqual(self.read("TODO.md"), block("Ready for Owner") + "\n- a request\n")
         self.assertFalse(self.exists("locks/TODO.lock"))
+        # Its text is left alone, even a line of it that reads as a header line.
+        self.write("TODO.md", block("Ready for Agent") + "\n\nParent: x\n\n\n- a request\n")
+        for word, label in [("working", "Agent Working"), ("agent", "Ready for Agent"),
+                            ("blocked", "Agent Blocked")]:
+            self.ok("release", "TODO", word)
+            self.assertEqual(self.read("TODO.md"),
+                             block(label) + "\n\nParent: x\n\n\n- a request\n")
 
     def test_open_and_shut(self):
         path = self.issue("a")
@@ -325,12 +355,12 @@ class Locks(Case):
         self.issue("a", body="y" * 101 + "\n")
         self.ok("take", "a")
         self.fails("release", "a", "owner",
-                   saying="a: 1 of its new lines is over 100 characters (line 13)")
+                   saying="a: 1 of its new lines is over 100 characters (line 16)")
         self.ok("release", "--long-lines", "a", "owner")
         self.issue("b", body=("y" * 101 + "\n") * 12)
         self.ok("take", "b")
         result = self.fails("release", "b", "owner", saying="12 of its new lines are over")
-        self.assertIn("(lines 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, ...)", result.stderr)
+        self.assertIn("(lines 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, ...)", result.stderr)
 
     def test_release_owner_counts_characters_not_bytes(self):
         self.issue("a", body="é" * 100 + "\n" + "x" * 100 + "\r\n")
@@ -382,6 +412,9 @@ class Locks(Case):
         self.ok("unblock", "a")
         self.assertEqual(self.read("open/david/a.md"), issue_text(
             "a", header=["Parent: p"], body="Agent Blocked On: this line is text\n"))
+        # The line stays, empty.
+        self.assertIn("\nParent: p\nOwner Blocked On:\nAgent Blocked On:\n\n# a: ",
+                      self.read("open/david/a.md"))
 
     def test_unblock_refuses_what_is_not_blocked(self):
         self.issue("a", status="Owner Blocked")
@@ -503,21 +536,24 @@ class New(Case):
         result = self.ok("new", "a")
         self.assertEqual(result.stdout, self.path("open/david/a.md") + "\n")
         self.assertEqual(self.read("open/david/a.md"),
-                         block("Ready for Owner") + "\nAssigned: David\n\n# a: \n")
+                         block("Ready for Owner") + "\nAssigned: David\nParent:\n"
+                         "Owner Blocked On:\nAgent Blocked On:\n\n# a: \n")
 
     def test_unassigned(self):
         os.remove(self.path("ME.md"))
         result = self.ok("new", "a", "--unassigned")
         self.assertEqual(result.stdout, self.path("open/unassigned/a.md") + "\n")
         self.assertEqual(self.read("open/unassigned/a.md"),
-                         block("Ready for Owner") + "\nAssigned:\n\n# a: \n")
+                         block("Ready for Owner") + "\nAssigned:\nParent:\n"
+                         "Owner Blocked On:\nAgent Blocked On:\n\n# a: \n")
 
     def test_for_someone_by_folder_or_name_in_any_case(self):
         os.remove(self.path("ME.md"))
         for number, word in enumerate(["will", "Will", "WILL"]):
             self.ok("new", f"a{number}", "--for", word)
             self.assertEqual(self.read(f"open/will/a{number}.md"), block("Ready for Owner")
-                             + f"\nAssigned: Will\n\n# a{number}: \n")
+                             + "\nAssigned: Will\nParent:\nOwner Blocked On:\n"
+                             + f"Agent Blocked On:\n\n# a{number}: \n")
 
     def test_for_an_unknown_person_or_no_one(self):
         result = self.fails("new", "a", "--for", "zed", saying="no person zed")
@@ -528,11 +564,13 @@ class New(Case):
     def test_parent_and_status(self):
         self.ok("new", "a", "--parent", "p", "--status", "agent")
         self.assertEqual(self.read("open/david/a.md"), block("Ready for Agent")
-                         + "\nAssigned: David\nParent: p\n\n# a: \n")
+                         + "\nAssigned: David\nParent: p\nOwner Blocked On:\n"
+                         "Agent Blocked On:\n\n# a: \n")
         self.ok("take", "a")
         self.ok("new", "--unassigned", "--status", "owner", "--parent", "a", "b")
         self.assertEqual(self.read("open/unassigned/b.md"), block("Ready for Owner")
-                         + "\nAssigned:\nParent: a\n\n# b: \n")
+                         + "\nAssigned:\nParent: a\nOwner Blocked On:\n"
+                         "Agent Blocked On:\n\n# b: \n")
 
     def test_status_agent_is_refused_for_someone_else(self):
         self.fails("new", "a", "--for", "will", "--status", "agent",
@@ -546,7 +584,8 @@ class New(Case):
         self.assertEqual(result.stdout, path + "\n")
         self.assertIn("a locked; its file is read-only", result.stderr)
         self.assertEqual(self.read("open/david/a.md"), block("Agent Working")
-                         + "\nAssigned: David\nParent: p\n\n# a: \n")
+                         + "\nAssigned: David\nParent: p\nOwner Blocked On:\n"
+                         "Agent Blocked On:\n\n# a: \n")
         self.assertTrue(self.exists("locks/a.lock"))
         self.assertFalse(os.stat(path).st_mode & stat.S_IWUSR)
         self.assertIn("a", self.ok("status").stdout)
@@ -642,7 +681,8 @@ class Assign(Case):
         self.assertIn("a is unassigned", result.stdout)
         self.assertEqual(self.read("open/unassigned/a.md"), issue_text(
             "a", assigned="", header=["Parent: p"], status="Ready for Owner"))
-        self.assertIn("\nAssigned:\nParent: p\n", self.read("open/unassigned/a.md"))
+        self.assertIn("\nAssigned:\nParent: p\nOwner Blocked On:\nAgent Blocked On:\n",
+                      self.read("open/unassigned/a.md"))
 
     def test_already_there(self):
         self.issue("a")
@@ -704,12 +744,16 @@ class AskAndAnswer(Case):
             body=self.BLOCK_FOR_WILL))
 
     def test_ask_writes_the_header_in_order(self):
-        self.issue("a", header=["Parent: p", "Agent Blocked On: b"])
+        self.write("open/david/a.md", old_text(
+            "a", ["Agent Blocked On: b", "Parent: p", "Assigned: David"]))
         self.ok("ask", "a", "Will", "review")
-        self.assertEqual(self.read("open/david/a.md"), issue_text(
+        text = self.read("open/david/a.md")
+        self.assertEqual(text, issue_text(
             "a", status="Owner Blocked",
-            header=["Owner Blocked On: review from Will", "Agent Blocked On: b", "Parent: p"],
+            header=["Parent: p", "Owner Blocked On: review from Will", "Agent Blocked On: b"],
             body=self.BLOCK_FOR_WILL))
+        self.assertIn("\nAssigned: David\nParent: p\nOwner Blocked On: review from Will\n"
+                      "Agent Blocked On: b\n\n", text)
 
     def test_ask_again_replaces_the_line(self):
         self.issue("a", status="Owner Blocked", header=["Owner Blocked On: review from Will"],
@@ -759,6 +803,9 @@ class AskAndAnswer(Case):
         self.assertEqual(self.read("open/will/a.md"), issue_text(
             "a", status="Ready for Owner", assigned="Will", header=["Parent: p"],
             body=response("DAVID", "It reads well.")))
+        # The line stays, empty.
+        self.assertIn("\nParent: p\nOwner Blocked On:\nAgent Blocked On:\n",
+                      self.read("open/will/a.md"))
 
     def test_answer_on_my_own_issue_in_both_spellings(self):
         for name in ["DAVID", None]:
@@ -770,7 +817,7 @@ class AskAndAnswer(Case):
             self.ok("take", "a")
             self.ok("release", "a", "owner")
 
-    def test_answer_on_my_own_issue_drops_a_stale_blocked_on_line(self):
+    def test_answer_on_my_own_issue_empties_a_stale_blocked_on_line(self):
         self.issue("a", status="Owner Blocked", header=["Owner Blocked On: a delivery"],
                    body=response("DAVID", "it came"))
         self.ok("answer", "a")
@@ -826,6 +873,101 @@ class AskAndAnswer(Case):
             "a", status="Ready for Owner", body=response("WILL", "ok")))
         self.i_am("david")
         self.assertIn("response written", self.ok("list").stdout)
+
+
+class Header(Case):
+    """An issue whose header lines aren't the four, in order: read as it is,
+    and given the four by whatever command next writes it."""
+
+    # The header lines of such an issue, for an owner, and the values they have.
+    FORMS = [
+        (["Assigned: {}"], []),
+        # The order of before.
+        (["Assigned: {}", "Owner Blocked On: a name from Ann", "Agent Blocked On: x, z",
+          "Parent: p"],
+         ["Parent: p", "Owner Blocked On: a name from Ann", "Agent Blocked On: x, z"]),
+        # Written by hand: another order, blank lines, some lines empty.
+        (["", "Parent: p", "", "Agent Blocked On:", "Assigned: {}", ""], ["Parent: p"]),
+    ]
+
+    def forms(self, folder="david", **options):
+        """Issue `a`, in each form: written, then its values, for the test to
+        run a command on it."""
+        for lines, values in self.FORMS:
+            shutil.rmtree(self.path("open"), True)
+            path = f"open/{folder}/a.md"
+            text = old_text("a", [line.format(NAMES[folder]) for line in lines], **options)
+            self.write(path, text)
+            yield path, text, values
+
+    def without(self, key, values):
+        return [value for value in values if not value.startswith(key + ":")]
+
+    def test_list_reads_it_and_writes_nothing(self):
+        shown = [[], ["Owner Blocked On: a name from Ann", "Agent Blocked On: x, z", "Parent: p"],
+                 ["Parent: p"]]
+        for (path, text, _), extras in zip(self.forms(), shown):
+            self.assertEqual([cells(line) for line in self.ok("list").stdout.splitlines()], [
+                ["== My Issues =="], ["TODO", "-", "Ready for Owner"],
+                ["a", "David", "Ready for Agent"] + extras])
+            self.assertEqual(self.read(path), text)
+
+    def test_take_and_release(self):
+        for path, _, values in self.forms():
+            self.ok("take", "a")
+            self.assertEqual(self.read(path), issue_text("a", "Agent Working", header=values))
+            self.ok("release", "a", "owner")
+            self.assertEqual(self.read(path), issue_text("a", "Ready for Owner", header=values))
+
+    def test_release_alone(self):
+        # As of an issue taken before its skill was updated.
+        for word, label in [("owner", "Ready for Owner"), ("agent", "Ready for Agent"),
+                            ("working", "Agent Working")]:
+            for path, _, values in self.forms(status="Agent Working"):
+                self.ok("release", "a", word)
+                self.assertEqual(self.read(path), issue_text("a", label, header=values))
+
+    def test_assign(self):
+        for path, _, values in self.forms():
+            self.ok("assign", "a", "will")
+            self.assertFalse(self.exists(path))
+            self.assertEqual(self.read("open/will/a.md"),
+                             issue_text("a", assigned="Will", header=values))
+        for path, text, _ in self.forms():
+            # Nothing to do, so nothing is written.
+            self.assertIn("nothing to do", self.ok("assign", "a").stdout)
+            self.assertEqual(self.read(path), text)
+
+    def test_ask(self):
+        for path, _, values in self.forms(status="Ready for Owner"):
+            self.ok("ask", "a", "will", "review")
+            self.assertEqual(self.read(path), issue_text(
+                "a", "Owner Blocked", header=self.without("Owner Blocked On", values)
+                + ["Owner Blocked On: review from Will"], body=response("WILL")))
+
+    def test_answer(self):
+        for path, _, values in self.forms("will", status="Owner Blocked",
+                                          body=response("DAVID", "yes")):
+            self.ok("answer", "a")
+            self.assertEqual(self.read(path), issue_text(
+                "a", "Ready for Owner", assigned="Will",
+                header=self.without("Owner Blocked On", values), body=response("DAVID", "yes")))
+
+    def test_unblock(self):
+        for path, _, values in self.forms(status="Agent Blocked"):
+            self.ok("unblock", "a")
+            self.assertEqual(self.read(path), issue_text(
+                "a", header=self.without("Agent Blocked On", values)))
+
+    def test_a_file_with_no_title(self):
+        # Nothing but blank lines and header lines is replaced.
+        for rest in ["", "Text at once, Parent: x\nParent: y\n"]:
+            self.write("open/david/a.md",
+                       block("Ready for Agent") + "\nAssigned: David\n" + rest)
+            self.ok("take", "a")
+            self.ok("drop", "a")
+            self.assertEqual(self.read("open/david/a.md"), block("Agent Working") + "\n"
+                             + header_text("David") + ("\n" + rest if rest else ""))
 
 
 class Who(Case):
@@ -1031,6 +1173,21 @@ class List(Case):
                          [["Blocked on Me", "needs"], ["Unassigned", "free"],
                           ["Other People's Issues", "theirs", "theirs-third"]])
 
+    def test_header_lines_with_a_value_in_their_order(self):
+        self.issue("all", header=["Parent: p", "Owner Blocked On: a name from Will",
+                                  "Agent Blocked On: b, c"], body=response("WILL"))
+        self.issue("none")
+        self.issue("free", "unassigned")
+        self.assertIn("\nParent:\nOwner Blocked On:\nAgent Blocked On:\n",
+                      self.read("open/david/none.md"))
+        lines = self.lines()
+        # What blocks it, then its parent, which comes first in the file; then the marks.
+        self.assertEqual(lines["all"], [
+            "David", "Ready for Agent", "Owner Blocked On: a name from Will",
+            "Agent Blocked On: b, c", "Parent: p", "awaiting response", "waiting for Will"])
+        self.assertEqual(lines["none"], ["David", "Ready for Agent"])
+        self.assertEqual(lines["free"], ["-", "Ready for Agent"])
+
     def test_problems(self):
         self.issue("wrong", assigned="Will")
         self.issue("held-on", "unassigned", assigned="David")
@@ -1196,15 +1353,17 @@ OLD = {
 }
 MIGRATED = {
     "TODO.md": block("Ready for Owner") + "\n- a request\n- another\n",
-    "open/david/a.md": (block("Agent Working") + "\nAssigned: David\nParent: collaboration\n\n"
-                        + OLD_BODY_A),
-    "open/will/b.md": block("Ready for Owner") + "\nAssigned: Will\n\n" + OLD_BODY_B,
-    "open/david/c.md": (block("Agent Blocked") + "\nAssigned: David\nAgent Blocked On: a, b\n"
-                        "Parent: a\n\n# c: the third\n"),
-    "open/will/d.md": (block("Owner Blocked") + "\nAssigned: Will\n"
-                       "Owner Blocked On: feedback from a colleague\n\n# d: the fourth\n"),
-    "open/unassigned/e.md": block("Paused") + "\nAssigned:\n\n# e: the fifth\n",
-    "open/david/f.md": block("Ready for Agent") + "\nAssigned: David\n\n# f: the sixth\n",
+    "open/david/a.md": (block("Agent Working") + "\n"
+                        + header_text("David", parent="collaboration") + "\n" + OLD_BODY_A),
+    "open/will/b.md": block("Ready for Owner") + "\n" + header_text("Will") + "\n" + OLD_BODY_B,
+    "open/david/c.md": (block("Agent Blocked") + "\nAssigned: David\nParent: a\n"
+                        "Owner Blocked On:\nAgent Blocked On: a, b\n\n# c: the third\n"),
+    "open/will/d.md": (block("Owner Blocked") + "\n"
+                       + header_text("Will", owner="feedback from a colleague")
+                       + "\n# d: the fourth\n"),
+    "open/unassigned/e.md": block("Paused") + "\n" + header_text() + "\n# e: the fifth\n",
+    "open/david/f.md": (block("Ready for Agent") + "\n" + header_text("David")
+                        + "\n# f: the sixth\n"),
     "closed/z.md": OLD["closed/z.md"],
     "README.md": OLD["README.md"],
 }
@@ -1288,8 +1447,8 @@ class Migrate(Case):
             f.write((block("Ready for Worker", OLD_LABELS) + "\nPriority: Low\n\n").encode() + body)
         self.ok("migrate", "--assign", "ann")
         with open(self.path("open/ann/g.md"), "rb") as f:
-            self.assertEqual(f.read(), (block("Ready for Agent") + "\nAssigned: Ann\n\n").encode()
-                             + body)
+            self.assertEqual(f.read(), (block("Ready for Agent") + "\n" + header_text("Ann")
+                                        + "\n").encode() + body)
 
     def test_a_held_issue_stays_held(self):
         os.chmod(self.path("open/a.md"), 0o444)
@@ -1384,9 +1543,9 @@ class Migrate(Case):
             self.assertIn("open/i.md: moves to open/ann/i.md; Assigned: Ann (as its own line "
                           "says); ", result.stdout)
         self.assertEqual(self.read("open/will/h.md"), block("Ready for Owner")
-                         + "\nAssigned: Will\n\nNo title, and text at once.\n")
+                         + "\n" + header_text("Will") + "\nNo title, and text at once.\n")
         self.assertEqual(self.read("open/ann/i.md"), block("Ready for Agent")
-                         + "\nAssigned: Ann\n\n# i\n")
+                         + "\n" + header_text("Ann") + "\n# i\n")
         self.assertEqual(self.ok("list").stderr, "")
 
     def test_a_line_gives_way_to_the_command_line_and_the_plan_says_so(self):
@@ -1407,7 +1566,7 @@ class Migrate(Case):
         self.assertIn("open/k.md: moves to open/unassigned/k.md; unassigned (was Will); ",
                       result.stdout)
         self.assertEqual(self.read("open/david/h.md"), block("Ready for Owner")
-                         + "\nAssigned: David\n\nNo title, and text at once.\n")
+                         + "\n" + header_text("David") + "\nNo title, and text at once.\n")
 
     def test_needs_the_people_table(self):
         self.write("PROJECT.md", "- **The Reviewer's name:** David\n")
@@ -1730,7 +1889,8 @@ class MigrateTracked(GitCase):
         self.assertIn("M  issues/TODO.md", status)
         self.assertIn("?? issues/open/david/g.md", status)
         self.assertEqual(self.read("open/david/g.md"),
-                         block("Ready for Agent") + "\nAssigned: David\n\n# g: untracked\n")
+                         block("Ready for Agent") + "\n" + header_text("David")
+                         + "\n# g: untracked\n")
         # So a plain commit takes all of it, and leaves the untracked one.
         self.git(self.a, "commit", "-q", "-m", "migrated")
         for relative, text in MIGRATED.items():
@@ -2221,8 +2381,23 @@ class Close(GitCase):
         self.assertEqual(self.dirty(self.a), "")
 
     def test_an_unassigned_issue_keeps_its_empty_line(self):
+        # And no other.
+        self.assertIn("\nAssigned:\nParent:\nOwner Blocked On:\nAgent Blocked On:\n",
+                      self.read("open/unassigned/x.md"))
         self.closed("x")
         self.assertEqual(self.read("closed/x.md"), "Assigned:\n\n# x: a title\n\nSome text.\n")
+
+    def test_an_issue_with_other_header_lines(self):
+        # Those of before: some missing, or in the order they had.
+        for name, lines, kept in [
+                ("o1", ["Assigned: David"], "Assigned: David\n"),
+                ("o2", ["Assigned: David", "Owner Blocked On: a", "Agent Blocked On: b",
+                        "Parent: p"], "Assigned: David\nParent: p\n"),
+                ("o3", ["Assigned: David", "Agent Blocked On:", "Parent:"], "Assigned: David\n")]:
+            self.write(f"open/david/{name}.md", old_text(name, lines, body="Parent:\n"))
+            self.closed(name)
+            self.assertEqual(self.read(f"closed/{name}.md"),
+                             kept + f"\n# {name}: a title\n\nSome text.\nParent:\n")
 
     def test_only_that_file_is_committed(self):
         self.write("open/unassigned/x.md", self.read("open/unassigned/x.md") + "Staged.\n")
@@ -2319,6 +2494,9 @@ class Close(GitCase):
         self.issue("b3", status="Agent Blocked", header=["Agent Blocked On: gone,y"])
         self.issue("b4", status="Agent Blocked", header=["Agent Blocked On: x, yy"],
                    body="Agent Blocked On: y\n")
+        # Blocked on nothing: the line empty, and missing.
+        self.issue("b5", status="Agent Blocked")
+        self.write("open/david/b6.md", old_text("b6", ["Assigned: David"], "Agent Blocked"))
         lines = self.closed("y")
         self.assertEqual(lines[lines.index("Blocked on y:"):], [
             "Blocked on y:",

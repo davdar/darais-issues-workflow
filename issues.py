@@ -24,7 +24,7 @@ Locks, for an agent:
         characters: it lists them. --long-lines releases all the same.
     unblock <issue>
         For an "Agent Blocked" issue whose blockers have all closed:
-        "Ready for Agent", and its `Agent Blocked On:` line removed. If
+        "Ready for Agent", and its `Agent Blocked On:` line emptied. If
         its last response block is empty, it still waits for the person
         the block names: "Ready for Owner", or "Owner Blocked" when that
         is someone else.
@@ -39,14 +39,15 @@ Issues and people:
 
     new <issue> [--unassigned | --for <person>] [--parent <issue>]
             [--status owner|agent|working]
-        Make an issue's file, with its status block, `Assigned:` line and
-        title line, in my folder (or unassigned/, or the person's), and
-        print its path. It starts "Ready for Owner"; `--status agent`
-        starts it "Ready for Agent", which is refused with --for.
-        `--status working` is for an agent, which writes the issue next:
-        it starts "Agent Working", locked and read-only, as if taken in
-        the same instant, and is refused with --for and --unassigned.
-        Refused when the name exists, open or closed.
+        Make an issue's file, with its status block, its four header
+        lines (`Parent:` filled in with --parent) and its title line, in
+        my folder (or unassigned/, or the person's), and print its path.
+        It starts "Ready for Owner"; `--status agent` starts it "Ready
+        for Agent", which is refused with --for. `--status working` is
+        for an agent, which writes the issue next: it starts "Agent
+        Working", locked and read-only, as if taken in the same instant,
+        and is refused with --for and --unassigned. Refused when the name
+        exists, open or closed.
     assign <issue> [<person>] [--sync]
         Move the issue to the person's folder (mine by default;
         `unassigned` gives it up) and set its `Assigned:` line. A file
@@ -58,28 +59,28 @@ Issues and people:
         issues directory whose repository has no `origin`, --sync has
         nothing to pull or push: it says so, and assigns.
     ask <issue> <person> <what for ...>
-        Ask someone about one of my issues: tick "Owner Blocked", write
+        Ask someone about one of my issues: tick "Owner Blocked", fill in
         `Owner Blocked On: <what for> from <Name>`, and append a response
         block for them. Refused when the last response block is empty.
     answer <issue>
         Run by the person the last response block names, once they have
         written in it. On someone else's issue: "Ready for Owner", and
-        its `Owner Blocked On:` line removed. On my own: "Ready for
+        its `Owner Blocked On:` line emptied. On my own: "Ready for
         Agent".
     close <issue>
         Close an issue, once its closing notes are appended: remove its
-        status boxes and its Blocked On lines (keeping `Assigned:` and
-        `Parent:`), move it to closed/<issue>.md, with git when it is
-        tracked, and commit just that file, as `<issue>: closed`, with
-        whatever was uncommitted in it; then remove its lock and its
-        mocks/<issue>/. It prints what it did, then what is left to do
-        outside the issues directory (the issue's branch, here and on
-        each remote of the project's repository that has it, and its
-        checks checkout), and the open issues whose `Agent Blocked On:`
-        line names it: what still blocks each, or `issues.py unblock
-        <name>`. It neither pulls nor pushes. Refused, changing nothing,
-        for TODO, when closed/<issue>.md exists, and outside a git
-        repository.
+        status boxes and its Blocked On lines (keeping `Assigned:`, and
+        `Parent:` when it has a value), move it to closed/<issue>.md,
+        with git when it is tracked, and commit just that file, as
+        `<issue>: closed`, with whatever was uncommitted in it; then
+        remove its lock and its mocks/<issue>/. It prints what it did,
+        then what is left to do outside the issues directory (the issue's
+        branch, here and on each remote of the project's repository that
+        has it, and its checks checkout), and the open issues whose
+        `Agent Blocked On:` line names it: what still blocks each, or
+        `issues.py unblock <name>`. It neither pulls nor pushes. Refused,
+        changing nothing, for TODO, when closed/<issue>.md exists, and
+        outside a git repository.
     commit
         Commit every change in the issues directory, whatever each file's
         status: changed, new and deleted files, as `git status` shows them
@@ -98,28 +99,29 @@ Issues and people:
         Print who I am, and the people.
     list [--color] [--mine] [--reverse]
         One line per file (TODO.md and the open issues): its name, who it
-        is assigned to, its status, its Blocked On and Parent lines, and
-        its marks: "response written" (its last response block has text),
-        "awaiting response" (it is "Ready for Agent" but that block is
-        empty), "needs you" (someone else's, whose empty block names me),
-        "waiting for <Name>" (mine, whose empty block names someone
-        else), "locked"; and its problems: "folder <x> but Assigned:
-        <y>", "unknown folder <x>", "duplicate name", "no status block".
-        In four sections, each under its header (`== My Issues ==`), with
-        no blank lines: Blocked on Me (someone else's that need me); My
-        Issues (TODO first); Unassigned; Other People's Issues (the
-        rest). A section with no lines has no header. Within a section,
-        by status in the status block's order, then by name. --mine
-        prints My Issues only, with no header. Without ME.md: Unassigned,
-        then all the others, as Everyone's Issues. --color prints each
-        status in bold, in its color; a header as a bar across the
-        terminal, in the terminal's own colors swapped; and the lines of
-        Blocked on Me in black on light yellow. Each line is cut to the
-        terminal's width, with … where it was cut (gray with --color).
-        --reverse prints the sections last first, and the lines of each,
-        its header still above them: a terminal shows the end of what is
-        printed, so of a list longer than the terminal it then shows the
-        top, and scrolling up shows the rest (`make watch`).
+        is assigned to, its status, its Blocked On and Parent lines that
+        have a value, and its marks: "response written" (its last
+        response block has text), "awaiting response" (it is "Ready for
+        Agent" but that block is empty), "needs you" (someone else's,
+        whose empty block names me), "waiting for <Name>" (mine, whose
+        empty block names someone else), "locked"; and its problems:
+        "folder <x> but Assigned: <y>", "unknown folder <x>", "duplicate
+        name", "no status block". In four sections, each under its header
+        (`== My Issues ==`), with no blank lines: Blocked on Me (someone
+        else's that need me); My Issues (TODO first); Unassigned; Other
+        People's Issues (the rest). A section with no lines has no
+        header. Within a section, by status in the status block's order,
+        then by name. --mine prints My Issues only, with no header.
+        Without ME.md: Unassigned, then all the others, as Everyone's
+        Issues. --color prints each status in bold, in its color; a
+        header as a bar across the terminal, in the terminal's own colors
+        swapped; and the lines of Blocked on Me in black on light yellow.
+        Each line is cut to the terminal's width, with … where it was cut
+        (gray with --color). --reverse prints the sections last first,
+        and the lines of each, its header still above them: a terminal
+        shows the end of what is printed, so of a list longer than the
+        terminal it then shows the top, and scrolling up shows the rest
+        (`make watch`).
     log [--color]
         The issues opened and closed, newest first, one line each: the
         time, `opened` or `closed`, the issue's name, and its title (from
@@ -135,15 +137,14 @@ Issues and people:
         (`make issues-log`).
     migrate --assign <person> [--assign <person>=<issue>,...] [--dry-run]
         Turn a 1.x issues directory into this layout: the new status
-        labels, no `Priority:` lines, the renamed Blocked On lines, an
-        `Assigned:` line, and each open issue moved to its owner's
+        labels, no `Priority:` lines, the renamed Blocked On lines, all
+        four header lines, and each open issue moved to its owner's
         folder (with git when it is tracked, and staged; nothing is
-        committed). An
-        issue goes to whoever an `--assign <person>=<issue>,...` names
-        for it; else to the person its own `Assigned:` line names, if it
-        has one that names someone in the table; else to the plain
-        `--assign <person>`. It prints a line per file; --dry-run prints
-        them and changes nothing.
+        committed). An issue goes to whoever an `--assign
+        <person>=<issue>,...` names for it; else to the person its own
+        `Assigned:` line names, if it has one that names someone in the
+        table; else to the plain `--assign <person>`. It prints a line
+        per file; --dry-run prints them and changes nothing.
 
 The issues directory is --dir DIR, or the ISSUES_DIR environment variable,
 or else issues/ in the working directory. <issue> is an open issue's file
@@ -167,9 +168,14 @@ whatever its status says (SKILL.md, "An issue"). So `take` and `release
 <issue> agent` refuse such an issue.
 
 A status block is read in any order of its lines; whenever issues.py sets
-a status, it writes the whole block in LABELS' order. A directory still in
-the 1.x layout (a .md file directly in open/, or the old labels in
-TODO.md) stops every command but `migrate`.
+a status, it writes the whole block in LABELS' order. Under it, an open
+issue has four header lines, each with a value or with nothing after its
+colon: `Assigned:`, `Parent:`, `Owner Blocked On:` and `Agent Blocked
+On:`. They too are read in any order, and a missing one as an empty one;
+whenever issues.py writes an issue's status or header, it writes all four,
+in that order. TODO.md has none. A directory still in the 1.x layout (a
+.md file directly in open/, or the old labels in TODO.md) stops every
+command but `migrate`.
 """
 
 import collections
@@ -203,9 +209,15 @@ STATUSES = {
     "working": "Agent Working",
 }
 # The lines between the status block and the title, in the order they are
-# written. `Assigned:` is in every issue, with nothing after it when the issue
-# is unassigned; the others only when they have something to say.
-HEADER_KEYS = ["Assigned", "Owner Blocked On", "Agent Blocked On", "Parent"]
+# written. An open issue has all four, always, each with nothing after its colon
+# when it has no value (an unassigned issue's `Assigned:`, say). An older issue,
+# or one written by hand, may lack some, or have them in another order: it is
+# read all the same (a missing line is an empty one), and gets the four when a
+# command next writes it.
+HEADER_KEYS = ["Assigned", "Parent", "Owner Blocked On", "Agent Blocked On"]
+# The header lines that `list` shows after an issue's status, those that have a
+# value, in the order it shows them: what blocks an issue first.
+LISTED_KEYS = ["Owner Blocked On", "Agent Blocked On", "Parent"]
 # The folder of open/ for the issues that are no one's, and its name on the
 # command line.
 UNASSIGNED = "unassigned"
@@ -368,17 +380,22 @@ def read_header(lines, n, keys=HEADER_KEYS):
 
 
 def compose(label, fields, rest):
-    """A file's lines: the status block, a blank line, the header lines in
-    HEADER_KEYS' order, a blank line, and the rest as it was. With no header
-    lines (TODO.md has none), one blank line is all that separates them."""
-    header = [f"{key}: {fields[key]}".rstrip() for key in HEADER_KEYS if key in fields]
-    return block(label) + [""] + (header + [""] if header else []) + rest
+    """An issue's lines: the status block, a blank line, the four header lines
+    in HEADER_KEYS' order (with nothing after the colon of one that has no
+    value), a blank line, and the rest as it was."""
+    header = [f"{key}: {fields.get(key, '')}".rstrip() for key in HEADER_KEYS]
+    return block(label) + [""] + header + [""] + rest
 
 
 def set_status(path, label):
-    """Tick `label`, writing the whole block, in LABELS' order."""
+    """Tick `label`, writing the whole block, in LABELS' order, and an issue's
+    four header lines with it. TODO.md has no header, and gets none."""
     lines, n, _ = read_status(path)
-    write_lines(path, block(label) + lines[n:])
+    if path == in_issues("TODO.md"):
+        write_lines(path, block(label) + lines[n:])
+    else:
+        fields, h = read_header(lines, n)
+        write_lines(path, compose(label, fields, lines[h:]))
 
 
 def last_response(lines):
@@ -726,13 +743,14 @@ def unblock(issue):
     response = last_response(lines)
     label = STATUSES["owner" if is_empty(response) else "agent"]
     fields, h = read_header(lines, n)
-    fields.pop("Agent Blocked On", None)
+    fields["Agent Blocked On"] = ""
     if is_empty(response) and response[0] is not None:
         table = people()
         asked = named(response[0], folder_person(folder_of(path), table) or NOBODY, table)
         if asked.folder != folder_of(path):
             label = "Owner Blocked"
-            fields.setdefault("Owner Blocked On", f"an answer from {asked.name}")
+            fields["Owner Blocked On"] = (fields.get("Owner Blocked On")
+                                          or f"an answer from {asked.name}")
     set_writable(path, True)
     write_lines(path, compose(label, fields, lines[h:]))
     if is_empty(response):
@@ -959,20 +977,22 @@ def answer(issue):
     # My own issue goes on to my agent. Someone else's goes back to them.
     # Either way nobody is waited for any more.
     label = STATUSES["agent" if owner == mine else "owner"]
-    fields.pop("Owner Blocked On", None)
+    fields["Owner Blocked On"] = ""
     write_lines(path, compose(label, fields, lines[h:]))
     print(f"{issue} is \"{label}\"")
 
 
 def closed_lines(lines):
-    """A closing issue's lines: its status boxes gone, with the blank lines after them, and its
-    `... Blocked On:` lines, so that it starts with `Assigned:` (and `Parent:`), as the record
-    of whose it was. The rest, and a file with no status block, are as they were."""
+    """A closing issue's lines: its status boxes gone, with the blank lines after them, its
+    `... Blocked On:` lines, and a `Parent:` with no value, so that it starts with `Assigned:`
+    (and `Parent:`, if it has one), as the record of whose it was. The rest, and a file with no
+    status block, are as they were."""
     n, _, seen = boxes(lines, LABELS)
     n = n if seen == set(LABELS) else 0
     h = read_header(lines, n)[1]
     header = [line for line in lines[n:h]
-              if line.partition(":")[0] not in ("Owner Blocked On", "Agent Blocked On")]
+              if line.partition(":")[0] not in ("Owner Blocked On", "Agent Blocked On")
+              and line.strip() != "Parent:"]
     while header and not header[0].strip():
         header.pop(0)
     return header + lines[h:]
@@ -1300,7 +1320,7 @@ def list_row(name, folder, path, table, mine, duplicate):
     except SystemExit:
         return Row(group, len(LABELS) + 1, name, who_column, NO_BLOCK, None, problems)
     fields, _ = read_header(lines, n)
-    extras = [f"{key}: {fields[key]}" for key in HEADER_KEYS[1:] if key in fields]
+    extras = [f"{key}: {fields[key]}" for key in LISTED_KEYS if fields.get(key)]
     response = last_response(lines)
     if response is not None and response[1]:
         extras.append("response written")
