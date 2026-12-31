@@ -14,7 +14,9 @@
 use crate::config::{Config, IssuesRemote, Remote};
 
 /// A command of the workflow, as it is run today. `issues.py` stands for
-/// `python3 <checkout>/issues.py`, run from the project's root.
+/// `python3 <checkout>/issues.py`, run from the project's root, and
+/// `workflow.py` for `python3 <checkout>/workflow.py`, whose `commit` and
+/// `mocks` are `issues.py`'s.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Command {
     // ---- `issues.py` (`SKILL.md`, "The script, and locks"). It works in
@@ -47,11 +49,11 @@ pub enum Command {
     IssuesAnswer,
     /// `issues.py close <issue>`, which commits the closed file.
     IssuesClose,
-    /// `issues.py commit`: one commit of everything its person changed in
+    /// `workflow.py commit`: one commit of everything its person changed in
     /// the issues directory, but for the files of locked issues.
     IssuesCommit,
-    /// `issues.py mocks`: it brings the folders `mocks/<issue>/` and the refs
-    /// that they are published as into step, and prints the push and the
+    /// `workflow.py mocks`: it brings the folders `mocks/<issue>/` and the
+    /// refs that they are published as into step, and prints the push and the
     /// deletion that are left to run (`SKILL.md`, "Copies for review").
     IssuesMocks,
     /// `issues.py list --mine`: an Agent's triage.

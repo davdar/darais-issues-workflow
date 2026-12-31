@@ -59,7 +59,9 @@ An unassigned issue has no Owner: everyone is another person to it.
   lock, a commit in the issues directory, a branch, a push.
 - *Today:* what carries it out: an `issues.py` command, a plain git
   command, a script, or a person or an Agent by hand. `issues.py` stands
-  for `python3 <checkout>/issues.py`, run from the project's root.
+  for `python3 <checkout>/issues.py`, run from the project's root, and
+  `workflow.py` for `python3 <checkout>/workflow.py`, whose `commit` and
+  `mocks` are `issues.py`'s.
 - *Settings:* which of the project's settings turns a part of it off, or
   changes it. An entry without this part is the same in every project.
 - *From:* the sections of `SKILL.md` that it comes from.
@@ -529,7 +531,7 @@ has no Owner yet: its entry says who makes one for whom.
     no push (finding 8).
   - *Today:* `issues.py release <issue> owner|agent|blocked|working`;
     then, for a hand-off, `git -C issues add <file>`, `git -C issues
-    commit`, `issues.py mocks`, and the pushes of `PushIssues` and
+    commit`, `workflow.py mocks`, and the pushes of `PushIssues` and
     `PushMocks` as one command, `git push origin issues
     refs/mocks/<issue>` (the branch alone, when the issue has no new
     mocks).
@@ -1044,7 +1046,7 @@ else pulls or pushes.
     which its Agent commits at its hand-off. With nothing to commit, it
     says so. So "Everything its person wrote is published at the start
     of every round, half written or not".
-  - *Today:* `issues.py commit`.
+  - *Today:* `workflow.py commit`.
   - *From:* "A round", steps 1 and 2; "The script, and locks".
 - **`CommitIssueFile`: one issue's file is committed.**
   - *Who:* an Agent, for the file of an issue that it released, asked
@@ -1149,7 +1151,7 @@ else pulls or pushes.
 
     It "neither fetches nor pushes, and never touches the issues
     directory's index or branch".
-  - *Today:* `issues.py mocks`, from the project's root. (`issues.py
+  - *Today:* `workflow.py mocks`, from the project's root. (`issues.py
     mocks --refs` does the same, and prints only the refs to push, for
     `make issues-push`.)
   - *Settings:* `issues.remote: none`: "it says so and does nothing".
@@ -1451,13 +1453,13 @@ stateDiagram-v2
     want of a network: "the Agent says so and goes on". A pull that
     stops on a conflict: `AbortRebase`, and in the model the round is
     stopped (finding 11).
-  - *Today:* `issues.py commit`; `cd issues`; `git pull --rebase
+  - *Today:* `workflow.py commit`; `cd issues`; `git pull --rebase
     --autostash origin issues`; `git push origin issues`; `git fetch
     --prune origin '+refs/mocks/*:refs/fetched-mocks/*'`; `cd ..`;
-    `issues.py mocks`; `git pull --ff-only <remote> <development
+    `workflow.py mocks`; `git pull --ff-only <remote> <development
     branch>`.
-  - *Settings:* `issues.remote: none`: `issues.py commit` alone, of all
-    but the last. `development.remote: none`: the last is skipped.
+  - *Settings:* `issues.remote: none`: `workflow.py commit` alone, of
+    all but the last. `development.remote: none`: the last is skipped.
   - *From:* "A round", step 1.
 - **`Triage`: what is ready.**
   - *When:* synced.
@@ -1503,7 +1505,7 @@ stateDiagram-v2
     when the Agent holds nothing more.
   - *Today:* `git show issue/<issue>:<path> >
     issues/mocks/<issue>/<name>`; `issues.py release <issue> owner`;
-    `git -C issues add <file>`; `git -C issues commit`; `issues.py
+    `git -C issues add <file>`; `git -C issues commit`; `workflow.py
     mocks`; `git push origin issues refs/mocks/<issue>`; `git push
     <remote> issue/<issue>`.
   - *Settings:* `issues.remote: none`: committed, not pushed, and the
