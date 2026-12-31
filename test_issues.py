@@ -4187,11 +4187,16 @@ class MakeIssues(unittest.TestCase):
         commands = self.commands("issues-push")
         self.assertEqual(commands[0],
                          "python3 ~/.claude/skills/darais-issues-workflow/issues.py commit")
-        self.assertIn("git -C issues push origin issues;", commands[-1])
+        self.assertIn("git -C issues push origin issues $mocks;", commands[-1])
 
     def test_issues_pull(self):
-        self.assertIn("git -C issues pull --rebase --autostash origin issues;",
-                      self.commands("issues-pull")[-1])
+        # The pull, then the fetch of the mocks, then what brings them into the folders.
+        commands = "\n".join(self.commands("issues-pull"))
+        places = [commands.index(command) for command in [
+            "git -C issues pull --rebase --autostash origin issues ",
+            "git -C issues fetch --prune origin '+refs/mocks/*:refs/fetched-mocks/*' ",
+            "python3 ~/.claude/skills/darais-issues-workflow/issues.py mocks;"]]
+        self.assertEqual(places, sorted(places))
 
     def test_issues_log(self):
         self.assertEqual(self.commands("issues-log"),
@@ -4225,6 +4230,32 @@ class MakePullAndPush(SetupCase):
                          "David's changes: new")
         self.assertNotIn("nothing to", self.make(b, "issues-pull"))
         self.assertEqual(self.get(b, "issues/open/david/new.md"), issue_text("new"))
+        # With no mocks, only the branch was pushed.
+        self.assertEqual(self.mocks_of_the_remote(), [])
+
+    def mocks_of_the_remote(self):
+        return self.git(self.remote, "for-each-ref", "--format=%(refname)", "refs/mocks").split()
+
+    def test_the_mocks_go_along(self):
+        self.seed("issues", self.ISSUES)
+        a, b = self.checkout("a"), self.checkout("b")
+        for checkout, me in ((a, "david"), (b, "will")):
+            self.setup(checkout)
+            self.put(checkout, "issues/ME.md", me + "\n")
+        self.put(a, "issues/open/david/new.md", issue_text("new"))
+        self.put(a, "issues/mocks/new/page.html", "<p>a page</p>\n")
+        self.put(a, "issues/mocks/y/deeper/more.txt", "more\n")
+        self.make(a, "issues-push")
+        self.assertEqual(self.mocks_of_the_remote(), ["refs/mocks/new", "refs/mocks/y"])
+        self.assertIn("y: updated to ", self.make(b, "issues-pull"))
+        self.assertEqual(self.get(b, "issues/mocks/new/page.html"), "<p>a page</p>\n")
+        self.assertEqual(self.get(b, "issues/mocks/y/deeper/more.txt"), "more\n")
+        # A closed issue's go, and the pull says which deletion is left.
+        self.issues_py(a, "close", "y")
+        self.make(a, "issues-push")
+        self.assertIn("    git push origin --delete refs/mocks/y\n", self.make(b, "issues-pull"))
+        self.assertFalse(os.path.exists(os.path.join(b, "issues/mocks/y")))
+        self.assertTrue(os.path.exists(os.path.join(b, "issues/mocks/new")))
 
     def test_with_no_origin(self):
         a = self.checkout("a")
@@ -4233,6 +4264,7 @@ class MakePullAndPush(SetupCase):
         self.put(issues, "config.yaml", CONFIG)
         self.put(issues, "ME.md", "david\n")
         self.put(issues, "open/david/new.md", issue_text("new"))
+        self.put(issues, "mocks/new/page.html", "<p>a page</p>\n")
         self.assertEqual(self.make(a, "issues-pull"),
                          "issues has no `origin`: nothing to pull\n")
         # The push still commits.
@@ -4242,6 +4274,7 @@ class MakePullAndPush(SetupCase):
         self.assertEqual(self.git(issues, "log", "-1", "--format=%s").strip(),
                          "David's changes: config.yaml, new")
         self.assertEqual(self.branches(self.remote), ["main"])
+        self.assertEqual(self.git(issues, "for-each-ref", "refs/mocks"), "")
 
     def test_with_no_issues_directory_the_pull_fails(self):
         # Not taken for one that has no origin.

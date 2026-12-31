@@ -33,16 +33,22 @@ issues-log:
 # issue's status (all but the file of an issue an agent has locked, which it
 # commits itself), then pushes: so a pause, or a half-written answer, is
 # published without waiting for your agent's next round, which starts the
-# same way. Where the issues directory's repository has no `origin`, it is the
-# one copy of the issues: there is nothing to pull or push, and each says so.
+# same way. Both take the issues' mocks along (SKILL.md, "Copies for review"),
+# each issue's in a ref of its own: the pull fetches everyone's and updates
+# the folders in issues/mocks/, and the push publishes your issues'. Where the
+# issues directory's repository has no `origin`, it is the one copy of the
+# issues: there is nothing to pull or push, and each says so.
 # (An agent in a sandbox runs these as plain commands of its own.)
 .PHONY: issues-pull issues-push
 issues-pull:
 	@if [ -e issues/.git ] && ! git -C issues remote get-url origin > /dev/null 2>&1; \
 	then echo 'issues has no `origin`: nothing to pull'; \
-	else git -C issues pull --rebase --autostash origin issues; fi
+	else git -C issues pull --rebase --autostash origin issues \
+	&& git -C issues fetch --prune origin '+refs/mocks/*:refs/fetched-mocks/*' \
+	&& $(ISSUES_PY) mocks; fi
 issues-push:
 	@$(ISSUES_PY) commit
 	@if [ -e issues/.git ] && ! git -C issues remote get-url origin > /dev/null 2>&1; \
 	then echo 'issues has no `origin`: nothing to push'; \
-	else git -C issues push origin issues; fi
+	else mocks=$$($(ISSUES_PY) mocks --refs) \
+	&& git -C issues push origin issues $$mocks; fi
