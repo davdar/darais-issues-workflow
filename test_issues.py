@@ -28,6 +28,7 @@ import unittest
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "issues.py")
 SETUP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "issues-setup.sh")
 TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "PROJECT.template.md")
+FULL_CHECKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "full-checks.sh")
 WATCH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "watch.sh")
 MAKEFILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Makefile")
 SH = shutil.which("sh") or "/bin/sh"
@@ -3370,6 +3371,106 @@ class Setup(SetupCase):
             self.assertEqual(result.returncode, 2, args)
             self.assertIn("usage", result.stderr)
             self.assertFalse(os.path.exists(os.path.join(a, "issues")), args)
+
+
+@needs_git
+class FullChecks(SetupCase):
+    """full-checks.sh, run in a checkout whose issues directory has a config.yaml with the
+    test's steps, on a branch issue/x that has a file more than the development branch."""
+
+    def setUp(self):
+        super().setUp()
+        self.a = self.checkout("a")
+        self.git(self.a, "switch", "-q", "-c", "issue/x")
+        self.put(self.a, "sub/folder/there.txt", "on the branch\n")
+        self.git(self.a, "add", "sub")
+        self.git(self.a, "commit", "-q", "-m", "x")
+        self.git(self.a, "switch", "-q", "-")
+        self.checks = os.path.join(self.a, ".worktrees", "x-checks")
+
+    def steps(self, *steps, issues="issues"):
+        """Give the project these steps, each a (name, directory, run)."""
+        text = CONFIG[:CONFIG.index("checks:")]
+        if steps:
+            text += "checks:\n" + "".join(f"  - name: {name}\n    directory: {directory}\n"
+                                          f"    run: {run}\n" for name, directory, run in steps)
+        self.put(self.a, issues + "/config.yaml", text)
+
+    def full_checks(self, *args, status=0, **variables):
+        """Run it, with a line on its standard input: its output's lines, the times left out."""
+        result = subprocess.run(["sh", FULL_CHECKS, *(args or ["x"])], cwd=self.a,
+                                env=dict(self.env, **variables), capture_output=True, text=True,
+                                input="from outside\n", timeout=60)
+        self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+        self.stderr = result.stderr
+        return re.sub(r"\d\d:\d\d:\d\d", "TIME", result.stdout).splitlines()[1:]
+
+    def log(self, name):
+        return self.get(self.checks + ".logs", name + ".log")
+
+    def failed(self, name):
+        return f"FAIL {name} (see {self.checks}.logs/{name}.log)"
+
+    def test_a_step_that_passes_and_one_that_fails(self):
+        self.steps(("good", ".", "cat code.txt"), ("bad", ".", "echo why >&2; exit 3"),
+                   ("after", ".", "true"))
+        self.assertEqual(self.full_checks(status=1),
+                         ["started TIME", "PASS good", self.failed("bad"), "PASS after",
+                          "finished TIME: overall 1"])
+        self.assertEqual(self.log("good"), "code\n")
+        self.assertEqual(self.log("bad"), "why\n")
+
+    def test_the_directory_is_in_the_checks_checkout(self):
+        self.steps(("root", ".", "pwd"), ("below", "sub/folder", "pwd; cat there.txt"),
+                   ("none", "no/such", "true"))
+        self.assertEqual(self.full_checks(status=1)[1:4],
+                         ["PASS root", "PASS below", self.failed("none")])
+        self.assertEqual(self.log("root"), self.checks + "\n")
+        self.assertEqual(self.log("below"), self.checks + "/sub/folder\non the branch\n")
+
+    def test_shell_syntax(self):
+        self.steps(("and", ".", "true && echo ok"), ("pipe", ".", "echo 'a  b' | tr a c > out"),
+                   ("quoted", ".", """'x="1 2"; echo "$x # $((1 + 1))" \\\\n'"""),
+                   ("last", ".", "cat out; false || true"))
+        self.assertEqual(self.full_checks(),
+                         ["started TIME", "PASS and", "PASS pipe", "PASS quoted", "PASS last",
+                          "finished TIME: overall 0"])
+        self.assertEqual(self.log("and"), "ok\n")
+        self.assertEqual(self.log("last"), "c  b\n")
+        self.assertTrue(self.log("quoted").startswith("1 2 # 2 "))
+
+    def test_a_step_that_reads_its_standard_input_leaves_the_next(self):
+        self.steps(("reads", ".", "cat"), ("next", ".", "echo next"))
+        self.assertEqual(self.full_checks()[1:3], ["PASS reads", "PASS next"])
+        # What it reads is the script's own standard input.
+        self.assertEqual(self.log("reads"), "from outside\n")
+        self.assertEqual(self.log("next"), "next\n")
+
+    def test_no_steps(self):
+        self.steps()
+        self.assertEqual(self.full_checks(),
+                         ["started TIME", "no steps: issues/config.yaml has no `checks`",
+                          "finished TIME: overall 0"])
+        self.assertTrue(os.path.exists(os.path.join(self.checks, "code.txt")))
+
+    def test_the_issues_directory_from_the_environment(self):
+        self.steps(("here", ".", "echo issues"))
+        self.steps(("there", ".", "echo elsewhere"), issues="else where")
+        self.assertEqual(self.full_checks(ISSUES_DIR="else where")[1:2], ["PASS there"])
+
+    def test_settings_that_can_not_be_read_stop_it_first(self):
+        self.steps(("a b", ".", "true"))
+        self.assertEqual(self.full_checks(status=1), [])
+        self.assertIn("checks.1.name", self.stderr)
+        os.remove(os.path.join(self.a, "issues/config.yaml"))
+        self.assertEqual(self.full_checks(status=1), [])
+        self.assertIn("config.yaml is missing", self.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.a, ".worktrees")))
+
+    def test_no_such_branch(self):
+        self.steps(("a", ".", "true"))
+        self.assertEqual(self.full_checks("y", status=1), [])
+        self.assertIn("no commit issue/y", self.stderr)
 
 
 # A stand-in for entr: it writes its arguments (each ending in a NUL), its
