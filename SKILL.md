@@ -12,7 +12,7 @@ description:
 
 # The Darais Issues Workflow
 
-Version 3.0.0. `CHANGELOG.md`, beside this file, lists what changed
+Version 3.1.0. `CHANGELOG.md`, beside this file, lists what changed
 between versions.
 
 A way for people and their AI agents to work through a project's tasks

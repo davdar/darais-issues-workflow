@@ -5,7 +5,7 @@ Each version, newest first: what changed in `SKILL.md` and `issues.py`
 what to do differently after updating, and how to migrate its issues
 directory when it must.
 
-## Unreleased
+## 3.1.0 (2026-12-31)
 
 The files that an Agent leaves for an issue's Owner to look at, in
 `mocks/<issue>/`, reach everyone who works in the project. Until now git
