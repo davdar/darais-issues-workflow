@@ -1324,8 +1324,10 @@ recommend. In the crate, a comment `FINDING <n>` marks each spot.
      it and the remote's branch have each commits that the other lacks,
      and step 1, `git pull --ff-only`, fails: "Not possible to
      fast-forward" (tried in a scratch repository). No command of the
-     text leaves this state, and the ones that would (a merge on the
-     development branch, a `git reset`) are ruled out elsewhere.
+     text leaves this state. The two that would are not in it: a merge
+     commit made on the development branch, which would be a commit
+     that the checks never ran on, and a `git reset` of the branch to
+     where it was.
    - *The model:* `checkout::DevelopmentBranch::Diverged`, which
      `PushDevelopment` enters when refused, and nothing leaves.
    - *Question:* what does an Agent do after a refused push of the
@@ -1586,15 +1588,14 @@ recommend. In the crate, a comment `FINDING <n>` marks each spot.
     - *What it says:* "Only when the Owner asks", but "Splitting" has
       the Agent close an issue that it split, and a parent of
       sub-issues "when they have all closed", with no word of the
-      Owner's.
-      Nothing says which box a closing issue has, and `issues.py close`
-      takes any. `drop` is "for a lock left behind, as by an issue
-      closed by hand": closing by hand exists, with no rule. "Close"
-      always asks for the merge of the branch's work, so an issue whose
-      branch is not to be merged (an experiment that failed) can't be
-      closed, and `git branch -d` refuses its branch. And `issues.py
-      log` shows an issue "opened again if it goes back to `open/`":
-      reopening is in the log, and nowhere else.
+      Owner's. Nothing says which box a closing issue has, and
+      `issues.py close` takes any. `drop` is "for a lock left behind,
+      as by an issue closed by hand": closing by hand exists, with no
+      rule. "Close" always asks for the merge of the branch's work, so
+      an issue whose branch is not to be merged (an experiment that
+      failed) can't be closed, and `git branch -d` refuses its branch.
+      And `issues.py log` shows an issue "opened again if it goes back
+      to `open/`": reopening is in the log, and nowhere else.
     - *The model:* `Close` is the Owner's Agent's when the Owner asked,
       or the Owner's own, from any box, and refused while the branch
       has unmerged work. Nothing reopens an issue.
