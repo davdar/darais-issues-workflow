@@ -56,7 +56,7 @@ this file, is a template):
   remote or with none (see "Where the issues live");
 - the *skill's checkout*: where this skill is, whether it's a git
   submodule of the project or a clone of its own, and whether a hook
-  keeps a clone current;
+  also pulls a clone, at a session's start;
 - the *workflow version*: the version of this skill whose changes the
   project has applied, as `Workflow version: 2.0.0`;
 - the *development branch*, and the remote it is pulled from and pushed
@@ -168,34 +168,38 @@ committed in it is gone.)
 
 This skill lives in its own git repository, and its checkout is kept
 current, so that improvements made in one project reach every project
-that uses it. Once per session, in its first round (the skill's text is
-loaded once per session, and a later round would see the same checkout),
-the Agent makes sure of it, as the project's *skill's checkout* setting
-says:
+that uses it. **The Agent updates the checkout at the start of every
+round** (step 1 of "A round"), as the project's *skill's checkout* setting
+says. A session can last for days and many rounds, and a new version
+reaches it at its next round, not only when a new session starts.
 
-- **A clone kept current by a hook** (the usual way for a clone that
-  every project shares): a Claude Code `SessionStart` hook runs the
-  clone's `update.sh`, outside the sandbox, which pulls it and prints a
-  line into the session's context (on one line), such as
-
-      darais-issues-workflow: checkout updated; skill version 2.0.0,
-      this project's 1.6.0
-
-  When that line is in context, the Agent runs nothing: the checkout is
-  current (or the line says the pull failed, offline say, and the Agent
-  goes on with the checkout as it is), and the line has both versions to
-  compare, below. If the line is missing, the hook isn't set up
-  (`README.md` says how): the Agent updates the clone itself, as next.
-- **A clone updated by the Agent** (outside the project, or in a folder
-  git ignores): `cd <checkout>` as a command of its own, then, as another,
+- **A clone** (outside the project, or in a folder git ignores), whether
+  or not a hook pulls it too: `cd <checkout>` as a command of its own,
+  then, as another,
 
       git pull --ff-only
 
   then `cd` back to the project. (Not `git -C <checkout> pull`, nor
   `cd <checkout> && git pull`: a sandbox's exclusion matches only a plain
   command that is the whole call, so either form stays sandboxed and can't
-  reach the remote.) There's nothing to commit in the project, beyond the
-  changes below.
+  reach the remote.) That the clone is up to date already is the usual
+  result, and costs a second. There's nothing to commit in the project,
+  beyond the changes below.
+  - **The pull needs the checkout to be a working directory of the
+    session,** so that the `cd` carries over to the next command, and, in
+    a sandbox, a plain `git pull` let through to the remote. For Claude
+    Code these are settings of the person's own, in their
+    `~/.claude/settings.json`: the checkout's path in
+    `permissions.additionalDirectories`, and `git pull *` in
+    `sandbox.excludedCommands`. `README.md` has both ("Sandboxes and
+    permissions").
+  - **Where the pull can't be run** (the `cd` doesn't carry over, or the
+    command is blocked) **or fails** (offline, say), the Agent goes on
+    with the checkout as it is, and says so in its report, once in a
+    session, with the setting that would allow it, as "Blocked commands"
+    says for any blocked command. It doesn't try another form. The pull
+    is run only in the checkout: where the `cd` didn't carry over, the
+    shell is still in the project, whose own branch the pull would move.
 - **A submodule of the project:** from the project's root,
 
       git submodule update --remote <checkout>
@@ -206,11 +210,38 @@ says:
   If the checkout moved, the Agent commits it on the development branch
   (`git add <checkout>`), with any changes the update calls for (below).
 
-Then the Agent compares the version at the top of this file (the hook's
-line has it) with the project's *workflow version*. It doesn't compare
-with what the checkout was before the update: a shared clone may have
-been updated in another project's round, whose changes this project
-hasn't applied yet.
+**A hook may pull a clone too, and a round doesn't rely on it.** Where a
+person has set it up (`README.md` says how), a Claude Code `SessionStart`
+hook runs the clone's `update.sh`, outside the sandbox, which pulls the
+clone at the start of a session and prints a line into the session's
+context (on one line), such as
+
+    darais-issues-workflow: checkout updated; skill version 2.0.0,
+    this project's 1.6.0
+
+The hook is an addition to the Agent's pull, and no alternative to it.
+With it, a session that runs no round has a current checkout, a person
+sees the two versions as the session starts, and a checkout with no clone
+of the issues is told so (see "Where the issues live"). The Agent pulls at
+the start of a round whether or not the hook's line is in context.
+
+**A session may have this skill's old text.** A session loads the text of
+this file once, and the update may have brought a newer one. So after the
+update the Agent reads the version at the top of `SKILL.md` in the
+checkout: the file, not the text that the session loaded. **If the file's
+version is newer than that of the text the session loaded,** the Agent
+reads the whole of `SKILL.md` again, from the file, before it does
+anything else in the round: the session's text is the old version's, and
+invoking the skill again may give the same old text back. The round then
+goes by the file.
+
+Then the Agent compares the version at the top of this file, as it is in
+the checkout, with the project's *workflow version*. (The hook's line has
+both versions, as they were when the session started: it may serve in the
+session's first round, when it is in context, but the file is what
+counts.) It doesn't compare with what the checkout was before the update:
+a shared clone may have been updated in another project's round, whose
+changes this project hasn't applied yet.
 
 - **This file's version is newer:** the Agent re-reads this file, reads
   `CHANGELOG.md` from the project's version to this one, applies what it
@@ -591,12 +622,12 @@ hand does the same.
 
 ## A round: "make progress on issues"
 
-1. **Check this skill is current** (see "Keeping this skill current":
-   nothing to run when the hook's line is in context, or after the
-   session's first round), and read the project's `PROJECT.md` and, if
-   there is one, the issues directory's `README.md`. **Then commit its
-   person's changes, pull twice, and push,** each a plain command of its
-   own, from the project's root:
+1. **Update this skill's checkout,** in every round, as "Keeping this
+   skill current" says, before the project's settings are read; then read
+   the project's `PROJECT.md` and, if there is one, the issues
+   directory's `README.md`. **Then commit its person's changes, pull
+   twice, and push,** each a plain command of its own, from the project's
+   root:
 
        python3 <checkout>/issues.py commit
        cd issues
@@ -718,16 +749,17 @@ hand does the same.
    in the round may be "Ready for Agent" again before the round's last
    issue is done. So when everything the round took is handed off, and
    none of its subagents is still working, the Agent runs step 1's
-   commands again (the commit, the pulls and the push) and the triage of
-   step 2. If `TODO.md` or an issue of its person's is ready, the round
-   goes on with it, as steps 3 to 7 say, and then looks again. The round
-   ends when a look finds nothing ready. The Agent doesn't wait for its
-   person: it looks once when its work is done, and doesn't poll. A look
-   is also due when the Agent has nothing to do but wait for a subagent:
-   an issue that became ready is taken then, if its work can go on
-   beside the subagent's. The Agent reports once, at the end, on all
-   that the round did, and says in a line what it picked up along the
-   way.
+   commands again (the commit, the pulls and the push of the issues and
+   the code, and not the update of this skill's checkout, which is done
+   once in a round) and the triage of step 2. If `TODO.md` or an issue of
+   its person's is ready, the round goes on with it, as steps 3 to 7 say,
+   and then looks again. The round ends when a look finds nothing ready.
+   The Agent doesn't wait for its person: it looks once when its work is
+   done, and doesn't poll. A look is also due when the Agent has nothing
+   to do but wait for a subagent: an issue that became ready is taken
+   then, if its work can go on beside the subagent's. The Agent reports
+   once, at the end, on all that the round did, and says in a line what
+   it picked up along the way.
 
 ## Branches and worktrees
 
