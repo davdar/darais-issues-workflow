@@ -1,5 +1,5 @@
-[ ] Ready for Owner
-[x] Ready for Agent
+[x] Ready for Owner
+[ ] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -122,5 +122,134 @@ Yes, let's do (a). And I want the order to be this:
 >    header until someone does.
 
 Yes, (a) is fine.
+
+---------------------------------------------
+
+## Claude, 2026-12-30 17:56: built to your answers, with a merge request
+
+Built on the branch `issue/always-headers`, by a subagent, to your two answers: the four
+lines as they are, in your order, and existing issues get them as they are next touched.
+I read the whole diff, ran the full checks, and tried the script on a sample directory.
+
+### What an issue looks like now
+
+What `issues.py new sample` makes (run by me, with the branch's script at `81fde77`):
+
+    [x] Ready for Owner
+    [ ] Ready for Agent
+    [ ] Agent Working
+    [ ] Owner Blocked
+    [ ] Agent Blocked
+    [ ] Paused
+
+    Assigned: David
+    Parent:
+    Owner Blocked On:
+    Agent Blocked On:
+
+    # sample: 
+
+An issue written before this, with `Assigned: David`, `Agent Blocked On: x` and `Parent: y`
+in the old order, has this header after `take` and `release ... owner`:
+
+    Assigned: David
+    Parent: y
+    Owner Blocked On:
+    Agent Blocked On: x
+
+And `issues.py list` of the two, which shows no empty line:
+
+    == My Issues ==
+    TODO    -      Ready for Owner
+    old     David  Ready for Owner  Agent Blocked On: x  Parent: y
+    sample  David  Ready for Owner
+
+### What changed
+
+- **The four lines, always, in your order,** each with its value or with nothing after the
+  colon. `TODO.md` is as it was: its six boxes and no header line.
+- **Whatever writes an issue's status or header writes all four:** `new`, `assign`, `ask`,
+  `answer`, `unblock`, `take` and `release` (and `migrate`). `ask` and `new --parent` fill a
+  line in, `answer` and `unblock` empty one, and none adds or removes a line.
+- **An existing issue is read as before,** with any of the lines in any order, and gets the
+  four when a command next writes it. There is no command that rewrites them all, and
+  nothing to migrate.
+- **`list` shows only the lines that have a value.**
+- **`close` is as it was** for what it leaves: `Assigned:`, and `Parent:` only when it has a
+  value. So a closed issue looks as closed issues do today.
+
+### Four things I decided, which you may want otherwise
+
+1. **`list` keeps its own order: the two "Blocked On" lines, then `Parent:`.** Your order is
+   the file's. In the list a line is cut to the window's width, and what blocks an issue
+   says more there than its parent, so I left the list as it was. Say so if the list should
+   follow the file.
+2. **`release <issue> blocked` refuses an issue whose `Agent Blocked On:` is empty.** The
+   line is now there to be left empty by mistake, and then nothing says what the issue waits
+   for: `close` would never name it, and nobody would run `unblock`. It changes nothing,
+   keeps the lock, and says to fill the line in first. `TODO.md`, which has no such line, is
+   exempt.
+3. **`take` and `release` now also tidy the blank lines around the header** (several
+   between the header and the title become one), since they write the header. `assign`,
+   `ask`, `answer` and `unblock` did so already.
+4. **`README.md` and `COLLABORATION.template.md` are unchanged:** no sentence of theirs
+   became false. So a project has nothing to copy again for this.
+
+### Two edges, left as they are
+
+- **A header written by hand with a line the script doesn't know** (`Note: x` above
+  `Parent: p`): the unknown line ends the header, as it does today. New with this change:
+  the next write then puts an empty `Parent:` above it, and `Parent: p` stays below as
+  text. It could be an issue of its own if it matters to you.
+- **Two people on different versions in one project:** 2.11.0's `list` shows an empty line
+  of a new-form issue (`Parent:` with nothing after it), and its `close` keeps an empty
+  `Parent:`. Both are cosmetic and end when the other person updates. The changelog doesn't
+  mention it.
+
+### Not tested
+
+- The one skipped test (`Log.test_to_a_terminal_cut_to_its_width_and_paged`) can't run in
+  the sandbox ("out of pty devices"). It is about `issues.py log`, which this doesn't touch.
+- This project's own open issues: none was run through the branch's script. They get their
+  lines when the released skill has this, and a command next writes them.
+
+### To look at it
+
+In `issues/mocks/always-headers/`, each a copy from the branch at `81fde77`:
+
+- `SKILL.md`: the branch's `SKILL.md`. "An issue" has the new block; "The script, and locks"
+  has `release`, `unblock`, `new`, `close` and `list`.
+- `CHANGELOG.md`: the branch's `CHANGELOG.md`. The entry is under "Unreleased", at the top.
+- `branch.diff`: `git diff dev...issue/always-headers`, whole.
+
+### Merge request
+
+- **What the branch changes:** as above. It sets no version number: the entry is under
+  "Unreleased", and a release would make it 2.12.0 (a minor version: nothing to migrate).
+- **Its commits** (`git log --oneline dev..issue/always-headers`):
+
+      81fde77 SKILL.md and the changelog: the four header lines, always there
+      412ba3a `release <issue> blocked` refuses an empty `Agent Blocked On:` line
+      f4de3a5 Every open issue has all four header lines, always
+
+- **Its files** (`git diff --stat dev...issue/always-headers`):
+
+      CHANGELOG.md   |  48 +++++++++++
+      SKILL.md       | 122 +++++++++++++++-----------
+      issues.py      | 178 ++++++++++++++++++++++----------------
+      test_issues.py | 266 ++++++++++++++++++++++++++++++++++++++++++++++++++-------
+      4 files changed, 455 insertions(+), 159 deletions(-)
+
+- **The full checks,** on `81fde77`, which has `dev` (`8fd75ea`) in it: `PASS tests` (`Ran
+  226 tests`, `OK (skipped=1)`; 215 before, so 11 new). The subagent reports that the whole
+  file also passed at each of the three commits.
+- **How to read it:** the copies above, then the branch `issue/always-headers` (pushed),
+  with `git diff dev...issue/always-headers`.
+
+"Merge" merges it into `dev`. As with the last two, say so if you also want it released to
+`main` and the issue closed.
+
+---------------------------------------------
+RESPONSE FROM DAVID
 
 ---------------------------------------------
