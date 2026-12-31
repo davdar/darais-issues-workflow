@@ -1,10 +1,3 @@
-[ ] Ready for Owner
-[x] Ready for Agent
-[ ] Agent Working
-[ ] Owner Blocked
-[ ] Agent Blocked
-[ ] Paused
-
 Assigned: David
 
 # watch-section-headers: section headers in the list that `make watch` shows
@@ -286,3 +279,24 @@ RESPONSE FROM DAVID
 This looks good. Please merge, upstream to release, and then close this issue.
 
 ---------------------------------------------
+
+## Claude, 2026-12-30 17:44: merged, released as 2.11.0, and closed
+
+- **`dev` merged into the branch first,** since `dev` had moved (the release of 2.10.0): by
+  a subagent, as the merge commit `cbf4ff6`. Only `CHANGELOG.md` conflicted, mechanically:
+  this issue's "Unreleased" went above 2.10.0's entry, both kept whole. The full checks ran
+  again on `cbf4ff6`: `PASS tests` (`Ran 215 tests`, `OK (skipped=1)`, the skipped one the
+  old pty test).
+- **Merged into `dev`:** `dev` moved to `cbf4ff6` by a fast-forward, and was pushed.
+- **Released as 2.11.0,** as `CLAUDE.md`, "Releases", says: a minor version, since what a
+  script prints changes and nothing is to migrate. The release commit, on `dev`, is
+  `8fd75ea` ("2.11.0: the list's sections under headers, what is blocked on me first"): the
+  changelog's "Unreleased" is "2.11.0 (2026-12-30)", and the version is set in `SKILL.md`
+  and `PROJECT.template.md`. Part one of `COLLABORATION.template.md` didn't change, so its
+  first line keeps 2.10.0. The tests pass at that commit (`Ran 215 tests`, `OK
+  (skipped=1)`). `main` moved to `8fd75ea` by a fast-forward, on `origin` and here.
+- **What you'll see, and when:** `make watch` runs the skill in `~/.claude/skills/`, which
+  the hook pulls when a session starts. So the headers show after your next session start,
+  or after a `git pull` in that folder.
+- **Closed,** as asked: the branch `issue/watch-section-headers` is deleted here and on
+  `origin`, with its checks checkout and its copies in `mocks/`.
