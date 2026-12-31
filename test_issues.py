@@ -1081,8 +1081,8 @@ class List(Case):
         colored = self.ok("list", "--color").stdout
         for line in ["free    -      \033[1;32mReady for Owner\033[0m",
                      "alpha   David  \033[1;35mReady for Agent\033[0m",
-                     "review  Will   \033[1;31mOwner Blocked  \033[0m  Owner Blocked On: review "
-                     "from David  needs you"]:
+                     "\033[30;48;5;229mreview  Will   \033[1;31mOwner Blocked  \033[22;30m  Owner "
+                     "Blocked On: review from David  needs you\033[0m"]:
             self.assertIn(line + "\n", colored)
         # The same text, but for the headers' form.
         self.assertEqual(re.sub(r"\033\[[0-9;]*m", "", re.sub(
@@ -1116,7 +1116,8 @@ class List(Case):
         self.assertEqual([re.sub(r"\033\[[0-9;]*m", "", line) for line in colored
                           if not line.startswith("\033[1;7m")],
                          [line for line in cut if not line.startswith("== ")])
-        self.assertIn("review  Will   \033[1;31mOwner Blocked \033[0m\033[1;90m…\033[0m", colored)
+        self.assertIn("\033[30;48;5;229mreview  Will   \033[1;31mOwner Blocked \033[22;30m"
+                      "\033[1;90m…\033[0m", colored)
         narrow = self.ok("list", "--color", columns=20).stdout.split("\n")
         self.assertIn("alpha   David  \033[1;35mRead\033[0m\033[1;90m…\033[0m", narrow)
 
@@ -1138,6 +1139,37 @@ class List(Case):
         self.assertIn("\n== Other People's Is…\n", self.ok("list", columns=21).stdout)
         self.assertIn("\n\033[1;7m Other People's Issu…\033[0m\n",
                       self.ok("list", "--color", columns=21).stdout)
+
+    def test_blocked_on_me_is_on_yellow(self):
+        self.several()
+        self.issue("unticked", "ann", status="nothing", body=response("DAVID"))
+        text = "Owner Blocked On: review from David  needs you"
+        # To the terminal's width, and to the line's end when that isn't known. The yellow ends
+        # with the line only: no reset before that.
+        for columns, width in [(100, 100), (None, 0)]:
+            colored = self.ok("list", "--color", columns=columns).stdout.splitlines()
+            lines = ["\033[30;48;5;229mreview    Will   \033[1;31mOwner Blocked  \033[22;30m  "
+                     + text + " " * (width - len(f"review    Will   Owner Blocked    {text}"))
+                     + "\033[0m",
+                     "\033[30;48;5;229m"
+                     + "unticked  Ann    nothing checked  needs you".ljust(width) + "\033[0m"]
+            self.assertEqual([line for line in colored if "48;5;229" in line], lines)
+            # The section's lines, and not its header.
+            self.assertEqual(colored[1:3], lines)
+            self.assertTrue(colored[0].startswith("\033[1;7m Blocked on Me "))
+        self.assertNotIn("\033", self.ok("list", columns=100).stdout)
+        self.assertNotIn("48;5;229", self.ok("list", "--color", "--mine").stdout)
+
+    def test_a_cut_line_on_yellow(self):
+        self.several()
+        for columns, line in [
+                (40, "review  Will   \033[1;31mOwner Blocked  \033[22;30m  Owner B"),
+                (20, "review  Will   \033[1;31mOwne\033[22;30m"),
+                (10, "review  W")]:
+            colored = self.ok("list", "--color", columns=columns).stdout.splitlines()
+            self.assertEqual(colored[1],
+                             "\033[30;48;5;229m" + line + "\033[1;90m…\033[0m")
+            self.assertEqual(len(re.sub(r"\033\[[0-9;]*m", "", colored[1])), columns)
 
 
 # A 1.6.0 directory: the old labels, `Priority:` lines, flat open/.

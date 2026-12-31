@@ -107,13 +107,14 @@ Issues and people:
         by status in the status block's order, then by name. --mine
         prints My Issues only, with no header. Without ME.md: Unassigned,
         then all the others, as Everyone's Issues. --color prints each
-        status in bold, in its color, and a header as a bar across the
-        terminal, in the terminal's own colors swapped. Each line is cut to the terminal's
-        width, with … where it was cut (gray with --color). --reverse
-        prints the sections last first, and the lines of each, its header
-        still above them: a terminal shows the end of what is printed, so
-        of a list longer than the terminal it then shows the top, and
-        scrolling up shows the rest (`make watch`).
+        status in bold, in its color; a header as a bar across the
+        terminal, in the terminal's own colors swapped; and the lines of
+        Blocked on Me in black on light yellow. Each line is cut to the
+        terminal's width, with … where it was cut (gray with --color).
+        --reverse prints the sections last first, and the lines of each,
+        its header still above them: a terminal shows the end of what is
+        printed, so of a list longer than the terminal it then shows the
+        top, and scrolling up shows the rest (`make watch`).
     log [--color]
         The issues opened and closed, newest first, one line each: the
         time, `opened` or `closed`, the issue's name, and its title (from
@@ -1176,6 +1177,13 @@ COLORS = {
 # A truncated line's last column, in "Paused"'s gray with --color.
 ELLIPSIS = "…"
 
+# `list --color`: a line of "Blocked on Me" is black on light yellow (229 of the 256 colors,
+# the same in every theme). Black with it, since a dark theme's light text can't be read on
+# light yellow. After the line's status, the text is black at normal weight again: not
+# "\033[0m", which would end the yellow.
+YELLOW = "\033[30;48;5;229m"
+YELLOW_AGAIN = "\033[22;30m"
+
 # The status column's width: the longest of what it can say.
 NOTHING, NO_BLOCK = "nothing checked", "no status block"
 STATUS_WIDTH = max(len(text) for text in LABELS + [NOTHING, NO_BLOCK])
@@ -1205,22 +1213,27 @@ def terminal_width():
         return None
 
 
-def fit(plain, span, color, code, width):
+def fit(plain, span, color, code, width, yellow=False):
     """A line, cut to the width with an ellipsis as its last column if it is longer, then its
     span (`list`'s status, `log`'s event) colored with the ANSI color code, if any: truncating
     the plain text first, so that escape codes neither count toward the width nor are cut in
-    half."""
+    half. With `yellow` and color, the whole line is on yellow, to the width when there is
+    one."""
+    yellow = yellow and color
+    padding = " " * (width - len(plain)) if yellow and width is not None else ""
     truncated = width is not None and len(plain) > width
     if truncated:
         plain = plain[:max(width - 1, 0)]
     start, end = span
     end = min(end, len(plain))
     if color and code is not None and start < end:
-        plain = (plain[:start] + f"\033[1;{code}m" + plain[start:end] + "\033[0m"
-                 + plain[end:])
+        plain = (plain[:start] + f"\033[1;{code}m" + plain[start:end]
+                 + (YELLOW_AGAIN if yellow else "\033[0m") + plain[end:])
     if truncated:
-        plain += f"\033[1;{COLORS['Paused']}m{ELLIPSIS}\033[0m" if color else ELLIPSIS
-    return plain
+        plain += f"\033[1;{COLORS['Paused']}m{ELLIPSIS}" if color else ELLIPSIS
+    if yellow:
+        plain = YELLOW + plain + padding
+    return plain + "\033[0m" if yellow or (color and truncated) else plain
 
 
 def section_header(text, color, width):
@@ -1316,7 +1329,7 @@ def show_list(color, only_mine, reverse=False):
             # The status's place in the line (its padding not colored past the line's end).
             start = name_width + who_width + 4
             lines.append(fit(plain, (start, start + len(status)), color,
-                             COLORS.get(row.checked), columns))
+                             COLORS.get(row.checked), columns, yellow=group == 2))
         if lines and not only_mine:
             if mine is None and group == 3:
                 header = EVERYONE
