@@ -207,21 +207,40 @@ standing for `python3 ~/.claude/skills/darais-issues-workflow/issues.py`:
 
 Each project records the version it has applied (`Workflow version:` in
 its `PROJECT.md`), so a clone shared by every project can be updated in
-one project's session and still applied in each of the others at theirs:
+one project's round and still applied in each of the others at theirs:
 when `SKILL.md`'s version is newer than the project's, an Agent reads
 `CHANGELOG.md` and applies it. A project that several people work in is
 migrated once, by one person's Agent, after the others have pushed; an
 Agent whose copy of the skill is older than the project's version updates
-the skill before working. The checkout itself is kept current once per
-session, either way:
+the skill before working. The checkout itself is kept current by the
+Agent, at every round, and by a hook as well, at a session's start, where
+you set one up:
 
-- **By a hook** (recommended for a clone that every project shares):
-  `update.sh` pulls the clone and prints one line, with the skill's
-  version and the project's, into the session's context, so that the
-  Agent runs nothing. Hooks run outside the Bash sandbox, so the pull
-  reaches an SSH remote with your agent. In `~/.claude/settings.json`
-  (`startup|resume`, so that `/clear` and compaction don't pull again;
-  the timeout keeps an offline start from hanging):
+- **By the Agent, at the start of every round** ("make progress on
+  issues"): `git pull --ff-only` inside the checkout for a clone, `git
+  submodule update --remote <checkout>` for a submodule. This is what
+  brings a release to a project: a session can last for days and many
+  rounds, and each of them starts from the current skill. Claude Code
+  loads a skill's text once in a session, so when the pull brings a newer
+  `SKILL.md` than the one the session loaded, the Agent reads the file
+  again and goes by it. The pull of a clone needs two settings of yours,
+  both in "Sandboxes and permissions": the clone as a working directory
+  of the session (`permissions.additionalDirectories`), so that the
+  Agent's `cd` into it carries over to its next command, and, in a
+  sandbox, `git pull *` excluded from it (`sandbox.excludedCommands`) and
+  allowed. Where the pull can't be run, or fails, the Agent goes on with
+  the checkout as it is, and tells you so, with the setting that would
+  allow it.
+- **By a hook, at the start of a session** (an addition to the Agent's
+  pull, recommended for a clone that every project shares): `update.sh`
+  pulls the clone and prints one line, with the skill's version and the
+  project's, into the session's context. So a session that runs no round
+  has a current checkout too, you see the two versions as it starts, and
+  a checkout whose `issues/` isn't made yet is told so. Hooks run outside
+  the Bash sandbox, so the pull reaches an SSH remote with your agent. In
+  `~/.claude/settings.json` (`startup|resume`, so that `/clear` and
+  compaction don't pull again; the timeout keeps an offline start from
+  hanging):
 
       "hooks": {
         "SessionStart": [
@@ -239,15 +258,14 @@ session, either way:
       }
 
   In a directory without `issues/PROJECT.md` it prints nothing, so other
-  projects' sessions see no line (the pull still happens).
-- **By the Agent,** otherwise: `git submodule update --remote
-  <checkout>` for a submodule, `git pull --ff-only` inside the checkout
-  for a clone, in the session's first round.
+  projects' sessions see no line (the pull still happens). A round
+  doesn't rely on the hook: the Agent pulls whether or not the line is
+  there.
 
 An improvement to the skill is an issue of this repository, tracked with
 the skill itself (`COLLABORATION.md`). It merges into `dev` with an entry
 under "Unreleased" in `CHANGELOG.md`; a release gives it a version and
-moves `main`, and each project picks it up at its next session.
+moves `main`, and each project picks it up at its next round.
 
 ## Sandboxes and permissions
 
@@ -256,8 +274,9 @@ the skill (network access), from running its `issues.py`, or from writing
 under `.claude/skills/` (protected by default).
 
 - **Claude can't write under `.claude/skills/`.** That is no trouble for
-  using the skill: the hook of "Updating" pulls a clone there, outside
-  the sandbox. To improve the skill with Claude, keep the clone in a
+  using the skill: a clone there is pulled outside the sandbox, by the
+  Agent's `git pull`, which is excluded from it (below), and by the hook
+  of "Updating". To improve the skill with Claude, keep the clone in a
   folder of your own, with a symbolic link there (step 2 above).
 - **Some of the workflow's git commands can't run in the sandbox:** it
   can't reach SSH remotes or the SSH agent (`git pull`, `git push`, `git
@@ -314,19 +333,26 @@ under `.claude/skills/` (protected by default).
   `test_issues.py` that need a repository skip themselves where none can
   be made. An Agent commits, pulls and pushes in an `issues/` that
   exists like in any repository.
-- **A clone in a folder of your own** (step 2 above, shared by every
-  project) is outside what Claude Code lets a session reach, so in
-  `~/.claude/settings.json`, for every project, with the folder the clone
-  is really in:
+- **The skill's clone must be a working directory of every session,**
+  wherever it is. In `~/.claude/settings.json`, for every project, with
+  the folder the clone is really in (`<your folder>/darais-issues-workflow`
+  for a clone in a folder of your own, behind a symbolic link, as in step
+  2 above):
 
       "permissions": {
-        "additionalDirectories": ["<your folder>/darais-issues-workflow"]
+        "additionalDirectories": ["~/.claude/skills/darais-issues-workflow"]
       }
 
-  That makes it a working directory in every session: readable and
+  The Agent pulls the clone at the start of every round ("Updating"),
+  with `cd <clone>` as one command and `git pull --ff-only` as the next,
+  and a `cd` carries over from one command to the next only into a
+  working directory: anywhere else, the next command runs in the project
+  again. A clone in a folder of your own is, besides, outside what Claude
+  Code lets a session reach. As a working directory it is readable and
   writable by Claude's file tools and by sandboxed commands, so the Agent
   can read the skill, run its `issues.py` with `python3`, and improve the
-  skill and commit there, with no `sandbox.filesystem` entries.
+  skill and commit there, with no `sandbox.filesystem` entries. (A
+  submodule is inside the project, and needs none of this.)
 
 **Trust:** an Agent follows what this repository says, in every project
 that uses it, so only people you trust should be able to push to it. The

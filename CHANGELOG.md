@@ -5,6 +5,99 @@ Each version, newest first: what changed in `SKILL.md` and `issues.py`
 what to do differently after updating, and how to migrate its issues
 directory when it must.
 
+## Unreleased
+
+The Agent updates the skill's checkout at the start of every round, and
+no longer once per session. Until now the checkout was made current once
+in a session: by the `SessionStart` hook as the session started, or by
+the Agent in the session's first round. A session can last for days and
+many rounds, and a release then reached it only when a new session
+started. David (2026-12-31): "I want to change the skill so that it
+auto-updated on every "round" (i.e., every "make progress on issues"
+command), not every "session"."
+
+- **The update, every round** (`SKILL.md`, "Keeping this skill
+  current"): in step 1 of every round the Agent pulls a clone, with the
+  three plain commands there were (`cd <checkout>`, `git pull --ff-only`,
+  and `cd` back to the project), or runs `git submodule update --remote
+  <checkout>` for a submodule, whose move is committed on the development
+  branch as before. A clone that is up to date already is the usual
+  result, and costs a second.
+- **What the pull of a clone needs:** the checkout as a working directory
+  of the session, so that the `cd` carries over to the next command, and,
+  in a sandbox, a plain `git pull` let through to the remote. For Claude
+  Code these are settings of the person's own: the checkout's path in
+  `permissions.additionalDirectories`, and `git pull *` in
+  `sandbox.excludedCommands`. Where the pull can't be run (the `cd`
+  doesn't carry over, or the command is blocked) or fails (offline, say),
+  the Agent goes on with the checkout as it is, says so in its report,
+  once in a session, with the setting that would allow it, and tries no
+  other form. It runs the pull only in the checkout: after a `cd` that
+  didn't carry over, the pull would move the project's own branch.
+- **The `SessionStart` hook stays, as an addition to the Agent's pull.**
+  It was one of two ways to keep a clone current, and the Agent ran
+  nothing when the hook's line was in context. Now a round doesn't rely
+  on it: the Agent pulls whether or not the line is there. The hook still
+  runs `update.sh`, which does what it did (only its comment changed): it
+  pulls the clone at the start of a session and prints the line with the
+  two versions. So a session that runs no round has a current checkout, a
+  person sees the versions as the session starts, and a checkout with no
+  clone of the issues is told so.
+- **A session that has the old text:** a session loads the skill's text
+  once, and a pull in a later round may bring a newer one. So after the
+  update the Agent reads the version at the top of `SKILL.md` in the
+  checkout: the file, not the text that the session loaded. If the file's
+  version is the newer, it reads the whole of `SKILL.md` again, from the
+  file, before anything else in the round, and the round goes by the
+  file.
+- **The comparison with the project's workflow version** is as it was,
+  with all that follows from it. The version compared is the file's; the
+  hook's line may serve in a session's first round, when it is in
+  context.
+- **"A round"** (`SKILL.md`): step 1 starts with the update of the
+  skill's checkout, in every round. Step 8, the second look before a
+  report, repeats the commit, the pulls and the push of the issues and
+  the code, and not the update.
+- **`README.md`:** "Updating" has the Agent's update at every round and
+  the hook's at a session's start, what each is for, and the settings
+  that the Agent's pull needs; a release reaches a project at its next
+  round. In "Sandboxes and permissions", the setting that makes the clone
+  a working directory is for every clone, where it was only for one in a
+  folder of the person's own.
+- **`PROJECT.template.md`:** the setting "The skill's checkout" says that
+  the Agent updates it at the start of every round, and whether a
+  `SessionStart` hook does too, at a session's start. It was a choice
+  between the hook and the Agent, "once per session".
+- **`COLLABORATION.template.md`** is unchanged.
+
+What a project does: set the workflow version in its `PROJECT.md`. There
+is nothing to migrate, and nothing changes on its development branch, so
+an Agent applies this without asking. Besides:
+
+- **Each person makes the skill's clone a working directory of their
+  sessions,** if it isn't one, so that their Agent can pull it. In their
+  `~/.claude/settings.json`, with the folder the clone is really in:
+
+      "permissions": {
+        "additionalDirectories": ["~/.claude/skills/darais-issues-workflow"]
+      }
+
+  `git pull *` is in `sandbox.excludedCommands` and in
+  `permissions.allow` already, where the settings of `README.md`,
+  "Sandboxes and permissions", are in place. Until the clone is a working
+  directory, the Agent says in its report, once in a session, that it
+  couldn't pull, and a hook that is set up still pulls the clone at a
+  session's start.
+- **The setting "The skill's checkout" in `PROJECT.md` may be reworded,**
+  and needn't be: an Agent does the same with the old wording. "kept
+  current by a SessionStart hook running its update.sh" becomes "updated
+  by the Agent at the start of every round, and by a SessionStart hook
+  running its update.sh, at a session's start", and "kept current by the
+  Agent, once per session" becomes "updated by the Agent at the start of
+  every round, and by nothing else".
+- **Part one of `COLLABORATION.md` is not copied again:** the template's
+  didn't change.
+
 ## 2.12.0 (2026-12-30)
 
 Every open issue has the same four header lines, always, each with its
