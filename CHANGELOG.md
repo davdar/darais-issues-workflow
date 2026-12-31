@@ -5,6 +5,60 @@ Each version, newest first: what changed in `SKILL.md` and `issues.py`
 what to do differently after updating, and how to migrate its issues
 directory when it must.
 
+## Unreleased
+
+The list of the issues has a header for each of its sections, and what
+is blocked on this person comes first. Until now `issues.py list` had
+four groups with only a blank line between them, and nothing said what
+each was. David (2026-12-30): "I want "section headers" for each of the
+"sections" in the output. Right now there are newlines between sections,
+and I want to replace that newline with a section header", with the
+headers "Blocked on Me", "My Issues", "Unassigned" and "Other People's
+Issues", "and I want them to appear in that order"; "I want the header
+to be light text on dark background when the terminal is light themed,
+and the inverse when the terminal is dark themed, if possible"; and "I
+want "Blocked on Me" to be highlighted with a light yellow highlight
+background".
+
+- **The sections and their order** (`issues.py list`): "Blocked on Me"
+  (other people's issues whose empty response block names this person,
+  marked "needs you"), "My Issues", "Unassigned", "Other People's
+  Issues". They are the four groups there were, with the same issues in
+  each; the unassigned issues came first until now. "Blocked on Me" is
+  only what other people wait for, not this person's own issues that
+  wait for them. David: "Unblocking other collaborators blocked on you
+  is the top priority in a collaboration." A section with no lines has
+  no header, and there are no blank lines. Without `ME.md`, the sections
+  are "Unassigned" and "Everyone's Issues". `--mine` prints what it did,
+  with no header.
+- **A header** is the line `== My Issues ==`. With `--color` it is a bar
+  across the terminal, in bold reverse video, which swaps the terminal's
+  own text and background colors: so it is light on dark in a light
+  theme and dark on light in a dark one, and nothing has to find out
+  which theme it is.
+- **The lines of "Blocked on Me"** are on light yellow with `--color`,
+  across the terminal, and the header isn't. David: "I just want the
+  light yellow on every line in the Blocked on Me section... and not on
+  the section header." The yellow is the same in every theme (229 of the
+  256 colors), and the text on it is black, since a dark theme's light
+  text can't be read on it. The status keeps its own color.
+- **`--reverse`,** and so `make watch`, prints the sections last first,
+  and the lines of each last first, with its header still above them. At
+  the bottom of the window is now "Blocked on Me", and above it a
+  person's own issues, with `TODO` the lowest of them.
+- **"Paused" is gray in every theme:** ANSI "bright black" (90), in
+  place of white (37), which is hard to see on a light background. The
+  `…` of a line that was cut, in `list` and in `log`, has the same
+  color.
+- **`SKILL.md`** ("The script, and locks"), **`README.md`** ("Watching
+  the issues") and `watch.sh`'s comment say so.
+
+What a project does: nothing, beyond the workflow version in its
+`PROJECT.md`. The list is read by people, and an Agent's triage,
+`issues.py list --mine`, prints what it did. An Agent that reads the
+plain `issues.py list` sees the headers, the lines `== … ==`, which are
+no issues. There is nothing to migrate.
+
 ## 2.9.0 (2026-12-23)
 
 A project with no remote: what the workflow skips there. Since 2.0.0

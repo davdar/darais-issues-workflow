@@ -114,10 +114,11 @@ which an Agent does in its first round, with one command for you to run.
 is assigned to, its status, what it's blocked on, its parent, whether a
 response is written in it or awaited, whether it needs you or waits for
 someone else, and whether an Agent holds its lock. The lines come in
-groups: the unassigned issues, yours, other people's that need you, and
-other people's that don't; within a group they are sorted by status. It
-reads local files only, and never fetches or pulls: what others pushed
-shows after your next pull.
+sections, each under its header: "Blocked on Me" (other people's issues
+that need you), "My Issues" (with your `TODO` first), "Unassigned", and
+"Other People's Issues" (those that don't need you); within a section
+they are sorted by status. It reads local files only, and never fetches
+or pulls: what others pushed shows after your next pull.
 `Makefile` wraps it, for a person following the work; copy it to the
 project's root (or its targets into the project's own `Makefile`), and
 change the skill's path in it, `ISSUES_SKILL`, if the skill isn't in
@@ -126,18 +127,21 @@ change the skill's path in it, `ISSUES_SKILL`, if the skill isn't in
 - **`make status`** prints the list once, each status in bold, in its
   own color (`issues.py list --color`): "Ready for Owner" green, "Ready
   for Agent" purple, "Agent Working" yellow, "Owner Blocked" and "Agent
-  Blocked" red, "Paused" gray.
+  Blocked" red, "Paused" gray. A section's header is a bar across the
+  window, in your terminal's own colors swapped, and the lines of
+  "Blocked on Me" are on light yellow.
 - **`make watch`** prints it again whenever an issue's file changes, using
   [`entr`](https://eradman.com/entrproject/) (your package manager's
   `entr`), until Ctrl-C. Issues added, assigned and closed are picked up
   as they come and go, and the list is printed again, at the new width,
   when the terminal changes size. A change that comes while the list is
   being printed is answered too (`entr -a`).
-  **It prints the list last first** (`issues.py list --reverse`), so that
-  `TODO` and your issues are at the bottom of the window. A terminal
-  shows the end of what is printed, and no program can scroll it back, so
-  this is what keeps the top of a long list in view. Scroll up for the
-  rest.
+  **It prints the list last first** (`issues.py list --reverse`), each
+  header still above its section's lines, so that "Blocked on Me" is at
+  the bottom of the window, and above it your issues, `TODO` the lowest
+  of them. A terminal shows the end of what is printed, and no program
+  can scroll it back, so this is what keeps the top of a long list in
+  view. Scroll up for the rest.
   `make watch` runs the skill's `watch.sh`, which has the loop, so a fix
   to it reaches every project with the skill's next pull. It can be run
   directly too, from the project's root (`--dir` names another issues

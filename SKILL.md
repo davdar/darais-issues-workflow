@@ -898,19 +898,31 @@ person's Agents apart, and are local to one machine.)
 
   It reads nothing else, so a round can be planned from it (what's ready,
   what the Owner answered, in what order) before reading any issue in
-  full. The lines come in four groups, with a blank line between them:
-  the unassigned issues; this person's (`TODO.md` first); other people's
-  that need this person; other people's that don't. Within a group they
-  are sorted by status, in the status block's order, then by name.
-  `issues.py list --mine` prints this person's group alone, which is an
-  Agent's triage. `issues.py list --color` prints each status in bold, in
-  a color of its own (for a person watching the list, as `Makefile`'s
-  `make watch` does). In a terminal (or with `COLUMNS` set), each line is
-  cut to its width, with `…` where it was cut (gray with `--color`), so
-  that no line wraps; piped, the lines are whole, so an Agent reading the
-  list sees all of each. `issues.py list --reverse` prints the lines last
-  first, which is how `make watch` keeps the top of a long list in view:
-  a terminal shows the end of what is printed.
+  full. The lines come in four sections, each under a header, with no
+  blank lines:
+  1. "Blocked on Me": other people's issues that need this person;
+  2. "My Issues": this person's (`TODO.md` first);
+  3. "Unassigned";
+  4. "Other People's Issues": those that don't need this person.
+
+  A header is a line `== My Issues ==`, and a section with no lines has
+  none. Within a section the lines are sorted by status, in the status
+  block's order, then by name. Without `ME.md` there are two sections,
+  "Unassigned" and "Everyone's Issues". `issues.py list --mine` prints
+  the lines of "My Issues" alone, with no header, which is an Agent's
+  triage. `issues.py list --color` is for a person watching the list, as
+  `Makefile`'s `make watch` does: each status is in bold, in a color of
+  its own; a header is a bar across the terminal, in the terminal's own
+  colors swapped (light on dark in a light theme, dark on light in a dark
+  one); and the lines of "Blocked on Me" are black on light yellow. In a
+  terminal (or with `COLUMNS` set), each line is cut to its width, with
+  `…` where it was cut (gray with `--color`), so that no line wraps;
+  piped, the lines are whole, so an Agent reading the list sees all of
+  each. `issues.py list --reverse` prints the sections last first, and
+  the lines of each last first, with its header still above them. This is
+  how `make watch` keeps the top of a long list in view: a terminal shows
+  the end of what is printed, so "Blocked on Me" is at the bottom of the
+  window, and "My Issues" above it.
 - **`issues.py log`** prints the issues opened and closed, newest first,
   one line each: the time, `opened` or `closed`, the issue's name and
   its title, as

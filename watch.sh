@@ -14,8 +14,9 @@
 # - The list is printed last first (`list --reverse`): a terminal shows the
 #   end of what is printed, and nothing a program prints scrolls it back. So
 #   of a list longer than the terminal, the top is in view, at the bottom of
-#   the window: TODO.md and the issues that wait for you. Scroll up for the
-#   rest.
+#   the window: the section "Blocked on Me" (other people's issues that wait
+#   for you), and above it "My Issues", TODO.md the lowest of its lines. Each
+#   section's header is still above its lines. Scroll up for the rest.
 # - A file changes: entr prints the list again. With `-a` that holds for a
 #   change that comes while the list is being printed, too: without it entr
 #   drops such a change, so of two changes a few hundredths of a second
