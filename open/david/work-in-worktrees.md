@@ -1,5 +1,5 @@
-[x] Ready for Owner
-[ ] Ready for Agent
+[ ] Ready for Owner
+[x] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -92,5 +92,17 @@ item), so the change would be this project's setting, and the brief that a subag
 
 ---------------------------------------------
 RESPONSE FROM DAVID
+
+Ok I added this to `.claude/settings.local.json`:
+
+    {
+      "sandbox": {
+        "filesystem": {
+          "allowWrite": ["~/p/darais-issues-workflow/.git/worktrees"]
+        }
+      }
+    }
+
+Go ahead and try what you need to try.
 
 ---------------------------------------------

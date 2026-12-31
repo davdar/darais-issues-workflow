@@ -1,5 +1,5 @@
-[x] Ready for Owner
-[ ] Ready for Agent
+[ ] Ready for Owner
+[x] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -567,5 +567,9 @@ in one release.
 
 ---------------------------------------------
 RESPONSE FROM DAVID
+
+Yes, I want `.DS_Store` left out of everything. 
+
+Go ahead and merge, release, and close.
 
 ---------------------------------------------

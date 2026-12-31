@@ -1,5 +1,5 @@
-[x] Ready for Owner
-[ ] Ready for Agent
+[ ] Ready for Owner
+[x] Ready for Agent
 [ ] Agent Working
 [ ] Owner Blocked
 [ ] Agent Blocked
@@ -365,5 +365,12 @@ Answer "merge" to merge it into `dev` (no release), or say what should change fi
 
 ---------------------------------------------
 RESPONSE FROM DAVID
+
+> 1. **The release of 3.0.0: after `protocol-model`'s first review, as I recommend, or as
+>    soon as this is merged?**
+
+Let's release 3.0.0 now, as soon as this issue (`config-yaml`) is merged.
+
+Go ahead and merge, release and close.
 
 ---------------------------------------------
