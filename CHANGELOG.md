@@ -35,9 +35,11 @@ issues directory that has no `config.yaml`.
   with where the checkout is, what kind it is and what updates it;
   `worktrees`; and `checks`. Each choice that a project has is a key with
   named alternatives (`repository: project` or `own`, `remote: none`),
-  and all but `issues.url` and `checks` are in every project's file. There
-  is no new variant: the file says which of those there were a project is,
-  and an Agent goes by it as it went by `PROJECT.md`.
+  and all but `issues.url` and `checks` are in every project's file.
+  `issues.remote` is `origin` or `none`, and `none` only with `repository:
+  own`; the other two remotes may have any name. There is no new variant:
+  the file says which of those there were a project is, and an Agent goes
+  by it as it went by `PROJECT.md`.
 - **The reader** is in `issues.py`, which still needs nothing but Python.
   It takes comments, `key: value` lines, and one level under a `key:`,
   either such lines or a list of records; and whatever it takes means the

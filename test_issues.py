@@ -1177,6 +1177,11 @@ checks.1.run: python3 test_issues.py
                          "tests\t.\tpython3 test_issues.py\n"
                          "lint\tsub/folder\techo '#1' # printed\n")
 
+    def test_a_step_with_both_characters_of_a_placeholder(self):
+        self.config(("run: python3 test_issues.py", "run: sort < a > b"))
+        self.assertEqual(self.ok("config", "checks").stdout, "tests\t.\tsort < a > b\n")
+        self.assertEqual(self.ok("config", "checks.1.run").stdout, "sort < a > b\n")
+
     def test_no_steps(self):
         self.write("config.yaml", CONFIG[:CONFIG.index("checks:")])
         self.assertEqual(self.ok("config", "checks").stdout, "")
@@ -1397,6 +1402,9 @@ checks.1.run: python3 test_issues.py
                  "isn't allowed. It takes `project` or `own`"),
                 ("ignored-by: gitignore", "ignored-by: .gitignore", 19,
                  "`gitignore` or `exclude`"),
+                # The issues' remote is `origin` or none; the code's may have any name.
+                ("remote: origin\n  ignored-by", "remote: upstream\n  ignored-by", 18,
+                 "issues.remote: `upstream` isn't allowed. It takes `origin` or `none`"),
                 ("branch: dev", "branch: the dev", 22, "a branch's name"),
                 ("branch: main", "branch: the main", 26, "a branch's name"),
                 ("branch: dev\n  remote: origin", "branch: dev\n  remote: not origin", 23,
@@ -1418,7 +1426,9 @@ checks.1.run: python3 test_issues.py
         for old, new in [
                 ("ignored-by: gitignore", "ignored-by: exclude"),
                 ("branch: dev\n  remote: origin", "branch: dev\n  remote: none"),
+                ("branch: dev\n  remote: origin", "branch: dev\n  remote: upstream"),
                 ("branch: main\n  remote: origin", "branch: dev\n  remote: upstream"),
+                ("branch: main\n  remote: origin", "branch: main\n  remote: none"),
                 ("kind: clone", "kind: link"), ("kind: clone", "kind: submodule"),
                 ("updated-by: hook", "updated-by: agent"),
                 ("worktrees: temporary", "worktrees: per-issue"),
@@ -1440,16 +1450,31 @@ checks.1.run: python3 test_issues.py
             self.config((project, others + url))
             self.refused(19, "issues.url: not allowed here")
 
+    def test_the_remote_of_the_issues(self):
+        project = "  repository: project      # project | own\n  remote: origin\n"
+        url = "  url: git@example.com:x/y.git\n"
+        for accepted in (project, "  repository: own\n  remote: none\n",
+                         "  repository: own\n  remote: origin\n" + url):
+            self.config((project, accepted))
+            self.ok("config")
+        # None of the workflow's kinds, with a URL or without.
+        for more in ("", url):
+            self.config((project, "  repository: project\n  remote: none\n" + more))
+            message = self.refused(18, "issues.remote: `none` isn't allowed with "
+                                       "`repository: project`")
+            self.assertIn("Issues with no remote are `repository: own`", message)
+
     def test_placeholders(self):
         for old, new, line, key in [
                 ("branch: dev", "branch: <main | dev>", 22, "development.branch"),
                 ("kind: clone", "kind: <clone | link | submodule>", 31, "skill.kind"),
                 ("folder: will", 'folder: "<folder>"', 9, "people.2.folder"),
-                ("name: tests", "name: a-<name>", 37, "checks.1.name")]:
+                ("name: tests", "name: a-<name>", 37, "checks.1.name"),
+                ("directory: .", "directory: <folder>", 38, "checks.1.directory")]:
             self.config((old, new))
             self.refused(line, f"{key}: not filled in: ")
-        # One of the two characters is a command's.
-        self.config(("run: python3 test_issues.py", "run: make > /dev/null"))
+        # One of the two characters alone is no placeholder's.
+        self.config(("name: Will", "name: Will > Bill"))
         self.ok("config")
 
     def test_the_people(self):

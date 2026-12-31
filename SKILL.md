@@ -66,7 +66,9 @@ project's file, but for the two that are marked optional:
     project's repository's, or `own`, that of a repository of their own.
   - `remote`: the remote that the directory is pulled from and pushed to:
     `origin`, the directory's own, or `none`, for a repository of its own
-    whose one copy it is.
+    whose one copy it is. Nothing else, and never `none` with `repository:
+    project`, since a clone of the project's branch always has an
+    `origin`.
   - `url` (optional): the URL of a repository of their own. It is there
     when `repository` is `own` and `remote` isn't `none`, and only then.
   - `ignored-by`: what ignores the directory: `gitignore`, the

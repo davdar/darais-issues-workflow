@@ -476,8 +476,9 @@ def read_config(path):
     return found
 
 
-# What a value may be: in words, and as a function that is true of one that is right.
-Kind = collections.namedtuple("Kind", "words accepts")
+# What a value may be: in words, and as a function that is true of one that is right; and whether
+# it is for a shell, where a `<` and a `>` are ordinary, and so no placeholder of the template.
+Kind = collections.namedtuple("Kind", "words accepts for_shell", defaults=[False])
 
 
 def one_of(*values):
@@ -512,7 +513,7 @@ SETTINGS = {
     "issues": {
         "directory": FOLDER,
         "repository": one_of("project", "own"),
-        "remote": REMOTE,
+        "remote": one_of("origin", "none"),
         "url": TEXT,
         "ignored-by": one_of("gitignore", "exclude"),
     },
@@ -527,7 +528,7 @@ SETTINGS = {
     "checks": [{
         "name": matching("[A-Za-z0-9._-]+", "a name of letters, digits, `.`, `_` and `-`"),
         "directory": FOLDER,
-        "run": Kind("a command line", str.strip),
+        "run": Kind("a command line", str.strip, for_shell=True),
     }],
 }
 # The settings that a file may lack. (Which files have `issues.url` is for check_rules.)
@@ -564,10 +565,10 @@ def check_mapping(path, prefix, line, mapping, known):
         elif isinstance(shape, list):
             for i, record in enumerate(entry.value, 1):
                 check_mapping(path, f"{name}.{i}.", record.line, record.value, shape[0])
-        elif "<" in entry.value and ">" in entry.value:
+        elif not shape.for_shell and "<" in entry.value and ">" in entry.value:
             refuse_setting(path, entry.line, name, f"not filled in: `{entry.value}`. It takes "
-                           f"{words(shape)} (and no value has both a `<` and a `>`, as the "
-                           f"template's placeholders do)")
+                           f"{words(shape)} (and no value but a command line has both a `<` and "
+                           f"a `>`, as the template's placeholders do)")
         elif not shape.accepts(entry.value):
             refuse_setting(path, entry.line, name, f"`{entry.value}` isn't allowed. It takes "
                            f"{words(shape)}")
@@ -599,9 +600,16 @@ def check_rules(path, found):
                            f"{person.value['name'].value} needs another")
     check_unique(path, people, "people", "folder", str.lower)
     check_unique(path, people, "people", "name", str.lower)
+    # A clone of the project's own branch always has an `origin`: the project's remote, or the
+    # project's repository itself.
+    issues = found["issues"].value
+    if issues["repository"].value == "project" and issues["remote"].value == "none":
+        refuse_setting(path, issues["remote"].line, "issues.remote", "`none` isn't allowed with "
+                       "`repository: project`: the issues directory is then a clone, whose "
+                       "`origin` is the project's remote, or the project's repository itself if "
+                       "it has none. Issues with no remote are `repository: own`")
     # Only issues in a repository of their own, with a remote, are somewhere that nothing else
     # says.
-    issues = found["issues"].value
     has_url = issues["repository"].value == "own" and issues["remote"].value != "none"
     if has_url and "url" not in issues:
         refuse_setting(path, found["issues"].line, "issues.url", "missing. It takes the URL of "

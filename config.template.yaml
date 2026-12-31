@@ -31,8 +31,8 @@ issues:
   # of a repository of the issues' own.
   repository: <project | own>
   # The remote that the folder is pulled from and pushed to: `origin`, which
-  # is the folder's own, whatever the project's is; or `none`, for a
-  # repository of its own whose one copy is the folder.
+  # is the folder's own, whatever the project's is; or `none`, only for a
+  # repository of its own (`own`, above) whose one copy is the folder.
   remote: <origin | none>
   # `url`, only for a repository of its own that has a remote: its URL.
   # url: <url>
