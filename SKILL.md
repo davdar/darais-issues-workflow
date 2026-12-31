@@ -452,7 +452,8 @@ while the box can be set by anyone at any time: an Agent that ticked
 would otherwise send an issue with unanswered questions back to the
 Agent.
 
-At the top of every open issue is its status block:
+At the top of every open issue are its status block and its four header
+lines:
 
     [ ] Ready for Owner
     [ ] Ready for Agent
@@ -461,13 +462,29 @@ At the top of every open issue is its status block:
     [ ] Agent Blocked
     [ ] Paused
 
-    Assigned: <the person's name, or nothing when unassigned>
-    Owner Blocked On: <description>          (only when the Owner is blocked)
-    Agent Blocked On: <issue>, ..., <issue>  (only when the Agent is blocked)
-    Parent: <issue>                          (only when it came from another)
+    Assigned: <the person's name>
+    Parent: <issue>
+    Owner Blocked On: <description>
+    Agent Blocked On: <issue>, ..., <issue>
 
 with exactly one box checked, in that order (`issues.py list` sorts by
 it).
+
+**The four header lines are always there, in that order,** each with its
+value, or with nothing after the colon:
+
+- `Assigned:` has a value unless the issue is unassigned;
+- `Parent:` when the issue came from another;
+- `Owner Blocked On:` when the Owner is blocked;
+- `Agent Blocked On:` when the Agent is blocked.
+
+`issues.py` writes all four whenever it writes an issue's status or
+header. An issue from before they were always there may lack some, or have
+them in another order, and so may one written by hand. It is read all the
+same, a missing line as an empty one, and gets the four when a command
+next writes it: nothing needs to be migrated.
+
+The six statuses:
 
 - **Ready for Owner:** waiting for the Owner. The Agent never changes an
   issue in this state. So it is the last thing the Agent does with an
@@ -484,9 +501,9 @@ it).
   a person, such as a delivery. To the Agent it's the same as "Ready for
   Owner": the Agent never changes it.
 - **Agent Blocked:** the Agent can't go on until the issues named in its
-  `Agent Blocked On:` line are closed. Only the Agent sets this; waiting
-  for the Owner is "Ready for Owner" instead. When the last of them
-  closes, the Agent unblocks it (`issues.py unblock`).
+  `Agent Blocked On:` line, one at least, are closed. Only the Agent sets
+  this; waiting for the Owner is "Ready for Owner" instead. When the last
+  of them closes, the Agent unblocks it (`issues.py unblock`).
 - **Paused:** put down for a while, neither to be worked on nor closed:
   the back burner. Only the Owner sets this, and takes it up again by
   ticking another box. To the Agent it's the same as "Ready for Owner":
@@ -495,13 +512,13 @@ it).
 There are no priorities: an Agent orders a round's issues as "A round"
 says, and an Owner who wants another order says so.
 
-`TODO.md` has the six status boxes and nothing else: no `Assigned:`
-line, nor any other line of the block. It is one person's own file, which
-git ignores, so nothing in it is shared: what needs doing is shared only
-as issues. `issues.py` makes it whenever it is missing, with "Ready for
-Owner" ticked. Otherwise it is handled like any issue: what's special
-about it is its name and place, that the Agent takes it first in a round,
-and that its job is to turn its items into issues.
+`TODO.md` has the six status boxes and nothing else: none of the four
+header lines. It is one person's own file, which git ignores, so nothing
+in it is shared: what needs doing is shared only as issues. `issues.py`
+makes it whenever it is missing, with "Ready for Owner" ticked. Otherwise
+it is handled like any issue: what's special about it is its name and
+place, that the Agent takes it first in a round, and that its job is to
+turn its items into issues.
 
 ## Assignment
 
@@ -560,7 +577,7 @@ it:
    their list, and writes in the block. An Agent leaves another person's
    issue alone unless its person tells it otherwise.
 3. **Handing back.** The person asked runs `issues.py answer <issue>`:
-   it checks that the block has text, ticks "Ready for Owner" and removes
+   it checks that the block has text, ticks "Ready for Owner" and empties
    the `Owner Blocked On:` line. Then the file is committed and pushed:
    by them (`make issues-push`), or by their Agent when they ask, or at
    the start of its next round (step 1 of "A round"), which publishes
@@ -838,12 +855,12 @@ finds the issues directory from `--dir DIR`, or the `ISSUES_DIR`
 environment variable, or else `issues/` in the working directory, and an
 issue by its bare name, in whichever folder of `open/` it is (`TODO` is
 `TODO.md`). Whenever it sets a status it writes the whole block, in its
-order. The git it runs is the issues directory's own (`git -C <issues
-directory>`), except that `close` looks in the project's repository for
-the remotes that have the issue's branch. It never pulls or pushes, except
-with `assign --sync`, which is for a person: an Agent runs a pull or a
-push as a plain command of its own, since a sandbox lets only that
-through.
+order, and an issue's four header lines, in theirs. The git it runs is the
+issues directory's own (`git -C <issues directory>`), except that `close`
+looks in the project's repository for the remotes that have the issue's
+branch. It never pulls or pushes, except with `assign --sync`, which is
+for a person: an Agent runs a pull or a push as a plain command of its
+own, since a sandbox lets only that through.
 
 Several Agents of one person may work on their issues at once, each on
 the issues it has locked. (Assignment keeps people apart; locks keep one
@@ -861,31 +878,32 @@ person's Agents apart, and are local to one machine.)
   append to it; **`issues.py shut <issue>`** makes it read-only again.
 - **`issues.py release <issue> <status>`** sets the status (`agent`,
   `owner`, `blocked` or `working`), makes the file writable, and removes
-  the lock. `blocked` is "Agent Blocked": the Agent adds the `Agent
-  Blocked On:` line itself, before releasing. `agent` is refused when the
-  last response block is empty: release as `owner`. `owner` is refused
-  while a line of what the Agent wrote is over 100 characters (see
-  "Markdown style"): it lists the lines, of the text after the last
-  response block that was answered, so that they are rewrapped before
-  the issue is its Owner's, not after. `--long-lines` releases all the
-  same, for a line that can't be shorter (a link, say). It doesn't check
-  that tables are aligned, nor `TODO.md`, whose text is its Owner's.
+  the lock. `blocked` is "Agent Blocked": the Agent fills in the `Agent
+  Blocked On:` line itself, before releasing, and `blocked` is refused
+  while the line is empty. `agent` is refused when the last response block
+  is empty: release as `owner`. `owner` is refused while a line of what
+  the Agent wrote is over 100 characters (see "Markdown style"): it lists
+  the lines, of the text after the last response block that was answered,
+  so that they are rewrapped before the issue is its Owner's, not after.
+  `--long-lines` releases all the same, for a line that can't be shorter
+  (a link, say). It doesn't check that tables are aligned, nor `TODO.md`,
+  whose text is its Owner's.
 - **`issues.py unblock <issue>`** is for an "Agent Blocked" issue whose
-  blockers have all closed: it checks "Ready for Agent" and removes the
+  blockers have all closed: it checks "Ready for Agent" and empties the
   `Agent Blocked On:` line (no lock needed). If its last response block
   is empty, the issue was waiting for a person too, and still is, so
   that the box agrees with the block: `unblock` checks "Ready for Owner"
   when the block is its Owner's, and "Owner Blocked" when it names
-  someone else (adding `Owner Blocked On: an answer from <Name>` if the
-  issue has no such line), and says so.
+  someone else (filling in `Owner Blocked On: an answer from <Name>` if
+  that line is empty), and says so.
 - **`issues.py drop <issue>`** removes the lock, if any, leaving the
   status: for a lock left behind, as by an issue closed by hand.
   (`issues.py close` removes the issue's lock itself.)
 - **`issues.py status`** lists the locks, with their age.
 - **`issues.py new <issue>`** makes an issue's file, with its status
-  block, `Assigned:` line and title line, in its person's folder, and
+  block, four header lines and title line, in its person's folder, and
   prints its path. `--unassigned` puts it in `open/unassigned/`, `--for
-  <person>` in someone else's folder, and `--parent <issue>` adds the
+  <person>` in someone else's folder, and `--parent <issue>` fills in the
   `Parent:` line. It starts "Ready for Owner"; `--status agent` starts it
   "Ready for Agent" (refused with `--for`). `--status working` is how an
   Agent makes an issue: it starts "Agent Working", locked and read-only,
@@ -905,23 +923,23 @@ person's Agents apart, and are local to one machine.)
   people".
 - **`issues.py close <issue>`** is the mechanical part of closing an
   issue, once its final notes are appended (see "Closing an issue"). It
-  removes the status boxes, with the blank line after them, and the
-  `... Blocked On:` lines, keeping `Assigned:` and `Parent:` and all the
-  rest; moves the file to `closed/<issue>.md` (with git when it is
-  tracked, plainly when it was never committed); and commits just that
-  file, with whatever was uncommitted in it (the final notes), as
+  removes the status boxes, with the blank line after them, and the `...
+  Blocked On:` lines, keeping `Assigned:`, `Parent:` if it has a value,
+  and all the rest; moves the file to `closed/<issue>.md` (with git when
+  it is tracked, plainly when it was never committed); and commits just
+  that file, with whatever was uncommitted in it (the final notes), as
   `<issue>: closed`, leaving anything else staged or changed as it was.
   Then it removes the issue's lock, if any, and `mocks/<issue>/`. It
   prints what it did, then what is left to do outside the issues
-  directory, which isn't the script's: the branch and the checks
-  checkout of step 3, as commands to run where they exist (the branch's
-  deletion on a remote, once for each remote of the project's repository
-  that has it); and the open issues whose `Agent Blocked On:` line names
-  this one, each with what still blocks it, or `issues.py unblock
-  <name>` when nothing does. It unblocks nothing itself, and neither
-  pulls nor pushes. It refuses `TODO`, a name that is no open issue, an
-  issue whose `closed/<issue>.md` exists, and an issues directory that
-  isn't in a git repository, and then changes nothing.
+  directory, which isn't the script's: the branch and the checks checkout
+  of step 3, as commands to run where they exist (the branch's deletion on
+  a remote, once for each remote of the project's repository that has it);
+  and the open issues whose `Agent Blocked On:` line names this one, each
+  with what still blocks it, or `issues.py unblock <name>` when nothing
+  does. It unblocks nothing itself, and neither pulls nor pushes. It
+  refuses `TODO`, a name that is no open issue, an issue whose
+  `closed/<issue>.md` exists, and an issues directory that isn't in a git
+  repository, and then changes nothing.
 - **`issues.py commit`** commits every change in the issues directory,
   whatever each file's status: changed, new and deleted files, as `git
   status` shows them (the directory's `.gitignore` keeps out `TODO.md`,
@@ -940,7 +958,7 @@ person's Agents apart, and are local to one machine.)
   people.
 - **`issues.py list`** prints one line per file, `TODO.md` and the open
   issues: its name, who it is assigned to, its status, its `... Blocked
-  On:` and `Parent:` lines, and its marks:
+  On:` and `Parent:` lines, those that have a value, and its marks:
   - "response written" when its last response block has text;
   - "awaiting response" when it is "Ready for Agent" but that block is
     empty (so `take` would refuse it);
@@ -1094,7 +1112,7 @@ ready):
 
    which removes the status boxes and the `... Blocked On:` lines,
    keeping `Assigned:`, as the record of whose it was, and `Parent:` if
-   it has one; moves the file from its folder of `open/` to `closed/`;
+   it names one; moves the file from its folder of `open/` to `closed/`;
    commits just that file, as `<issue>: closed`; and removes the issue's
    lock and its copies for review, `mocks/<issue>/` (see "The script, and
    locks"). Then push the `issues` branch, if it has a remote.

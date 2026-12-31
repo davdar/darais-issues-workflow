@@ -5,6 +5,54 @@ Each version, newest first: what changed in `SKILL.md` and `issues.py`
 what to do differently after updating, and how to migrate its issues
 directory when it must.
 
+## Unreleased
+
+Every open issue has the same four header lines, always, each with its
+value or with nothing after the colon. Until now only `Assigned:` was in
+every issue, and the others only when they had something to say. David
+(2026-12-30): "I want to change the "headers" for issues to always be
+there, instead of optional, although their fields may be optional. E.g.,
+an issue should always have "Blocked On:", although it's optional to put
+something there after it." The two "Blocked On" lines stay two, by his
+decision of the same day, and the order of the four is his.
+
+- **The four lines and their order** (`SKILL.md`, "An issue"), under the
+  status block:
+
+      Assigned: David
+      Parent: review-api
+      Owner Blocked On: a name from Will
+      Agent Blocked On: parser, printer
+
+  `Parent:` was the last of them until now. `TODO.md` is as it was: its
+  six boxes, and no header line.
+- **Whatever writes an issue's status or header writes all four:**
+  `issues.py new`, `assign`, `ask`, `answer`, `unblock`, `take` and
+  `release` (and `migrate`, for a directory of version 1.x). `ask` and
+  `new --parent` fill a line in, `answer` and `unblock` empty one, and
+  none of them adds or removes a line.
+- **An issue from before this** is read as it was: with any of the lines,
+  in any order, and a missing one the same as an empty one. It gets the
+  four, in the new order and with its values kept, when a command next
+  writes it. Existing issues are not rewritten all at once, by David's
+  decision, and there is no command for it.
+- **`issues.py list`** shows the header lines that have a value, and
+  never an empty one. The order it shows them in is unchanged: `Owner
+  Blocked On:`, `Agent Blocked On:`, `Parent:`, then the marks.
+- **`issues.py release <issue> blocked`** refuses an issue whose `Agent
+  Blocked On:` line is empty or missing, and changes nothing: the Agent
+  writes the issues it waits for in that line first. Nothing else says
+  what an "Agent Blocked" issue waits for, and the line can now be there
+  with nothing in it.
+- **`issues.py close`** removes the status boxes and both `... Blocked
+  On:` lines, as before, and keeps `Assigned:`. It keeps `Parent:` only
+  when it has a value, so a closed issue looks as it did.
+
+What a project does: set the workflow version in its `PROJECT.md`, and
+nothing else. Its open issues get their lines as commands next write them,
+and an issue written by hand may have them or not. There is nothing to
+migrate.
+
 ## 2.11.0 (2026-12-30)
 
 The list of the issues has a header for each of its sections, and what
