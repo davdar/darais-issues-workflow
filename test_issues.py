@@ -1483,8 +1483,8 @@ checks.1.run: python3 test_issues.py
         with open(TEMPLATE) as f:
             template = f.read()
         self.write("config.yaml", filled(template))
-        self.assertEqual(self.ok("config").stdout, """\
-workflow-version: 2.12.0
+        # But for the version, which a release sets.
+        self.assertEqual(self.ok("config").stdout.partition("\n")[2], """\
 people.1.name: Name
 people.1.folder: folder
 people.1.agent: Claude
